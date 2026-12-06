@@ -19,6 +19,7 @@ import { T4Spider } from './T4Spider';
 import { T2Spider } from './T2Spider';
 import { CspSpider } from './CspSpider';
 import { XbpqSpider } from './XbpqSpider';
+import { GuardRuleSpider, hasGuardRule } from './GuardRuleSpider';
 
 const PREF_KEY_CONFIG_URL = 'config_url';
 const PREF_KEY_CURRENT_SOURCE = 'current_source_key';
@@ -836,6 +837,17 @@ export class ApiConfig {
           this.spiders.set(key, xsp);
         }
         return xsp;
+      }
+      // csp_*Guard 规则源：把 Guard 的 Java 抓取逻辑抽成数据规则，鸿蒙侧直接解析。
+      // 必须排在 JAR 分支之前——Guard 源的 jar 只是加密 payload，不需要执行。
+      if (bean.api.startsWith('csp_') && hasGuardRule(bean)) {
+        let gsp = this.spiders.get(key);
+        if (!gsp) {
+          gsp = new GuardRuleSpider();
+          gsp.init(bean);
+          this.spiders.set(key, gsp);
+        }
+        return gsp;
       }
       // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 QuickJsEngine 执行。
       // 真正的 Java 字节码 spider 无 JVM 可用，不支持。
