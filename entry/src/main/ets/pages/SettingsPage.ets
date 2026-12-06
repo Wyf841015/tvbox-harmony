@@ -17,7 +17,7 @@ import { display } from '@kit.ArkUI';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords } from '../api/ParseDiagnostic';
+import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords, recordFail } from '../api/ParseDiagnostic';
 interface SourceStatusItem {
   key: string;
   name: string;
@@ -1199,10 +1199,12 @@ struct SettingsPage {
     this.statusDone = 0;
     const keys: string[] = getApiConfig().getSourceKeys();
     for (const key of keys) {
+      const t0: number = Date.now();
       try {
         await SourceViewModel.getHomeContent(key);
       } catch (e) {
-        // SourceViewModel 内部已 recordFail
+        // getSpider()/getSource() 在 try 外抛错时 SourceViewModel 不会记录，这里补上
+        recordFail(key, 'home', formatError(e as Object), t0, 0);
       }
       this.statusDone++;
       if (this.statusDone % 10 === 0) { this.refreshSourceStatus(); }
