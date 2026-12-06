@@ -1,0 +1,321 @@
+/**
+ * GuardRuleSpider —— 用数据规则驱动，在鸿蒙侧直接解析原来的 csp_*Guard 源
+ *
+ * 不需要 ART / DEX / 真机服务：Guard 源反编译出来的只是普通 HTTP 抓取逻辑，
+ * 这里用一份解释器执行规则数据。
+ *
+ * 站点会换：site 失效时按 altDomains 依次探测并缓存命中的域名。
+ */
+import { Spider } from './Spider';
+import { SourceBean } from '../model/SourceBean';
+import { PlayInfo } from '../model/Movie';
+import { httpGet, formatError } from '../utils/HttpUtil';
+import {
+  GuardRule, GuardField, GuardVideo, GuardCategory, GuardListRule, GuardPlayRule,
+  emptyField, pickField, parseCssList, parseCssCategories, parseJsonList,
+  buildHomeJson, buildListJson, buildDetailJson, makeDetailVod, fillUrl, parsePlayList
+} from './GuardRule';
+import { GUARD_RULES_JSON } from './GuardRulesData';
+import { parseHtml, querySelector } from '../utils/HtmlDom';
+
+const DEFAULT_UA: string = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+
+/** 规则表按 key 与 api 双索引 */
+let rulesByKey: Map<string, GuardRule> | null = null;
+let rulesByApi: Map<string, GuardRule> | null = null;
+/** 已探测成功的域名缓存：api → base */
+const resolvedBase: Map<string, string> = new Map();
+/** 首页缓存：key → { at, json } */
+interface HomeCache {
+  at: number;
+  json: string;
+}
+const homeCache: Map<string, HomeCache> = new Map();
+
+const HOME_TTL_MS: number = 10 * 60 * 1000;
+
+function ensureRulesLoaded(): void {
+  if (rulesByKey !== null) return;
+  rulesByKey = new Map();
+  rulesByApi = new Map();
+  const raw: string = GUARD_RULES_JSON;
+  if (!raw || raw.length === 0) return;
+  let arr: Object[] = [];
+  try {
+    const parsed: Object = JSON.parse(raw) as Object;
+    if (Array.isArray(parsed)) arr = parsed as Object[];
+  } catch (_e) {
+    return;
+  }
+  for (const o of arr) {
+    const r = o as GuardRule;
+    if (!r || !r.key) continue;
+    rulesByKey.set(r.key, r);
+    if (r.api) rulesByApi.set(r.api, r);
+  }
+}
+
+/** 按源查找规则：先按 key，再按 api */
+export function findGuardRule(bean: SourceBean): GuardRule | null {
+  ensureRulesLoaded();
+  if (rulesByKey === null) return null;
+  const byKey = rulesByKey.get(bean.key);
+  if (byKey !== undefined) return byKey;
+  const byApi = rulesByApi === null ? undefined : rulesByApi.get(bean.api);
+  return byApi === undefined ? null : byApi;
+}
+
+/** 是否有该源的规则（供 ApiConfig 判断能否接管） */
+export function hasGuardRule(bean: SourceBean): boolean {
+  return findGuardRule(bean) !== null;
+}
+
+/** 规则里的字段可能是空对象，做一次安全填充 */
+function field(f: GuardField | undefined | null): GuardField {
+  return f === undefined || f === null ? emptyField() : f;
+}
+
+export class GuardRuleSpider extends Spider {
+  private rule: GuardRule | null = null;
+  private baseUrl: string = '';
+
+  init(bean: SourceBean): void {
+    super.init(bean);
+    this.rule = findGuardRule(bean);
+    if (this.rule !== null) {
+      const cached = resolvedBase.get(this.rule.api.length > 0 ? this.rule.api : this.rule.key);
+      this.baseUrl = cached === undefined ? this.rule.site : cached;
+    }
+  }
+
+  private headers(): Map<string, string> {
+    const h = new Map<string, string>();
+    const ua = this.rule !== null && this.rule.ua.length > 0 ? this.rule.ua : DEFAULT_UA;
+    h.set('User-Agent', ua);
+    if (this.rule !== null && this.rule.referer.length > 0) {
+      h.set('Referer', this.rule.referer);
+    } else if (this.baseUrl.length > 0) {
+      h.set('Referer', this.baseUrl + '/');
+    }
+    h.set('Accept', 'text/html,application/json,*/*');
+    return h;
+  }
+
+  private cacheId(): string {
+    if (this.rule === null) return '';
+    return this.rule.api.length > 0 ? this.rule.api : this.rule.key;
+  }
+
+  /**
+   * 取可用的站点基址。site 失效时依次探测 altDomains，命中后缓存。
+   * 探测用首页 URL，失败即换下一个候选。
+   */
+  private async resolveBase(): Promise<string> {
+    if (this.rule === null) return '';
+    const id = this.cacheId();
+    const cached = resolvedBase.get(id);
+    if (cached !== undefined) return cached;
+
+    const candidates: string[] = [this.rule.site];
+    for (const d of this.rule.altDomains) {
+      if (d && d.length > 0 && candidates.indexOf(d) < 0) candidates.push(d);
+    }
+    for (const c of candidates) {
+      try {
+        const url = fillUrl(this.rule.home.url, c, '', 1, '');
+        const body = await httpGet(url, this.headers());
+        if (body && body.length > 100) {
+          resolvedBase.set(id, c);
+          this.baseUrl = c;
+          return c;
+        }
+      } catch (_e) {
+        // 试下一个
+      }
+    }
+    // 全失败：仍用首选，让上层给出明确错误
+    this.baseUrl = this.rule.site;
+    return this.rule.site;
+  }
+
+  private async fetch(url: string): Promise<string> {
+    return await httpGet(url, this.headers());
+  }
+
+  /** css/json 两种模式的列表解析 */
+  private parseList(body: string, item: string, idF: GuardField, nameF: GuardField,
+    picF: GuardField, remF: GuardField): GuardVideo[] {
+    if (this.rule !== null && this.rule.mode === 'json') {
+      return parseJsonList(body, item, idF, nameF, picF, remF);
+    }
+    return parseCssList(body, item, idF, nameF, picF, remF);
+  }
+
+  async homeContent(filter: boolean): Promise<string> {
+    if (this.rule === null) return '{"class":[],"filters":{},"list":[]}';
+    const ck = this.cacheId();
+    const hit = homeCache.get(ck);
+    if (hit !== undefined && Date.now() - hit.at < HOME_TTL_MS) return hit.json;
+
+    const base = await this.resolveBase();
+    const r = this.rule;
+    const url = fillUrl(r.home.url, base, '', 1, '');
+    let body = '';
+    try {
+      body = await this.fetch(url);
+    } catch (e) {
+      throw new Error('首页请求失败: ' + formatError(e as Object));
+    }
+
+    let cats: GuardCategory[] = [];
+    if (r.mode === 'json') {
+      // json 模式：分类常由规则另行给出，这里至少保底一个"全部"
+    } else {
+      cats = parseCssCategories(body, r.home.catItem, field(r.home.catId), field(r.home.catName));
+    }
+    const prefixFields = this.withPrefix(this.baseUrl, r.home.id, r.home.name, r.home.pic, r.home.remarks);
+    const vids = this.parseList(body, r.home.item, prefixFields[0], prefixFields[1], prefixFields[2], prefixFields[3]);
+    const json = buildHomeJson(cats, vids);
+    homeCache.set(ck, { at: Date.now(), json: json });
+    return json;
+  }
+
+  /** 给四个字段统一补 base 前缀（只对 id/pic 这类 URL 字段生效） */
+  private withPrefix(base: string, idF: GuardField, nameF: GuardField,
+    picF: GuardField, remF: GuardField): GuardField[] {
+    const id2 = this.cloneWithPrefix(idF, '');
+    const name2 = this.cloneWithPrefix(nameF, '');
+    const pic2 = this.cloneWithPrefix(picF, base);
+    const rem2 = this.cloneWithPrefix(remF, '');
+    return [id2, name2, pic2, rem2];
+  }
+
+  private cloneWithPrefix(f: GuardField, prefix: string): GuardField {
+    const c: GuardField = {
+      sel: f.sel, attr: f.attr, pattern: f.pattern, group: f.group,
+      replace: f.replace, prefix: f.prefix && f.prefix.length > 0 ? f.prefix : prefix
+    };
+    return c;
+  }
+
+  async categoryContent(tid: string, pg: number, extend: Map<string, string>): Promise<string> {
+    if (this.rule === null) return '{"list":[],"pagecount":0}';
+    const base = await this.resolveBase();
+    const r = this.rule;
+    const url = fillUrl(r.category.url, base, tid, pg, '');
+    let body = '';
+    try {
+      body = await this.fetch(url);
+    } catch (e) {
+      throw new Error('分类请求失败: ' + formatError(e as Object));
+    }
+    const pf = this.withPrefix(this.baseUrl, r.category.id, r.category.name, r.category.pic, r.category.remarks);
+    const vids = this.parseList(body, r.category.item, pf[0], pf[1], pf[2], pf[3]);
+    return buildListJson(vids, pg);
+  }
+
+  async searchContent(key: string, quick: boolean, pg?: number): Promise<string> {
+    if (this.rule === null) return '{"list":[],"pagecount":0}';
+    const page = pg ?? 1;
+    const base = await this.resolveBase();
+    const r = this.rule;
+    const url = fillUrl(r.search.url, base, '', page, key);
+    let body = '';
+    try {
+      body = await this.fetch(url);
+    } catch (e) {
+      throw new Error('搜索请求失败: ' + formatError(e as Object));
+    }
+    const pf = this.withPrefix(this.baseUrl, r.search.id, r.search.name, r.search.pic, r.search.remarks);
+    const vids = this.parseList(body, r.search.item, pf[0], pf[1], pf[2], pf[3]);
+    return buildListJson(vids, page);
+  }
+
+  async detailContent(ids: string[]): Promise<string> {
+    if (this.rule === null) return '{"list":[]}';
+    const id = ids.length > 0 ? ids[0] : '';
+    if (id.length === 0) return '{"list":[]}';
+    const base = await this.resolveBase();
+    const r = this.rule;
+    // 详情 id 可能是完整 URL（站点给出绝对链接）
+    const url = id.startsWith('http') ? id : fillUrl(r.detail.url, base, id, 1, '');
+    let body = '';
+    try {
+      body = await this.fetch(url);
+    } catch (e) {
+      throw new Error('详情请求失败: ' + formatError(e as Object));
+    }
+
+    const vod = makeDetailVod(id);
+    if (r.mode === 'json') {
+      vod.vod_name = postProcessJson(body, r.detail.name);
+      vod.vod_pic = postProcessJson(body, r.detail.pic);
+      vod.vod_content = postProcessJson(body, r.detail.desc);
+      vod.vod_remarks = postProcessJson(body, r.detail.remarks);
+      vod.vod_year = postProcessJson(body, r.detail.year);
+      vod.vod_area = postProcessJson(body, r.detail.area);
+      vod.vod_director = postProcessJson(body, r.detail.director);
+      vod.vod_actor = postProcessJson(body, r.detail.actor);
+    } else {
+      // css 模式：详情字段直接对整页查询
+      const html = body;
+      vod.vod_name = pickHtmlField(html, r.detail.name);
+      vod.vod_pic = pickHtmlFieldPre(html, r.detail.pic, this.baseUrl);
+      vod.vod_content = pickHtmlField(html, r.detail.desc);
+      vod.vod_remarks = pickHtmlField(html, r.detail.remarks);
+      vod.vod_year = pickHtmlField(html, r.detail.year);
+      vod.vod_area = pickHtmlField(html, r.detail.area);
+      vod.vod_director = pickHtmlField(html, r.detail.director);
+      vod.vod_actor = pickHtmlField(html, r.detail.actor);
+
+      const play = parsePlayList(body, r.play);
+      if (play.length >= 2) {
+        vod.vod_play_from = play[0];
+        vod.vod_play_url = play[1];
+      }
+    }
+    return buildDetailJson(vod);
+  }
+
+  async playerContent(flag: string, id: string): Promise<PlayInfo | null> {
+    // Guard 源的播放地址多数是网盘分享或需要解析的页面 URL；
+    // 沿用 Spider 基类的嗅探/解析链路，不在这里另做一套。
+    return await super.playerContent(flag, id);
+  }
+
+  destroy(): void {
+    // 保留 resolvedBase 与 homeCache，跨页面复用
+  }
+}
+
+/** 详情字段（css 模式，整页作为查询根） */
+function pickHtmlField(html: string, f: GuardField): string {
+  if (!f || !f.sel || f.sel.length === 0) return '';
+  const root = parseHtml(html);
+  // 注意：把 root 传给 pickField，由它内部按 f.sel 查询；
+  // 不能先 querySelector 拿到节点再传（那样会在该节点内再查一次同名选择器，永远查不到）。
+  return pickField(root, f);
+}
+
+function pickHtmlFieldPre(html: string, f: GuardField, base: string): string {
+  const v = pickHtmlField(html, f);
+  if (v.length === 0) return '';
+  if (v.startsWith('http')) return v;
+  if (v.startsWith('//')) return 'https:' + v;
+  if (v.startsWith('/')) return base + v;
+  return base + '/' + v;
+}
+
+/** 详情字段（json 模式） */
+function postProcessJson(body: string, f: GuardField): string {
+  if (!f || !f.sel || f.sel.length === 0) return '';
+  let root: Object | null = null;
+  try {
+    root = JSON.parse(body) as Object;
+  } catch (_e) {
+    return '';
+  }
+  // 复用 parseJsonList 的取值能力：构造单条目
+  const single = parseJsonList('[' + JSON.stringify(root) + ']', '', f, emptyField(), emptyField(), emptyField());
+  return single.length > 0 ? single[0].id : '';
+}
