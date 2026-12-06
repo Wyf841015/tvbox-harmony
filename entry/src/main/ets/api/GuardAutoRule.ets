@@ -28,6 +28,7 @@ import { httpGetBytes } from '../utils/HttpUtil';
 import { WexDecrypt } from '../utils/WexDecrypt';
 import { DexStrings, DexExtractResult, RuleHints, inferRuleHints } from '../utils/DexStrings';
 import { probeRule, ProbeResult } from './RuleProbe';
+import { probeJson, JsonProbeResult } from './JsonProbe';
 import {
   GuardRule, GuardField, GuardListRule, GuardHomeRule, GuardDetailRule, GuardPlayRule,
   emptyField, makeField
@@ -99,6 +100,58 @@ function cleanDir(dir: string): void {
   } catch (_e) {
     // 目录不存在
   }
+}
+
+
+/** JSON 探测结果 → json 模式规则 */
+function buildJsonRule(key: string, api: string, apiUrl: string, p: JsonProbeResult): GuardRule {
+  const idF: GuardField = makeField(p.id);
+  const nameF: GuardField = makeField(p.name);
+  const picF: GuardField = makeField(p.pic);
+  const remF: GuardField = makeField(p.remarks);
+
+  const home: GuardHomeRule = {
+    url: apiUrl,
+    catItem: '',
+    catId: emptyField(),
+    catName: emptyField(),
+    item: p.itemPath,
+    id: idF,
+    name: nameF,
+    pic: picF,
+    remarks: remF
+  };
+  const list: GuardListRule = {
+    url: apiUrl,
+    item: p.itemPath,
+    id: idF,
+    name: nameF,
+    pic: picF,
+    remarks: remF
+  };
+  const detail: GuardDetailRule = {
+    url: apiUrl,
+    name: nameF,
+    pic: picF,
+    desc: emptyField(),
+    remarks: remF,
+    year: emptyField(),
+    area: emptyField(),
+    director: emptyField(),
+    actor: emptyField()
+  };
+  const play: GuardPlayRule = {
+    fromItem: '',
+    fromName: emptyField(),
+    urlItem: '',
+    urlName: emptyField(),
+    urlHref: emptyField()
+  };
+  return {
+    key: key, api: api, site: apiUrl, altDomains: [],
+    mode: 'json', ua: '', referer: '',
+    home: home, category: list, search: list, detail: detail, play: play
+  };
 }
 
 /** 探测结果 → 完整 GuardRule */
@@ -224,8 +277,30 @@ export class GuardAutoRule {
    * 依次换 UA、换 Referer（有的站点要求 Referer 是自己），
    * 命中拦截页就换下一个，都失败则返回最后一次的内容（可能是空）。
    */
-  private async fetchPage(site: string): Promise<string> {
+  private async fetchPage(site: string, clientHints: string[] = []): Promise<string> {
     let last: string = '';
+    // 身份线索：payload 里若出现微信小程序 page-frame，说明该接口只认小程序身份，
+    // 用普通浏览器 UA 会被 400。豆瓣的 frodo.douban.com 就是这样。
+    let wxAppId: string = '';
+    for (const h of clientHints) {
+      const m = /servicewechat\.com\/(wx[0-9a-z]+)\//.exec(h);
+      if (m !== null) { wxAppId = m[1]; break; }
+    }
+    if (wxAppId.length > 0) {
+      const hdr = new Map<string, string>();
+      hdr.set('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 ' +
+        '(KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.44(0x18002c2c) NetType/WIFI ' +
+        'Language/zh_CN miniProgram/' + wxAppId);
+      hdr.set('Referer', 'https://servicewechat.com/' + wxAppId + '/84/page-frame.html');
+      hdr.set('Accept', 'application/json, text/plain, */*');
+      try {
+        const bytes = await httpGetBytes(site, hdr);
+        const body = new util.TextDecoder('utf-8').decodeToString(bytes);
+        if (body.length > 20) return body;
+      } catch (_e) {
+        // 落到普通 UA 流程
+      }
+    }
     for (let ui = 0; ui < PROBE_UAS.length; ui++) {
       const hdr = new Map<string, string>();
       hdr.set('User-Agent', PROBE_UAS[ui]);
@@ -337,16 +412,46 @@ export class GuardAutoRule {
       if (site === undefined) continue;
       const name = shortName(h.cls);
 
-      // 反爬：不同站点挑剔不同的 UA/Referer。逐个试，拿到像样 HTML 就停。
-      const html: string = await this.fetchPage(site);
+      const cands: string[] = [];
+      for (const s of h.selectors) cands.push(s);
+      for (const s of h.urlTemplates) cands.push(s);
+
+      const api = 'csp_' + name + 'Guard';
+
+      // ── 路线 1：JSON API ──
+      // DEX 里常带完整接口地址（douban 的 frodo.douban.com/api/v2/...?apikey=、
+      // bili 的 api.bilibili.com/x/web-interface/...）。这类源没有 CSS 选择器，
+      // 探 HTML 必然失败，必须直接打接口按响应结构推字段路径。
+      let jsonDone = false;
+      const apiUrls: string[] = [];
+      for (const c of cands) {
+        if (!c.startsWith('http')) continue;
+        if (c.indexOf('?') > 0 || c.indexOf('/api/') > 0 || c.indexOf('/x/') > 0 ||
+          c.indexOf('/emby/') > 0 || c.indexOf('/v2/') > 0) {
+          apiUrls.push(c);
+        }
+      }
+      for (const u of apiUrls.slice(0, 4)) {
+        const body: string = await this.fetchPage(u, h.clientHints);
+        const trimmed = body.trim();
+        if (trimmed.length < 20) continue;
+        if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue;
+        const jp: JsonProbeResult = probeJson(trimmed);
+        if (!jp.ok) continue;
+        res.rules.push(buildJsonRule(name, api, u, jp));
+        res.generated++;
+        jsonDone = true;
+        log.push(`✅ ${name} [JSON] ${u.substring(0, 60)} — ${jp.note}`);
+        break;
+      }
+      if (jsonDone) continue;
+
+      // ── 路线 2：HTML ──
+      const html: string = await this.fetchPage(site, h.clientHints);
       if (html.length < 200) {
         res.failed.push(`${name}(${site}): 抓取失败或被拦截(${html.length}B)`);
         continue;
       }
-
-      const cands: string[] = [];
-      for (const s of h.selectors) cands.push(s);
-      for (const s of h.urlTemplates) cands.push(s);
 
       const probe: ProbeResult = probeRule(html, cands);
       if (!probe.ok) {
@@ -354,7 +459,6 @@ export class GuardAutoRule {
         continue;
       }
 
-      const api = 'csp_' + name + 'Guard';
       res.rules.push(buildRule(name, api, site, probe));
       res.generated++;
       log.push(`✅ ${name} ${site} — ${probe.note}`);

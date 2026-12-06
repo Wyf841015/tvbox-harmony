@@ -267,6 +267,10 @@ export class DexStrings {
 /** 从抽取结果里挑出「像站点/接口/选择器」的字符串 */
 export interface RuleHints {
   cls: string;
+  /** 客户端身份线索：payload 里出现的小程序/App 身份 URL，
+   *  如 https://servicewechat.com/wx2f9b06c1de1ccfca/84/page-frame.html。
+   *  反爬站点常校验 Referer/UA 是否来自正确客户端，这是还原身份的依据。 */
+  clientHints: string[];
   /** 父类描述符 */
   superCls: string;
   /** 规则字符串实际来自哪个类（自身或父类） */
@@ -351,9 +355,14 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
   for (const e of entries) {
     const hosts: string[] = [];
     const siteCount: Map<string, number> = new Map();
+    const hints: string[] = [];
     const tpls: string[] = [];
     const sels: string[] = [];
     for (const s of e.strings) {
+      // 客户端身份线索：小程序 page-frame / App 内部域名
+      if (s.indexOf('servicewechat.com/') >= 0 || s.indexOf('/page-frame.html') >= 0) {
+        if (hints.indexOf(s) < 0) hints.push(s);
+      }
       const site: string = normalizeSite(s);
       if (site.length > 0) {
         if (hosts.indexOf(site) < 0) hosts.push(site);
@@ -380,7 +389,7 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
       });
     }
     byCls.set(e.cls, {
-      cls: e.cls, superCls: e.superCls, fromCls: e.cls,
+      cls: e.cls, superCls: e.superCls, fromCls: e.cls, clientHints: hints,
       hosts: hosts, urlTemplates: tpls, selectors: sels
     });
   }
@@ -409,6 +418,7 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
       own.urlTemplates = sup.urlTemplates.slice();
       own.selectors = sup.selectors.slice();
       own.fromCls = sup.cls;
+      if (own.clientHints.length === 0) own.clientHints = sup.clientHints.slice();
       break;
     }
   }
