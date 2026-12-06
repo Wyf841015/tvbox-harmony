@@ -9,6 +9,7 @@
  *   version(): string
  *
  * 与 ArkWeb V8 方案的区别：同步执行、无隐藏 Web 组件、无轮询 —— 多源并发搜索不受限。
+ * HTTP/HTTPS 由 C++ socket + mbedtls 同步实现。
  * 仍不支持 .class Java spider（那需要 JVM，QuickJS 只是 JS 引擎）。
  */
 #include <napi/native_api.h>
@@ -20,6 +21,12 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cstring>
+#include <cstdlib>
+#include <sys/time.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/x509_crt.h>
 #include "quickjs/quickjs.h"
 
 namespace {
@@ -164,61 +171,144 @@ napi_value BridgeCall(napi_env env, napi_callback_info info) {
 }
 
 /** 同步 HTTP（仅 http:// 明文；https 需 TLS，由 ArkTS 侧异步桥处理） */
-static std::string doHttpSync(napi_env env, const std::string &url, const std::string &optionsJson) {
-    if (url.rfind("https://", 0) == 0) {
-        return "";
+// ---- mbedtls 同步 TLS I/O ----
+static int tlsSend(void *ctx, const unsigned char *buf, size_t len) {
+    int fd = *static_cast<int *>(ctx);
+    int n = static_cast<int>(send(fd, buf, len, 0));
+    if (n < 0) return MBEDTLS_ERR_SSL_WANT_WRITE;
+    return n;
+}
+static int tlsRecv(void *ctx, unsigned char *buf, size_t len) {
+    int fd = *static_cast<int *>(ctx);
+    int n = static_cast<int>(recv(fd, buf, len, 0));
+    if (n < 0) return MBEDTLS_ERR_SSL_WANT_READ;
+    return n;
+}
+
+/** 同步请求：tls=true 走 mbedtls，否则明文 socket */
+static std::string fetchUrl(const std::string &hostport, const std::string &host,
+                            const std::string &port, const std::string &path, bool tls) {
+    struct addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = nullptr;
+    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return "";
+    int fd = -1;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        struct timeval tv{};
+        tv.tv_sec = 15;
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break;
+        close(fd); fd = -1;
     }
-    const std::string prefix = "http://";
+    freeaddrinfo(res);
+    if (fd < 0) return "";
+
+    mbedtls_ssl_context ssl{};
+    mbedtls_ssl_config conf{};
+    mbedtls_entropy_context entropy{};
+    mbedtls_ctr_drbg_context drbg{};
+    mbedtls_x509_crt cacert{};
+    bool tlsReady = false;
+    if (tls) {
+        mbedtls_ssl_init(&ssl);
+        mbedtls_ssl_config_init(&conf);
+        mbedtls_entropy_init(&entropy);
+        mbedtls_ctr_drbg_init(&drbg);
+        mbedtls_x509_crt_init(&cacert);
+        const char *seed = "tvbox-qjs-http";
+        if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
+                                  (const unsigned char *)seed, strlen(seed)) != 0) goto cleanup;
+        if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
+                                        MBEDTLS_SSL_TRANSPORT_STREAM,
+                                        MBEDTLS_SSL_PRESET_DEFAULT) != 0) goto cleanup;
+        // 加载系统 CA，失败则跳过校验（兼容内网自签）
+        if (mbedtls_x509_crt_parse_file(&cacert, "/etc/ssl/cert.pem") == 0 ||
+            mbedtls_x509_crt_parse_file(&cacert, "/etc/ssl/certs/ca-certificates.crt") == 0) {
+            mbedtls_ssl_conf_ca_chain(&conf, &cacert, nullptr);
+            mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+        } else {
+            mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+        }
+        mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
+        mbedtls_ssl_set_bio(&ssl, &fd, tlsSend, tlsRecv, nullptr);
+        mbedtls_ssl_set_hostname(&ssl, host.c_str());
+        if (mbedtls_ssl_setup(&ssl, &conf) != 0) goto cleanup;
+        if (mbedtls_ssl_handshake(&ssl) != 0) goto cleanup;
+        tlsReady = true;
+    }
+
+    {
+        std::string req = "GET " + path + " HTTP/1.1\r\nHost: " + hostport +
+                          "\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+        const unsigned char *p = (const unsigned char *)req.c_str();
+        size_t left = req.length();
+        while (left > 0) {
+            int n = tls ? mbedtls_ssl_write(&ssl, p, left) : (int)send(fd, p, left, 0);
+            if (n <= 0) break;
+            p += n; left -= n;
+        }
+        std::string resp;
+        char buf[8192];
+        while (true) {
+            int n = tls ? mbedtls_ssl_read(&ssl, (unsigned char *)buf, sizeof(buf))
+                        : (int)recv(fd, buf, sizeof(buf), 0);
+            if (n <= 0) break;
+            resp.append(buf, n);
+        }
+        size_t pos = resp.find("\r\n\r\n");
+        if (pos == std::string::npos) goto cleanup;
+        std::string body = resp.substr(pos + 4);
+        if (resp.find("Transfer-Encoding: chunked") != std::string::npos ||
+            resp.find("transfer-encoding: chunked") != std::string::npos) {
+            std::string out;
+            size_t q = 0;
+            while (q < body.length()) {
+                size_t eol = body.find("\r\n", q);
+                if (eol == std::string::npos) break;
+                size_t cl = strtol(body.substr(q, eol - q).c_str(), nullptr, 16);
+                if (cl == 0) break;
+                q = eol + 2;
+                if (q + cl > body.length()) break;
+                out.append(body, q, cl);
+                q += cl + 2;
+            }
+            body = out;
+        }
+        if (tlsReady) mbedtls_ssl_close_notify(&ssl);
+        close(fd);
+        return body;
+    }
+cleanup:
+    if (tlsReady) mbedtls_ssl_free(&ssl);
+    if (tls) {
+        mbedtls_ssl_config_free(&conf);
+        mbedtls_ctr_drbg_free(&drbg);
+        mbedtls_entropy_free(&entropy);
+        mbedtls_x509_crt_free(&cacert);
+    }
+    close(fd);
+    return "";
+}
+
+static std::string doHttpSync(napi_env env, const std::string &url, const std::string &optionsJson) {
+    bool tls = url.rfind("https://", 0) == 0;
+    const std::string prefix = tls ? "https://" : "http://";
     if (url.rfind(prefix, 0) != 0) return "";
     std::string rest = url.substr(prefix.length());
     size_t slash = rest.find('/');
     std::string hostport = slash == std::string::npos ? rest : rest.substr(0, slash);
     std::string path = slash == std::string::npos ? "/" : rest.substr(slash);
-    std::string host = hostport, port = "80";
+    std::string host = hostport, port = tls ? "443" : "80";
     size_t colon = hostport.find(':');
     if (colon != std::string::npos) {
         host = hostport.substr(0, colon);
         port = hostport.substr(colon + 1);
     }
-    struct addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return "";
-    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (fd < 0) { freeaddrinfo(res); return ""; }
-    if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
-        close(fd); freeaddrinfo(res); return "";
-    }
-    freeaddrinfo(res);
-    std::string req = "GET " + path + " HTTP/1.1\r\nHost: " + hostport +
-                      "\r\nUser-Agent: okhttp/3.15\r\nConnection: close\r\n\r\n";
-    if (send(fd, req.c_str(), req.length(), 0) < 0) { close(fd); return ""; }
-    std::string resp;
-    char buf[8192];
-    ssize_t n;
-    while ((n = recv(fd, buf, sizeof(buf), 0)) > 0) resp.append(buf, n);
-    close(fd);
-    size_t bodyPos = resp.find("\r\n\r\n");
-    if (bodyPos == std::string::npos) return "";
-    std::string body = resp.substr(bodyPos + 4);
-    // 简化处理 chunked：去掉行首长度，保留数据
-    if (resp.find("Transfer-Encoding: chunked") != std::string::npos ||
-        resp.find("transfer-encoding: chunked") != std::string::npos) {
-        std::string out;
-        size_t p = 0;
-        while (p < body.length()) {
-            size_t eol = body.find("\r\n", p);
-            if (eol == std::string::npos) break;
-            size_t chunkLen = strtol(body.substr(p, eol - p).c_str(), nullptr, 16);
-            if (chunkLen == 0) break;
-            p = eol + 2;
-            if (p + chunkLen > body.length()) break;
-            out.append(body, p, chunkLen);
-            p += chunkLen + 2;
-        }
-        body = out;
-    }
-    return body;
+    return fetchUrl(hostport, host, port, path, tls);
 }
 
 napi_value Create(napi_env env, napi_callback_info info) {

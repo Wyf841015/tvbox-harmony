@@ -4,7 +4,8 @@
  * 与旧 JsEngine 的差异：
  *   - 同步执行、无隐藏 Web 组件、无轮询
  *   - 原生函数（pd/pdfh/pdfa/pdfla/aesX/base64/md5/joinUrl）经 C++ 回调 ArkTS JsBridge
- *   - http 经 C++ socket 同步实现（http 明文）；https 需先用 prefetchHttps 预取
+ *   - http/https 经 C++ socket + mbedtls 同步实现，无需 WebView 或预取
+ *   - prefetchHttps 保留为兜底（TLS 握手失败的自签站点可预取后走缓存）
  *
  * Apache-2.0 修改标注：本文件为 2026-12-06 新增。
  */
