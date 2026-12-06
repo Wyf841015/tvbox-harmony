@@ -559,6 +559,8 @@ export async function regenerateAllGuardRules(sources: SourceBean[], workDir: st
   const jars: string[] = [];
   for (const b of sources) {
     if (!b.api.startsWith('csp_')) continue;
+    // csp_XBPQ 是明文规则源，不参与 Guard jar 收集（上游已过滤，这里再挡一次）
+    if (b.api.trim().toUpperCase().startsWith('CSP_XBPQ')) continue;
     const j = b.jar.split(';')[0];
     if (j.length === 0 || !j.startsWith('http')) continue;
     if (jars.indexOf(j) < 0) jars.push(j);

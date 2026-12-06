@@ -99,6 +99,10 @@ function ensureRulesLoaded(): void {
 
 /** 按源查找规则：先按 key，再按 api */
 export function findGuardRule(bean: SourceBean): GuardRule | null {
+  // csp_XBPQ 是明文规则源，永远不该被 Guard 规则接管。
+  // 规则 key 取的是 DEX 类短名，理论上可能和某个 XBPQ 源的 key 撞上，
+  // 所以在入口处直接挡掉，避免它被 GuardRuleSpider 抢走。
+  if (bean.api.trim().toUpperCase().startsWith('CSP_XBPQ')) return null;
   ensureRulesLoaded();
   if (rulesByKey === null) return null;
   const byKey = rulesByKey.get(bean.key);
