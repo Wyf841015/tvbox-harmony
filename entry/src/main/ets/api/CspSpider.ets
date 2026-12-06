@@ -196,8 +196,9 @@ export class CspSpider extends JsSpider {
     } catch (_e) {
       // 未缓存
     }
+    let req: http.HttpRequest | null = null;
     try {
-      const req = http.createHttp();
+      req = http.createHttp();
       const resp: http.HttpResponse = await req.request(jarUrl, {
         method: http.RequestMethod.GET,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
@@ -206,18 +207,28 @@ export class CspSpider extends JsSpider {
       });
       if (resp.responseCode !== 200 || typeof resp.result === 'string') {
         console.error('[CspSpider] 下载 jar 失败 code=' + resp.responseCode);
-        req.destroy();
         return false;
       }
-      const file = fileIo.openSync(jarPath,
-        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
-      fileIo.writeSync(file.fd, resp.result as ArrayBuffer);
-      fileIo.closeSync(file);
-      req.destroy();
+      // open→write→close 必须成组：writeSync 抛错时 closeSync 走不到，fd 就漏了
+      let file: fileIo.File | null = null;
+      try {
+        file = fileIo.openSync(jarPath,
+          fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
+        fileIo.writeSync(file.fd, resp.result as ArrayBuffer);
+      } finally {
+        if (file) {
+          try { fileIo.closeSync(file); } catch (_eClose) {}
+        }
+      }
       return true;
     } catch (e) {
       console.error('[CspSpider] 下载 jar 异常: ' + formatError(e as Object));
       return false;
+    } finally {
+      // 原来只在两条成功支路 destroy，任何抛错（DNS/超时/写盘失败）都漏一个 http 客户端
+      if (req) {
+        try { req.destroy(); } catch (_eDestr) {}
+      }
     }
   }
 

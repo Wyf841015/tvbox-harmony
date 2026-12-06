@@ -75,6 +75,9 @@ function resolveJar(s: Record<string, Object>, configSpider: string): string {
 }
 
 export class ApiConfig {
+  /** loadConfig 递归深度（urls 型配置取第一条时会自调用，需限深防自引用死循环） */
+  private loadDepth: number = 0;
+
   private static instance: ApiConfig | null = null;
   private sourceBeanList: Map<string, SourceBean> = new Map();
   private sourceKeyList: string[] = [];
@@ -204,7 +207,17 @@ export class ApiConfig {
           if (urls && urls.length > 0) {
             const first = urls[0] as Record<string, Object>;
             const firstUrl = first['url'] !== undefined ? String(first['url']) : String(first);
-            return await this.loadConfig(firstUrl);
+            // 递归取第一条：必须限深，否则自引用 urls 配置会无限发请求
+            // （同文件 fetchConfigObject 已有 depth>3 保护，这里之前漏了）
+            if (this.loadDepth >= 3) {
+              throw new Error('配置 urls 嵌套过深（>3），疑似自引用: ' + firstUrl);
+            }
+            this.loadDepth = this.loadDepth + 1;
+            try {
+              return await this.loadConfig(firstUrl);
+            } finally {
+              this.loadDepth = this.loadDepth - 1;
+            }
           }
         }
       }

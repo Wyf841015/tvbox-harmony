@@ -32,6 +32,23 @@ import { util } from '@kit.ArkTS';
 
 /** 引擎/站点脚本源码缓存（按 URL）——151 源检测时避免重复下载同一份引擎 */
 const engineCache: Map<string, string> = new Map();
+/** 缓存条目上限：drpy2.min.js 约 1MB/份，不设上限时每换一次配置就永久多留几份 */
+const ENGINE_CACHE_MAX: number = 8;
+
+/** 写缓存（超上限按插入顺序淘汰最旧的） */
+function putEngineCache(key: string, code: string): void {
+  if (code.length === 0) return;
+  if (engineCache.size >= ENGINE_CACHE_MAX && !engineCache.has(key)) {
+    const first = engineCache.keys().next().value as string | undefined;
+    if (first !== undefined) engineCache.delete(first);
+  }
+  engineCache.set(key, code);
+}
+
+/** 配置切换时清空引擎缓存，避免旧配置的引擎脚本跨配置常驻 */
+export function clearEngineCache(): void {
+  engineCache.clear();
+}
 
 /** 统一调用结果（drpy / 标准 spider 共用） */
 interface JsCallOut {
@@ -94,11 +111,11 @@ export class JsSpider extends Spider {
     if (engineCode.length === 0) {
       try {
         engineCode = await httpGet(this.siteApi);
-        if (engineCode.length > 0) engineCache.set(this.siteApi, engineCode);
+        if (engineCode.length > 0) putEngineCache(this.siteApi, engineCode);
       } catch (e) {
         console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
         engineCode = loadBundledEngine(bundledEngineName(this.siteApi));
-        if (engineCode.length > 0) engineCache.set(this.siteApi, engineCode);
+        if (engineCode.length > 0) putEngineCache(this.siteApi, engineCode);
       }
     }
     if (engineCode.length === 0) {
@@ -118,7 +135,7 @@ export class JsSpider extends Spider {
       if (siteCode.length === 0) {
         try {
           siteCode = await httpGet(extUrl);
-          if (siteCode.length > 0) engineCache.set(extUrl, siteCode);
+          if (siteCode.length > 0) putEngineCache(extUrl, siteCode);
         } catch (e) {
           console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
           return false;

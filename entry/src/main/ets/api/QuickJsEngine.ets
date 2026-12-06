@@ -11,6 +11,7 @@
  */
 import qjs from 'libqjs_napi.so';
 import * as JsBridge from './JsBridge';
+import * as BridgeRegistry from './BridgeRegistry';
 import { httpGet } from '../utils/HttpUtil';
 
 interface SpiderResult {
@@ -20,7 +21,6 @@ interface SpiderResult {
 }
 
 const contexts: Map<string, number> = new Map();
-let bridgeRegistered: boolean = false;
 
 /**
  * spider 脚本环境：把 NAPI 注入的 __napiBridge / __napiHttp 包装成
@@ -57,51 +57,9 @@ var base64Decode = function(s) { return NativeBridge.base64Decode(s); };
 `;
 }
 
-/** 注册 ArkTS 桥对象（一次即可） */
-function ensureBridge(): void {
-  if (bridgeRegistered) return;
-  const bridge: Record<string, Object> = {
-    'joinUrl': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativeJoinUrl(a[0], a[1]);
-    },
-    'pdfh': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativePdfh(a[0], a[1]);
-    },
-    'pd': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativePd(a[0], a[1], a[2]);
-    },
-    'pdfa': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativePdfa(a[0], a[1]);
-    },
-    'pdfla': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativePdfla(a[0], a[1], a[2], a[3], a[4]);
-    },
-    'aesX': (argsJson: string): string => {
-      const a: Object[] = JSON.parse(argsJson) as Object[];
-      return JsBridge.nativeAesX(String(a[0]), a[1] as boolean, String(a[2]),
-        a[3] as boolean, String(a[4]), String(a[5]), a[6] as boolean);
-    },
-    'base64Encode': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativeBase64Encode(a[0]);
-    },
-    'base64Decode': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativeBase64Decode(a[0]);
-    },
-    'md5': (argsJson: string): string => {
-      const a: string[] = JSON.parse(argsJson) as string[];
-      return JsBridge.nativeMd5(a[0]);
-    }
-  };
-  qjs.registerBridge(bridge);
-  bridgeRegistered = true;
-}
+// 桥对象统一由 BridgeRegistry 注册（它覆盖 gbkDecode/localSet/localGet/localDel/sha1/sha256，
+// 比这里的旧版本多 6 个能力）。两处各自持一个 registered 标志会让后注册方整体覆盖前一方，
+// 导致先加载 drpy 再加载 JS 源时，drpy 的 cookie 持久化与签名静默返回空串。
 
 /** https 预取：ArkTS 异步 HTTP 完成后写入 QuickJS 缓存 */
 export async function prefetchHttps(key: string, urls: string[]): Promise<void> {
@@ -120,7 +78,7 @@ export async function prefetchHttps(key: string, urls: string[]): Promise<void> 
 
 /** 创建上下文并加载 spider 源码（同步） */
 export function loadSpider(key: string, jsCode: string): boolean {
-  ensureBridge();
+  BridgeRegistry.ensureBridgeRegistered();
   const old = contexts.get(key);
   if (old !== undefined) {
     qjs.destroy(old);

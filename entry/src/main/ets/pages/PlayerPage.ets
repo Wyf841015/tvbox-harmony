@@ -154,6 +154,11 @@ struct PlayerPage {
   private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
   private avoidWin: window.Window | null = null;
+  /** 亮度手势用的窗口缓存：每帧 getLastWindow + IPC 太贵，且退出时必须复位亮度 */
+  private brightWin: window.Window | null = null;
+  /** 是否动过亮度（动过才需要在退出时复位，否则会把用户原设置改成 -1 语义） */
+  private brightTouched: boolean = false;
+
 
 
   async aboutToAppear() {
@@ -358,6 +363,13 @@ struct PlayerPage {
   }
 
   aboutToDisappear() {
+    // 亮度必须复位：手势把窗口亮度改成了具体值，不还原的话
+    // 返回首页/设置页仍是那个暗度，用户观感就是"应用永久变暗"。
+    if (this.brightTouched && this.brightWin) {
+      try { this.brightWin.setWindowBrightness(-1).catch((e: Object): void => {}); } catch (_eBr) {}
+      this.brightTouched = false;
+    }
+
     if (this.avoidWin && this.avoidCb) {
       try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
       this.avoidCb = null;
@@ -371,7 +383,14 @@ struct PlayerPage {
     this.pausedForBackground = false;
     if (this.winInstance) { try { this.winInstance.off('windowEvent'); } catch (_e) {} this.winInstance = null; }
     try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (_e) {}
-    try { audio.getAudioManager().getVolumeManager().off('volumeChange'); } catch (_eVol) {}
+    try {
+      if (this.volumeCb) {
+        // 必须带上自己的回调：不带参数会把整个应用的 volumeChange 监听一起清掉，
+        // 带错了则删不掉自己那个，回调继续对已销毁页面写 sysVolume。
+        audio.getAudioManager().getVolumeManager().off('volumeChange', this.volumeCb);
+        this.volumeCb = null;
+      }
+    } catch (_eVol) {}
     if (this.manualLandscape) { this.restoreAutoRotation(); }
     this.keepScreenOn(false);
     this.restoreSystemBars();
@@ -1417,8 +1436,15 @@ struct PlayerPage {
 
   private applyBrightness(b: number): void {
     try {
+      this.brightTouched = true;
+      // 缓存窗口：手势 onVerticalPanUpdate 每帧都会进来，每次都 getLastWindow + IPC 会明显卡顿
+      if (this.brightWin) {
+        this.brightWin.setWindowBrightness(b).catch((e: Object): void => {});
+        return;
+      }
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       window.getLastWindow(ctx).then((win: window.Window): void => {
+        this.brightWin = win;
         win.setWindowBrightness(b).catch((e: Object): void => {});
       }).catch((e: Object): void => {});
     } catch (e) {
