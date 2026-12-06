@@ -830,7 +830,7 @@ export class ApiConfig {
         this.spiders.set(key, t4sp);
         return t4sp;
       }
-      // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 JsEngine 执行。
+      // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 QuickJsEngine 执行。
       // 真正的 Java 字节码 spider 无 JVM 可用，不支持。
       const isCspSource: boolean = bean.api.startsWith('csp_') && bean.jar.length > 0;
       if (isCspSource) {

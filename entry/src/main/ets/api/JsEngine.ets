@@ -1,4 +1,9 @@
-﻿// 修改（2026-12-06）：新增 initSpiderWithCode，支持从已取得的 JS 源码初始化（供 csp_ 源解包后使用）。
+﻿/**
+ * @deprecated 已由 QuickJsEngine.ets (native QuickJS) 完全替代。
+ * 保留文件仅为历史参考：ArkWeb V8 方案需要隐藏 Web 组件 + http 轮询，
+ * 并发搜索受限。新代码请勿 import 本模块。
+ */
+// 修改（2026-12-06）：新增 initSpiderWithCode，支持从已取得的 JS 源码初始化（供 csp_ 源解包后使用）。
 /**
  * JsEngine - WebView-based JavaScript execution engine
  * 基于 ArkWeb WebView V8 引擎的脚本执行环境
