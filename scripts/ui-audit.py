@@ -91,8 +91,39 @@ def rel(path):
     return os.path.relpath(path, ROOT)
 
 
+def check_app_identity():
+    """所有资源限定词目录的 app_name / EntryAbility_label 必须一致。
+
+    踩过的坑：只改 base/element/string.json，中文设备走 zh_CN 限定词，
+    桌面图标仍显示旧名。限定词优先级 zh_CN > base，漏一个就露馅。
+    """
+    problems = []
+    refs = {}
+    app = os.path.join(ROOT, 'AppScope/resources/base/element/string.json')
+    if os.path.exists(app):
+        for e in json.load(open(app, encoding='utf-8')).get('string', []):
+            if e['name'] == 'app_name':
+                refs['AppScope/base app_name'] = e['value']
+    base = os.path.join(RES, 'base/element/string.json')
+    if os.path.exists(base):
+        for e in json.load(open(base, encoding='utf-8')).get('string', []):
+            if e['name'] == 'EntryAbility_label':
+                refs['base EntryAbility_label'] = e['value']
+    for d in sorted(os.listdir(RES)):
+        fp = os.path.join(RES, d, 'element/string.json')
+        if not os.path.exists(fp):
+            continue
+        for e in json.load(open(fp, encoding='utf-8')).get('string', []):
+            if e['name'] in ('app_name', 'EntryAbility_label'):
+                refs[f'{d} {e["name"]}'] = e['value']
+    if len(set(refs.values())) > 1:
+        problems.append('应用名在资源限定词目录间不一致: ' + ', '.join(f'{k}={v}' for k, v in refs.items()))
+    return problems
+
+
 def main():
     p0, p1, p2 = [], [], []
+    p0.extend(check_app_identity())
 
     font_sizes = {}          # 字号 -> 出现次数
     radius_values = {}       # 圆角 -> 次数
