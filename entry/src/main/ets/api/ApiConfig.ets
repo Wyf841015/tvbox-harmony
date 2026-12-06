@@ -1,3 +1,4 @@
+// 修改（2026-12-06）：getSpider 增加 type 2 (T2Spider) 与 csp_ jar 容器 (CspSpider) 分发。
 /**
  * API 配置管理
  * 加?解?管理视频源、解析规则、直播配置、代理规
@@ -15,6 +16,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Spider } from './Spider';
 import { JsSpider } from './JsSpider';
 import { T4Spider } from './T4Spider';
+import { T2Spider } from './T2Spider';
+import { CspSpider } from './CspSpider';
 
 const PREF_KEY_CONFIG_URL = 'config_url';
 const PREF_KEY_CURRENT_SOURCE = 'current_source_key';
@@ -827,7 +830,20 @@ export class ApiConfig {
         this.spiders.set(key, t4sp);
         return t4sp;
       }
-      // JS spider 判定：JS (.js) ??
+      // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 JsEngine 执行。
+      // 真正的 Java 字节码 spider 无 JVM 可用，不支持。
+      const isCspSource: boolean = bean.api.startsWith('csp_') && bean.jar.length > 0;
+      if (isCspSource) {
+        let csp = this.jsSpiders.get(key);
+        if (!csp) {
+          const ncsp = new CspSpider();
+          ncsp.init(bean);
+          this.jsSpiders.set(key, ncsp);
+          return ncsp;
+        }
+        return csp;
+      }
+      // JS spider 判定：JS (.js)
       const isJsSource: boolean = bean.api.endsWith('.js')
         || bean.api.includes('.js?');
       if (isJsSource) {
@@ -839,8 +855,14 @@ export class ApiConfig {
         }
         return jsp;
       }
-      // For type=3 JAR sources (csp_xxx), try CMS API approach
-      // Build API URL from spider jar + class name
+      // type 2 = JSON 扩展（api 走 CMS，ext 为详情/播放地址前缀）
+      if (bean.type === 2) {
+        const t2 = new T2Spider();
+        t2.init(bean);
+        this.spiders.set(key, t2);
+        return t2;
+      }
+      // 其余 type 3（无 jar 的 csp_ / 非 js 的 spider）走 CMS 兼容路径
       sp = new Spider();
       sp.init(bean);
       this.spiders.set(key, sp);

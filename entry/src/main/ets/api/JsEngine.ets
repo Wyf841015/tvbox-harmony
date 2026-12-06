@@ -1,4 +1,5 @@
-﻿/**
+﻿// 修改（2026-12-06）：新增 initSpiderWithCode，支持从已取得的 JS 源码初始化（供 csp_ 源解包后使用）。
+/**
  * JsEngine - WebView-based JavaScript execution engine
  * 基于 ArkWeb WebView V8 引擎的脚本执行环境
  *
@@ -432,6 +433,26 @@ return await httpGet(apiUrl);
  */
 export async function initSpider(key: string, apiUrl: string, ext: string): Promise<boolean> {
 console.info('[JsEngine] initSpider key=' + key + ' api=' + apiUrl + ' ext=' + ext.substring(0, 50));
+let jsCode: string;
+try {
+  jsCode = await fetchSpiderCode(apiUrl);
+} catch (e) {
+  console.error('[JsEngine] Failed to fetch spider code: ' + String(e));
+  return false;
+}
+if (jsCode.length === 0) {
+  console.error('[JsEngine] Empty spider code from: ' + apiUrl);
+  return false;
+}
+return await initSpiderWithCode(key, jsCode, ext);
+}
+
+/**
+ * 用已取得的 JS 源码初始化 spider（不再从 api URL 拉取）。
+ * csp_ 源从 jar（zip 容器）里解出 JS 后走这里。
+ */
+export async function initSpiderWithCode(key: string, jsCode: string, ext: string): Promise<boolean> {
+console.info('[JsEngine] initSpiderWithCode key=' + key + ' codeLen=' + jsCode.length);
 // Wait for engine ready
 let waitCount = 0;
 while (!webReady && waitCount < 50) {
@@ -442,18 +463,8 @@ if (!webReady) {
   console.error('[JsEngine] Engine not ready after 5s');
   return false;
 }
-
-// Fetch spider JS code
-let jsCode: string;
-try {
-  jsCode = await fetchSpiderCode(apiUrl);
-} catch (e) {
-  console.error('[JsEngine] Failed to fetch spider code: ' + String(e));
-  return false;
-}
-
 if (jsCode.length === 0) {
-  console.error('[JsEngine] Empty spider code from: ' + apiUrl);
+  console.error('[JsEngine] Empty spider code');
   return false;
 }
 
