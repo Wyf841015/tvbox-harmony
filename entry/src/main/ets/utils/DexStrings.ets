@@ -266,6 +266,21 @@ export interface RuleHints {
   selectors: string[];
 }
 
+
+/** 判断一个字符串像不像 CSS 选择器（含组合选择器） */
+function isSelectorLike(s: string): boolean {
+  if (s.length === 0 || s.length > 200) return false;
+  if (s.indexOf('Lcom/') === 0 || s.indexOf('Ljava/') === 0) return false;
+  if (s.indexOf('(') >= 0 && s.indexOf(')') >= 0 && s.indexOf('.') < 0) return false;
+  const hasMarker: boolean = s.startsWith('.') || s.startsWith('#') ||
+    s.indexOf('[href') >= 0 || s.indexOf('[data-') >= 0 || s.indexOf('[class') >= 0 ||
+    s.indexOf('[src') >= 0;
+  if (!hasMarker) return false;
+  // 排除正则（含 \d \s 之类）
+  if (s.indexOf('\\d') >= 0 || s.indexOf('\\s') >= 0 || s.indexOf('\\w') >= 0) return false;
+  return true;
+}
+
 export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
   const out: RuleHints[] = [];
   for (const e of entries) {
@@ -279,8 +294,9 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
         if (tpls.indexOf(s) < 0) tpls.push(s);
       } else if (s.indexOf('/') >= 0 && (s.indexOf('vod') >= 0 || s.indexOf('index.php') >= 0 || s.indexOf('api') >= 0)) {
         if (tpls.indexOf(s) < 0) tpls.push(s);
-      } else if ((s.startsWith('.') || s.startsWith('#') || s.indexOf('[href') >= 0 ||
-        s.indexOf('[data-') >= 0) && s.length < 120 && s.indexOf(' ') < 0) {
+      } else if (isSelectorLike(s)) {
+        // 组合选择器很常见（'.a.b, .c' / '.module-item-pic img'），
+        // 不能因为含空格或逗号就丢掉——它们往往正是字段规则的原文。
         if (sels.indexOf(s) < 0) sels.push(s);
       }
     }

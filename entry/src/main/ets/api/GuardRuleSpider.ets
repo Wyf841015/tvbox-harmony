@@ -34,11 +34,28 @@ const homeCache: Map<string, HomeCache> = new Map();
 
 const HOME_TTL_MS: number = 10 * 60 * 1000;
 
-function ensureRulesLoaded(): void {
-  if (rulesByKey !== null) return;
-  rulesByKey = new Map();
-  rulesByApi = new Map();
-  const raw: string = GUARD_RULES_JSON;
+/** 运行时自动生成的规则（来自 GuardAutoRule，优先级高于内置预制规则） */
+let runtimeRulesJson: string = '';
+
+/**
+ * 注册自动生成的规则。
+ * 站点换域名/改版后，重新跑一遍 GuardAutoRule.generate 再调这里即可，
+ * 不需要重新打包。
+ */
+export function registerRuntimeRules(json: string): number {
+  if (!json || json.length === 0) return 0;
+  runtimeRulesJson = json;
+  // 强制重建索引
+  rulesByKey = null;
+  rulesByApi = null;
+  const built: Map<string, GuardRule> = buildRuleIndex();
+  rulesByKey = built;
+  return built.size;
+}
+
+/** 解析一段规则 JSON 并灌进指定索引 */
+function fillIndex(raw: string, byKey: Map<string, GuardRule>, byApi: Map<string, GuardRule>,
+  overwrite: boolean): void {
   if (!raw || raw.length === 0) return;
   let arr: Object[] = [];
   try {
@@ -50,9 +67,26 @@ function ensureRulesLoaded(): void {
   for (const o of arr) {
     const r = o as GuardRule;
     if (!r || !r.key) continue;
-    rulesByKey.set(r.key, r);
-    if (r.api) rulesByApi.set(r.api, r);
+    // overwrite=false：内置规则优先，不覆盖手工核对过的
+    if (!overwrite && byKey.has(r.key)) continue;
+    byKey.set(r.key, r);
+    if (r.api) byApi.set(r.api, r);
   }
+}
+
+/** 建立索引：内置预制规则优先，运行时规则只补缺 */
+function buildRuleIndex(): Map<string, GuardRule> {
+  const byKey: Map<string, GuardRule> = new Map();
+  const byApi: Map<string, GuardRule> = new Map();
+  fillIndex(GUARD_RULES_JSON, byKey, byApi, true);
+  fillIndex(runtimeRulesJson, byKey, byApi, false);
+  rulesByApi = byApi;
+  return byKey;
+}
+
+function ensureRulesLoaded(): void {
+  if (rulesByKey !== null) return;
+  rulesByKey = buildRuleIndex();
 }
 
 /** 按源查找规则：先按 key，再按 api */

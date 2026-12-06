@@ -280,3 +280,42 @@ async function httpRequest(
   }
   throw new Error(lastErr);
 }
+
+/**
+ * 下载二进制内容（jar / 图片 / payload）。
+ * 字符串版会把二进制当 UTF-8 解码，jar 这类必须走这里。
+ */
+export async function httpGetBytes(url: string, headers?: Map<string, string>): Promise<Uint8Array> {
+  const headerObj: Record<string, string> = {
+    'User-Agent': DEFAULT_UA,
+    'Accept': '*/*'
+  };
+  if (headers) {
+    headers.forEach((v: string, k: string) => {
+      headerObj[k] = v;
+    });
+  }
+  const options: http.HttpRequestOptions = {
+    method: http.RequestMethod.GET,
+    header: headerObj,
+    expectDataType: http.HttpDataType.ARRAY_BUFFER,
+    connectTimeout: DEFAULT_TIMEOUT,
+    readTimeout: DEFAULT_TIMEOUT,
+    usingCache: false,
+    priority: 0
+  };
+  const req = http.createHttp();
+  try {
+    const resp = await req.request(encodeUrl(url), options);
+    if (resp.responseCode !== 200) {
+      throw new Error('HTTP ' + resp.responseCode + ' ' + url);
+    }
+    const data = resp.result;
+    if (data instanceof ArrayBuffer) {
+      return new Uint8Array(data);
+    }
+    throw new Error('响应不是二进制: ' + url);
+  } finally {
+    req.destroy();
+  }
+}

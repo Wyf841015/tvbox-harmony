@@ -2,6 +2,7 @@
  * 设置页 * 单列可滚动设置项列表，每行：左侧标签 + 右侧 ">" 箭头，点击弹出对话框或切换设置 */
 import { router, promptAction } from '@kit.ArkUI';
 import { getApiConfig } from '../api/ApiConfig';
+import { regenerateAllGuardRules } from '../api/GuardAutoRule';
 import { SourceBean } from '../model/SourceBean';
 import { ParseBean } from '../model/ParseBean';
 import { formatError } from '../utils/HttpUtil';
@@ -72,6 +73,8 @@ struct SettingsPage {
   @State diagSourceKey: string = '';
   @State diagRecords: ParseRecord[] = [];
   @State diagSummary: string = '未检测';
+  @State guardRegenBusy: boolean = false;
+  @State guardRegenMsg: string = '';
   @State diagBusy: boolean = false;
   @State cspEntry: string = '';
   @State isCspSource: boolean = false;
@@ -1229,6 +1232,33 @@ struct SettingsPage {
   }
 
   /** 并发扫描：8 个 worker 共享游标，每完成一个立即刷新该行 */
+  /** 重新生成 csp_*Guard 规则并注册到运行时表 */
+  private async regenGuardRules(): Promise<void> {
+    if (this.guardRegenBusy) return;
+    this.guardRegenBusy = true;
+    this.guardRegenMsg = '正在下载 jar 并解析…';
+    try {
+      const ctx = getContext(this);
+      const dir = ctx.filesDir + '/guard_auto';
+      const r = await regenerateAllGuardRules(getApiConfig().getSources(), dir);
+      const lines: string[] = [];
+      lines.push(`生成 ${r.generated} 条规则`);
+      if (r.failed.length > 0) {
+        lines.push(`失败 ${r.failed.length} 项：`);
+        for (const f of r.failed.slice(0, 5)) lines.push('· ' + f);
+      }
+      this.guardRegenMsg = lines.join('\n');
+      promptAction.showToast({
+        message: r.ok ? `已生成 ${r.generated} 条 Guard 规则` : '生成失败，详见下方说明'
+      });
+    } catch (e) {
+      this.guardRegenMsg = '生成异常: ' + String(e);
+      promptAction.showToast({ message: '生成异常' });
+    } finally {
+      this.guardRegenBusy = false;
+    }
+  }
+
   private async scanAllSources(): Promise<void> {
     if (this.statusBusy) { return; }
     this.statusBusy = true;
@@ -1443,6 +1473,29 @@ struct SettingsPage {
               promptAction.showToast({ message: '入口设置已保存，下次加载生效' });
             })
         }
+
+        // csp_*Guard 规则自动生成：站点换域名/改版后点这里重新生成，
+        // 不需要重新打包。链路：下载 jar → 解密 payload → 抽 DEX 字符串
+        // → 探测真实站点 → 生成规则 → 注册到运行时规则表。
+        Column({ space: 6 }) {
+          Text('Guard 规则自动生成')
+            .fontSize(DS.smallFont(this.bp))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .fontWeight(FontWeight.Medium)
+            .width('100%')
+          Text(this.guardRegenMsg.length > 0 ? this.guardRegenMsg : '站点换域名或改版后，点下面的按钮重新生成规则')
+            .fontSize(DS.smallFont(this.bp) - 1)
+            .fontColor(Palette.textSecondary(this.isDark))
+            .width('100%')
+          Button(this.guardRegenBusy ? '生成中…' : '重新生成 Guard 规则')
+            .fontSize(DS.smallFont(this.bp))
+            .width('100%')
+            .backgroundColor($r('app.color.comp_background_chip'))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .enabled(!this.guardRegenBusy)
+            .onClick((): void => { this.regenGuardRules(); })
+        }
+        .width('100%')
 
         Scroll() {
           Column({ space: 6 }) {
