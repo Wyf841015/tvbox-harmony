@@ -2,6 +2,7 @@
  * 首页
  * 顶部栏(应用名+时钟) + 横向分类滚动条 + 用户面板/视频网格
  */
+import { NetworkImage } from '../components/NetworkImage';
 import { router, promptAction } from '@kit.ArkUI';
 import { curves } from '@kit.ArkUI';
 import { getApiConfig } from '../api/ApiConfig';
@@ -407,10 +408,18 @@ struct HomePage {
     }
     const wVp: number = this.winW > 0 ? this.winW : 800;
     const availW: number = wVp - DS.hPadding(this.bp) * 2 - (this.isLand ? 88 : 0);
+    // 主流影视 App 手机竖屏 3 列大图（2:3 海报），不再挤成 4 列小图
     let cols: number = Math.round(availW / 180);
-    if (cols < 4) { cols = 4; }
+    if (cols < 3) { cols = 3; }
     if (cols > 8) { cols = 8; }
     return cols;
+  }
+
+  private currentTidName(): string {
+    if (this.currentTidIndex >= 0 && this.currentTidIndex < this.sortList.length) {
+      return this.sortList[this.currentTidIndex].name;
+    }
+    return '全部';
   }
 
   private getRows(): RowData[] {
@@ -658,36 +667,68 @@ struct HomePage {
   @Builder
   TopBar() {
     Row() {
+      // 品牌标识：色块 + 应用名（影视类 App 的视觉锤）
+      Row({ space: 8 }) {
+        Row()
+          .width(20)
+          .height(20)
+          .borderRadius(8)
+          .backgroundColor(Palette.accent())
+        Text('鸿视')
+          .fontSize(DS.titleFont(this.bp) - 4)
+          .fontColor(Palette.textPrimary(this.isDark))
+          .fontWeight(FontWeight.Bold)
+          .maxLines(1)
+      }
+
+      Blank()
+
+      // 当前源 chip：品牌色淡底 + 下拉箭头
       if (this.sourceName.length > 0) {
-        Row() {
-          Text('当前源：')
-            .fontSize(DS.bodyFont(this.bp))
-            .fontColor(Palette.textPrimary(this.isDark))
-            .fontWeight(FontWeight.Medium)
-            .maxLines(1)
+        Row({ space: 4 }) {
           Text(this.sourceName)
             .fontSize(DS.smallFont(this.bp))
-            .fontColor(Palette.textPrimary(this.isDark))
+            .fontColor(Palette.accent())
+            .fontWeight(FontWeight.Medium)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 220 })
+            .constraintSize({ maxWidth: 160 })
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(12)
-            .fontColor([Palette.textPrimary(this.isDark)])
+            .fontColor([Palette.accent()])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-            .margin({ left: 4 })
         }
-        .padding({ left: 0, right: 8, top: 4, bottom: 4 })
-        .borderRadius(8)
+        .padding({ left: 12, right: 10, top: 6, bottom: 6 })
+        .borderRadius(999)
+        .backgroundColor($r('app.color.brand_container'))
         .bindMenu(this.SourceSwitchMenu())
       }
+
+      // 搜索入口：视觉 36vp / 热区 44vp
+      Stack() {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(20)
+          .fontColor([Palette.textPrimary(this.isDark)])
+          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      }
+      .width(DS.iconButtonSize)
+      .height(DS.iconButtonSize)
+      .borderRadius(DS.iconButtonSize / 2)
+      .alignContent(Alignment.Center)
+      .backgroundColor($r('app.color.comp_background_chip'))
+      .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+      .accessibilityDescription('搜索')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .margin({ left: 12 })
+      .onClick(() => this.goSearch())
     }
     .width('100%')
-    .height((isWide(this.bp) ? 30 : DS.topBarHeight(this.bp)) + this.topInset)
-    .padding({ left: DS.hPadding(this.bp) + this.leftInset, right: (this.isLand ? 88 : DS.hPadding(this.bp)) + this.rightInset, top: this.topInset })
+    .height((isWide(this.bp) ? 44 : DS.topBarHeight(this.bp)) + this.topInset)
+    .padding({ left: DS.hPadding(this.bp) + this.leftInset,
+               right: (this.isLand ? 88 : DS.hPadding(this.bp)) + this.rightInset,
+               top: this.topInset })
     .alignItems(VerticalAlign.Center)
   }
-
   @Builder
   SourceSwitchMenu() {
     Menu() {
@@ -728,40 +769,55 @@ struct HomePage {
   CategoryBar() {
     Row() {
       Scroll(this.categoryScroller) {
-      Row() {
-        ForEach(this.sortList, (item: SortData, index: number) => {
-          Row() {
-            Text(item.name)
-              .fontSize(index === this.currentTidIndex ? DS.categoryFont(this.bp) + 2 : DS.categoryFont(this.bp))
-              .fontColor(index === this.currentTidIndex ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark))
-              .fontWeight(index === this.currentTidIndex ? FontWeight.Bold : FontWeight.Normal)
-              .maxLines(1)
-            if (item.filters.length > 0) {
-              SymbolGlyph((index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-                .fontSize(12)
-                .fontColor([index === this.currentTidIndex ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark)])
-                .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-                .margin({ left: 4 })
+        Row() {
+          ForEach(this.sortList, (item: SortData, index: number) => {
+            Column() {
+              Row() {
+                Text(item.name)
+                  .fontSize(DS.categoryFont(this.bp))
+                  .fontColor(index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark))
+                  .fontWeight(index === this.currentTidIndex ? FontWeight.Medium : FontWeight.Normal)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (item.filters.length > 0) {
+                  SymbolGlyph((index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                    .fontSize(12)
+                    .fontColor([index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark)])
+                    .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+                    .margin({ left: 4 })
+                }
+              }
+              // 选中下划线：20×2vp 品牌色（低对比主题下也能看清）
+              if (index === this.currentTidIndex) {
+                Row()
+                  .width(DS.indicatorWidth)
+                  .height(DS.indicatorHeight)
+                  .borderRadius(DS.indicatorHeight / 2)
+                  .backgroundColor(Palette.accent())
+                  .margin({ top: 6 })
+              } else {
+                Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
+              }
             }
-          }
-          .padding({ top: 6, bottom: 6 })
-          .margin({ right: 18 })
-          .onClick(() => this.onCategoryClick(index))
-        }, (item: SortData, index: number) => item.id + index)
-      }
-      .padding({ left: DS.hPadding(this.bp) + this.leftInset, right: DS.hPadding(this.bp) })
+            .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+            .accessibilityDescription(item.name)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+            .onClick(() => this.onCategoryClick(index))
+          }, (item: SortData, index: number): string => item.id + index)
+        }
+        .padding({ left: DS.hPadding(this.bp) + this.leftInset, right: DS.hPadding(this.bp) })
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
       .clip(true)
       .layoutWeight(1)
-      .height(isWide(this.bp) ? 38 : DS.categoryBarHeight(this.bp))
+      .height(isWide(this.bp) ? 44 : DS.categoryBarHeight(this.bp))
     }
     .width('100%')
+    .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
     .padding({ right: (this.isLand ? 88 : 0) + this.rightInset })
-    .height(isWide(this.bp) ? 38 : DS.categoryBarHeight(this.bp))
+    .height(isWide(this.bp) ? 44 : DS.categoryBarHeight(this.bp))
   }
-
   @Builder
   TabItem(label: string, icon: Resource, action: () => void) {
     Column({ space: 3 }) {
@@ -776,6 +832,8 @@ struct HomePage {
     .padding({ left: 16, right: 16, top: 8, bottom: 8 })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .accessibilityDescription(label)
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
     .onClick(() => action())
   }
 
@@ -845,9 +903,90 @@ struct HomePage {
   }
 
   @Builder
+  HomeBanner() {
+    if (this.videoList.length >= 3) {
+      Swiper() {
+        ForEach(this.videoList.slice(0, 5), (item: VodItem) => {
+          Stack({ alignContent: Alignment.BottomStart }) {
+            NetworkImage({ imageUrl: item.pic, imageFit: ImageFit.Cover })
+            // 底部渐变遮罩：透明 → 黑，保证标题可读
+            Column()
+              .width('100%')
+              .height('55%')
+              .alignItems(HorizontalAlign.Start)
+              .linearGradient({
+                angle: 180,
+                colors: [[$r('app.color.transparent'), 0.0], [$r('app.color.scrim'), 1.0]]
+              })
+              .hitTestBehavior(HitTestMode.Transparent)
+            Column({ space: 6 }) {
+              Text(item.name)
+                .fontSize(DS.titleFont(this.bp) - 4)
+                .fontColor($r('app.color.media_text'))
+                .fontWeight(FontWeight.Bold)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .textAlign(TextAlign.Start)
+              if (item.note.length > 0) {
+                Text(item.note)
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor($r('app.color.media_text_secondary'))
+                  .maxLines(1)
+              }
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, bottom: 20 })
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
+          .width('100%')
+          .height(DS.bannerHeight(this.bp))
+          .borderRadius(16)
+          .clip(true)
+          .accessibilityDescription('轮播推荐：' + item.name)
+          .onClick(() => this.goDetail(item))
+        }, (item: VodItem): string => 'banner_' + item.id + '_' + item.sourceKey)
+      }
+      .autoPlay(true)
+      .interval(4000)
+      .loop(true)
+      .duration(400)
+      .curve(Curve.FastOutSlowIn)
+      .indicator(true)
+      .width('100%')
+      .margin({ bottom: DS.sectionGap })
+    }
+  }
+
+  @Builder
+  SectionTitle(title: string, subtitle: string) {
+    Row() {
+      Text(title)
+        .fontSize(DS.sectionTitleFont(this.bp))
+        .fontColor(Palette.textPrimary(this.isDark))
+        .fontWeight(FontWeight.Bold)
+        .maxLines(1)
+      Blank()
+      if (subtitle.length > 0) {
+        Text(subtitle)
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+          .maxLines(1)
+      }
+    }
+    .width('100%')
+    .margin({ bottom: 12 })
+  }
+
+  @Builder
   GridContent() {
     Scroll(this.scroller) {
       Column({ space: DS.gridGap(this.bp) }) {
+        if (this.currentTid === this.homeTid) {
+          this.HomeBanner()
+          this.SectionTitle('为你推荐', this.videoList.length + ' 部')
+        } else {
+          this.SectionTitle(this.currentTidName(), this.videoList.length + ' 部')
+        }
         ForEach(this.getRows(), (rowData: RowData) => {
           Row() {
             ForEach(rowData.items, (item: VodItem) => {
