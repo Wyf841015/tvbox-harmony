@@ -8,6 +8,8 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 
 mod catvod_shims;
+mod gson_shims;
+mod net_shims;
 
 static mut CTXS: Option<HashMap<u64, Context>> = None;
 static mut NEXT_HANDLE: u64 = 1;
@@ -41,7 +43,7 @@ pub unsafe extern "C" fn dexvm_load(ptr: *const u8, len: usize) -> u64 {
     let data = std::slice::from_raw_parts(ptr, len);
     match Context::new_with(data, SandboxOptions::allow_all()) {
         Ok(mut ctx) => {
-            let _ = ctx.register_natives(&[catvod_shims::CATVOD_SHIMS]);
+            let _ = ctx.register_natives(&[catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS]);
             let h = NEXT_HANDLE;
             NEXT_HANDLE += 1;
             CTXS.get_or_insert_with(HashMap::new).insert(h, ctx);

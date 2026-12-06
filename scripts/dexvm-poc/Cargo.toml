@@ -5,8 +5,14 @@ edition = "2021"
 
 [dependencies]
 dexvm = { version = "0.2", default-features = false, features = ["java"] }
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 
 [lib]
 name = "dexvm_bridge"
 path = "src/lib.rs"
 crate-type = ["cdylib"]
+
+[features]
+# 主机测试用真实 HTTP；OHOS 侧关掉，改走宿主 C++/ArkTS callback
+default = ["host-http"]
+host-http = ["dep:ureq"]
