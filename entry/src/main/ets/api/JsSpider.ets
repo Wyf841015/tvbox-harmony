@@ -1,11 +1,11 @@
-// 修改（2026-12-06）：ensureLoaded 改 protected，新增 preloadedCode 支持预加载脚本。
+// 修改（2026-12-06）：ensureLoaded 改 protected + preloadedCode；引擎从 ArkWeb V8 切到 native QuickJS。
 /**
  * JsSpider - Spider implementation for type=3 (JS) sources
  * JS 源 Spider 实现
  *
- * Uses JsEngine (WebView-based) to execute JS spider code.
+ * Uses QuickJsEngine (native QuickJS) to execute JS spider code.
  * All Spider interface methods delegate to the JS spider object
- * loaded in the WebView.
+ * loaded in the native QuickJS runtime.
  *
  * Method mapping (ArkTS -> JS spider):
  *   homeContent(filter)     -> spider.home(filter)
@@ -24,7 +24,7 @@ import { httpGet } from '../utils/HttpUtil';
 import { VideoParseRulerManager, SniffResult, checkVideoFormat } from '../util/VideoParseRuler';
 import { isVipUrl } from '../util/DefaultConfig';
 import { getApiConfig } from './ApiConfig';
-import { initSpider, initSpiderWithCode, callSpiderMethodAsync, isSpiderLoaded, isJsEngineReady } from './JsEngine';
+import * as QuickJsEngine from './QuickJsEngine';
 import { Spider } from './Spider';
 
 export class JsSpider extends Spider {
@@ -38,21 +38,22 @@ export class JsSpider extends Spider {
     super.init(bean);
   }
 
-  /** Ensure spider JS code is loaded into JsEngine */
+  /** 用 QuickJS native 引擎加载 spider（同步；脚本从 api URL 或 preloadedCode 取） */
   protected async ensureLoaded(): Promise<boolean> {
-    if (this.initialized && isSpiderLoaded(this.siteKey)) {
+    if (this.initialized && QuickJsEngine.isLoaded(this.siteKey)) {
       return true;
     }
-
-    if (!isJsEngineReady()) {
-      console.warn('[JsSpider] JsEngine not ready, cannot load spider');
-      return false;
+    let code: string = this.preloadedCode;
+    if (code.length === 0) {
+      try {
+        code = await httpGet(this.siteApi);
+      } catch (e) {
+        console.error('[JsSpider] 拉取脚本失败: ' + String(e));
+        return false;
+      }
     }
-
-    const ext: string = this.sourceBean ? this.sourceBean.ext : '';
-    const success: boolean = this.preloadedCode.length > 0
-      ? await initSpiderWithCode(this.siteKey, this.preloadedCode, ext)
-      : await initSpider(this.siteKey, this.siteApi, ext);
+    if (code.length === 0) return false;
+    const success: boolean = QuickJsEngine.loadSpider(this.siteKey, code);
     if (success) {
       this.initialized = true;
     }
@@ -64,7 +65,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = await callSpiderMethodAsync(this.siteKey, 'home', JSON.stringify([filter]));
+    const result = QuickJsEngine.callSpider(this.siteKey, 'home', JSON.stringify([filter]));
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -85,7 +86,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = await callSpiderMethodAsync(this.siteKey, 'homeVod', '[]');
+    const result = QuickJsEngine.callSpider(this.siteKey, 'homeVod', '[]');
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -110,7 +111,7 @@ export class JsSpider extends Spider {
     extend.forEach((v: string, k: string) => { extendObj[k] = v; });
 
     const args = JSON.stringify([tid, String(pg), true, extendObj]);
-    const result = await callSpiderMethodAsync(this.siteKey, 'category', args);
+    const result = QuickJsEngine.callSpider(this.siteKey, 'category', args);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -132,7 +133,7 @@ export class JsSpider extends Spider {
     if (!loaded) return '';
 
     const id = ids.length > 0 ? ids[0] : '';
-    const result = await callSpiderMethodAsync(this.siteKey, 'detail', JSON.stringify([id]));
+    const result = QuickJsEngine.callSpider(this.siteKey, 'detail', JSON.stringify([id]));
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -155,7 +156,7 @@ export class JsSpider extends Spider {
 
     const page = pg ?? 1;
     const args = JSON.stringify([key, quick, String(page)]);
-    const result = await callSpiderMethodAsync(this.siteKey, 'search', args);
+    const result = QuickJsEngine.callSpider(this.siteKey, 'search', args);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -180,7 +181,7 @@ export class JsSpider extends Spider {
       const config = getApiConfig();
       const vipFlags = config.getVipParseFlags();
       const args = JSON.stringify([flag, id, vipFlags]);
-      const result = await callSpiderMethodAsync(this.siteKey, 'play', args);
+      const result = QuickJsEngine.callSpider(this.siteKey, 'play', args);
 
       if (result.success && result.result.length > 0) {
         try {
@@ -287,7 +288,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = await callSpiderMethodAsync(this.siteKey, 'live', JSON.stringify([url]));
+    const result = QuickJsEngine.callSpider(this.siteKey, 'live', JSON.stringify([url]));
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -305,6 +306,7 @@ export class JsSpider extends Spider {
 
   destroy(): void {
     this.initialized = false;
+    QuickJsEngine.destroySpider(this.siteKey);
     super.destroy();
   }
 }
