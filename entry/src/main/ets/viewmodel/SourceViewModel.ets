@@ -249,19 +249,34 @@ export class SourceViewModel {
   ): void {
     let remaining: number = sourceKeys.length;
     if (remaining === 0) { onDone(); return; }
-    for (const key of sourceKeys) {
-      SourceViewModel.searchWithTimeout(key, keyword, timeoutMs)
-        .then((xml: AbsXml): void => {
+    // 并发窗口：全部源一次性并发会创建上百个 QuickJS VM，主线程/内存被打满导致界面卡死。
+    // 用固定数量 worker 共享游标，搜完一个立即释放该源的 spider。
+    const CONCURRENCY: number = 8;
+    let cursor: number = 0;
+    let doneCount: number = 0;
+    const config = getApiConfig();
+    const finishOne = (): void => {
+      doneCount++;
+      if (doneCount >= remaining) { try { onDone(); } catch (_e) {} }
+    };
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const i: number = cursor++;
+        if (i >= sourceKeys.length) break;
+        const key: string = sourceKeys[i];
+        try {
+          const xml: AbsXml = await SourceViewModel.searchWithTimeout(key, keyword, timeoutMs);
           try { onEach(key, xml, ''); } catch (_e) {}
-          remaining--;
-          if (remaining <= 0) { try { onDone(); } catch (_e2) {} }
-        })
-        .catch((e: Error): void => {
-          try { onEach(key, emptyAbsXml(), formatError(e)); } catch (_e) {}
-          remaining--;
-          if (remaining <= 0) { try { onDone(); } catch (_e2) {} }
-        });
-    }
+        } catch (e) {
+          try { onEach(key, emptyAbsXml(), formatError(e as Object)); } catch (_e) {}
+        }
+        config.clearSpider(key);
+        finishOne();
+      }
+    };
+    const workers: number = Math.min(CONCURRENCY, sourceKeys.length);
+    for (let i: number = 0; i < workers; i++) { void worker(); }
+    // 不阻塞调用方（fire-and-forget），结果通过 onEach/onDone 回调流式返回
   }
 
   private static async searchWithTimeout(
