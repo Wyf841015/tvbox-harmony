@@ -68,9 +68,37 @@ Rust   libdexvm_bridge.so  (dexvm_load / dexvm_call / dexvm_destroy / ...)
 
 `hvigor assembleHap` BUILD SUCCESSFUL，UI 审计 P0/P1/P2 全 0。
 
+## 真实样本测试（已做，结论：DEX 能加载，缺宿主 shim）
+
+样本来源：`tvboxmuti.json` 第 15 路（健康家用）的 jar 字段
+`FongMi/CatVodSpider/raw/main/jar/custom_spider.jar`（167KB，内含 classes.dex 382KB）。
+
+`cargo run --bin probe -- fixtures/classes.dex` 实测：
+
+- DEX 解析成功：**275 个类**
+- spider 实现类列出：`Demo`(36 方法)、`AList`(16)、`WebDAV`(10)、`Samba`(9)、
+  `Market`(7)、`Local`(7)、`MQiTV`(7)、`Push`(4) 等
+- 实例化 `Demo` / `AList` **失败**：
+  `Resolution("class not found: Lcom/github/catvod/crawler/Spider;")`
+
+**根因**：TVBox/CatVod 的 spider jar 只含爬虫实现，依赖宿主 App 提供 API 类
+（与 dexvm 内置 Tachiyomi shim 的情形同构）。需补 13 个宿主 shim 类：
+
+```
+Lcom/github/catvod/crawler/Spider;   Lcom/github/catvod/net/Net;
+Lcom/github/catvod/net/NetOptions;   Lcom/github/catvod/net/Net$Result;
+Lcom/github/catvod/net/Net$Mapper;   Lcom/github/catvod/net/Net$StreamResult;
+Lcom/github/catvod/net/Download;     Lcom/github/catvod/net/Download$Callback;
+Lcom/github/catvod/net/NetSocket;    ...$Event / ...$Listener
+Lcom/github/catvod/js/Function;      Lcom/github/catvod/Runtime;
+```
+
+注意真实包名是 `com.github.catvod.*`，不是早前推测的 `com.github.tvbox.osc.*`。
+
 ## 下一步（未做）
 
-- 第 4 步：注册 `com.github.tvbox.osc.*` host shim 表（需真实 csp_ 源样本确认接口）
+- 第 4 步：用 `dexvm::Context::register_natives` 注册上述 13 类 shim，
+  HTTP 走宿主 callback（复用现有 native HTTP）
 - 第 5 步：真实 csp_ 源验证 home/category/detail/play
 
 注意：6.8 MB 对 HAP 包体是明显增量（当前整个 HAP 约 6 MB）；
