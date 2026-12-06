@@ -27,6 +27,17 @@ fn sp_player(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
 }
 fn sp_false(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
 
+fn sp_get_activity(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let o = match vm.ensure_class_by_desc("Landroid/content/Context;") {
+        Ok(c) => match vm.alloc_instance(c) {
+            Ok(id) => JValue::Obj(id),
+            Err(_) => JValue::Null,
+        },
+        Err(_) => JValue::Null,
+    };
+    Ok(o)
+}
+
 fn sp_okhttp(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
     let o = match vm.ensure_class_by_desc("Lokhttp3/OkHttpClient;") {
         Ok(c) => match vm.alloc_instance(c) {
@@ -68,12 +79,13 @@ pub static CATVOD_SHIMS: &[NativeEntry] = &[
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "manualVideoCheck", sig: "()Z", instance: true, f: sp_false },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "isVideoFormat", sig: "(Ljava/lang/String;)Z", instance: true, f: sp_false },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "destroy", sig: "()V", instance: true, f: sp_void },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "getToken", sig: "()Ljava/lang/String;", instance: true, f: sp_empty_obj },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "client", sig: "()Lokhttp3/OkHttpClient;", instance: true, f: sp_okhttp },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "client", sig: "()Ljava/lang/Object;", instance: true, f: sp_okhttp },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "danmakuUrl", sig: "(Ljava/lang/String;)Ljava/lang/String;", instance: false, f: shim_str },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "dialog", sig: "(Lorg/json/JSONObject;)Lorg/json/JSONObject;", instance: false, f: shim_obj },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "dialog", sig: "(Lorg/json/JSONObject;Lcom/github/catvod/utils/Dialog$Callback;)Lorg/json/JSONObject;", instance: false, f: shim_obj },
-    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "getActivity", sig: "()Landroid/app/Activity;", instance: false, f: shim_obj },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "getActivity", sig: "()Landroid/app/Activity;", instance: false, f: sp_get_activity },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "proxyUrl", sig: "(Ljava/util/Map;)Ljava/lang/String;", instance: false, f: shim_str },
     NativeEntry { class: "Lcom/github/catvod/net/Download;", name: "cancel", sig: "()Lcom/github/catvod/net/Download;", instance: false, f: shim_obj },
     NativeEntry { class: "Lcom/github/catvod/net/Download;", name: "create", sig: "(Ljava/lang/String;Ljava/io/File;)Lcom/github/catvod/net/Download;", instance: false, f: shim_obj },

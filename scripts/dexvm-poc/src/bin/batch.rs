@@ -58,13 +58,21 @@ fn new_inst(ctx: &mut Context, desc: &str) -> JValue {
 fn err_msg(ctx: &mut Context, e: &JvmError) -> String {
     match e {
         JvmError::Uncaught(id) => {
-            let m = ctx.vm().arena.objects.get(*id as usize).and_then(|o| o.native.as_ref());
+            let vm = ctx.vm();
+            let obj = vm.arena.objects.get(*id as usize);
+            // 异常类名（Throwable native 只有 message/cause，类名在对象所属 class 上）
+            let cname = obj.and_then(|o| vm.classes.get(o.class as usize))
+                .map(|c| vm.str_of(c.descriptor).to_string())
+                .unwrap_or_else(|| "?".into());
+            let short_name = cname.rsplit('/').next().unwrap_or(&cname)
+                .trim_end_matches(';').to_string();
+            let m = obj.and_then(|o| o.native.as_ref());
             match m {
                 Some(Native::Throwable { message, .. }) => match message {
-                    Some(s) if !s.is_empty() => format!("Uncaught:{}", s),
-                    _ => format!("Uncaught({}):<no msg>", id),
+                    Some(s) if !s.is_empty() => format!("Uncaught:{}:{}", short_name, s),
+                    _ => format!("Uncaught:{}", short_name),
                 },
-                _ => format!("Uncaught({})", id),
+                _ => format!("Uncaught:{}", short_name),
             }
         }
         other => {
@@ -116,6 +124,16 @@ fn main() {
         .filter(|s| !s.is_empty())
         .collect();
     eprintln!("[batch] {} 个类", names.len());
+    // 真实 TVBox 站点配置里的 ext —— spider 的 init 用它取 token/json 等键
+    let mut real_ext: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Ok(tsv) = std::fs::read_to_string("/tmp/tvsrc/extends.tsv") {
+        for line in tsv.lines() {
+            if let Some((k, v)) = line.split_once('\t') {
+                real_ext.insert(k.to_string(), v.to_string());
+            }
+        }
+    }
+    eprintln!("[batch] 真实 ext 配置 {} 条", real_ext.len());
 
     let data = std::fs::read(dex_path).expect("read dex");
     if let Ok(df) = dexvm::dex::DexFile::parse(&data) {
@@ -160,12 +178,19 @@ fn main() {
 
         // init(Context, extend) —— extend 格式因 spider 而异，失败则回退
         let mut init2 = String::new();
-        for ext_s in ["[]", "", "{}"] {
+        // 真实 App 会传 Context；传 Null 会让 spider 取 cacheDir 时 NPE
+        let fake_ctx = new_inst(&mut ctx, "Landroid/content/Context;");
+        let mut ext_cands: Vec<String> = Vec::new();
+        if let Some(e) = real_ext.get(name) { ext_cands.push(e.clone()); }
+        ext_cands.push("{}".into());
+        ext_cands.push("[]".into());
+        ext_cands.push(String::new());
+        for ext_s in &ext_cands {
             let ext = ctx.vm().alloc_string(ext_s);
             let (ok, v, _) = call_method(
                 &mut ctx, oid, "init",
                 "(Landroid/content/Context;Ljava/lang/String;)V",
-                &[JValue::Null, ext],
+                &[fake_ctx, ext],
             );
             init2 = v;
             if ok { break; }
@@ -194,8 +219,13 @@ fn main() {
             &[key, JValue::Int(0)],
         );
 
-        // detailContent(List)
+        // detailContent(List) —— 真实调用会传带 URL 的列表；空列表会让 spider 的
+        // list.get(0) 抛 IndexOutOfBounds，那是测试构造问题不是解析问题
         let list = new_inst(&mut ctx, "Ljava/util/ArrayList;");
+        let fake_url = ctx.vm().alloc_string("https://example.com/vod/1.html");
+        if let JValue::Obj(oid) = list {
+            let _ = call_method(&mut ctx, oid, "add", "(Ljava/lang/Object;)Z", &[fake_url]);
+        }
         let (d_ok, d_v, _) = call_method(
             &mut ctx, oid, "detailContent", "(Ljava/util/List;)Ljava/lang/String;",
             &[list],
