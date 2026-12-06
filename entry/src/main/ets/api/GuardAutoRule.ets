@@ -294,14 +294,16 @@ export class GuardAutoRule {
       hdr.set('Referer', 'https://servicewechat.com/' + wxAppId + '/84/page-frame.html');
       hdr.set('Accept', 'application/json, text/plain, */*');
       try {
-        const bytes = await httpGetBytes(site, hdr);
+        const bytes = await httpGetBytes(site, hdr, PROBE_TIMEOUT_MS);
         const body = new util.TextDecoder('utf-8').decodeToString(bytes);
         if (body.length > 20) return body;
       } catch (_e) {
         // 落到普通 UA 流程
       }
     }
-    for (let ui = 0; ui < PROBE_UAS.length; ui++) {
+    // 最多试 2 种 UA：逐个试只是为绕过 UA 黑名单，试太多纯浪费时间
+    const uaCount: number = Math.min(2, PROBE_UAS.length);
+    for (let ui = 0; ui < uaCount; ui++) {
       const hdr = new Map<string, string>();
       hdr.set('User-Agent', PROBE_UAS[ui]);
       hdr.set('Accept', 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8');
@@ -309,7 +311,7 @@ export class GuardAutoRule {
       // 有的站点校验 Referer，用自身域名最稳
       hdr.set('Referer', site + '/');
       try {
-        const bytes = await httpGetBytes(site, hdr);
+        const bytes = await httpGetBytes(site, hdr, PROBE_TIMEOUT_MS);
         const html = new util.TextDecoder('utf-8').decodeToString(bytes);
         if (html.length > 500 && !looksBlocked(html)) return html;
         last = html;
@@ -342,7 +344,7 @@ export class GuardAutoRule {
       log.push(`复用缓存 jar: ${jarBytes.length} 字节`);
     } else {
       try {
-        jarBytes = await httpGetBytes(cleanUrl);
+        jarBytes = await httpGetBytes(cleanUrl, undefined, 45000);
         log.push(`下载 jar: ${jarBytes.length} 字节`);
       } catch (e) {
         res.error = 'jar 下载失败: ' + String(e);
@@ -411,37 +413,36 @@ export class GuardAutoRule {
     const hints: RuleHints[] = inferRuleHints(extracted.entries);
     log.push(`有线索的类: ${hints.length}`);
 
-    // ── 6. 逐个站点探测 ──
-    // 限制数量和总时长：站点多的时候全探要几分钟，用户点完检测等不起。
-    // 剩余的下次再探（新生成的规则会持久化，下次只探缺的）。
+    // ── 6. 并发探测 ──
+    // 串行探测会卡死：单站最坏 2 次 UA × 20s，40 个站点要几十分钟。
+    // 现在：单站 5s 超时、最多 2 次 UA、4 路并发、上限 20 站 / 60s。
     const startedAt: number = Date.now();
-    let probed: number = 0;
+    const todo: RuleHints[] = [];
     for (const h of hints) {
-      if (probed >= MAX_PROBE_SITES) {
-        log.push(`已达单次探测上限 ${MAX_PROBE_SITES} 个，剩余留待下次`);
-        break;
-      }
-      if (Date.now() - startedAt > MAX_GENERATE_MS) {
-        log.push(`已达单次时长上限，停止探测`);
-        break;
-      }
       if (!isSiteSpider(h.cls)) continue;
+      const site0 = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
+      if (site0 === undefined) continue;
+      todo.push(h);
+      if (todo.length >= MAX_PROBE_SITES) break;
+    }
+    log.push(`待探测站点: ${todo.length}`);
+
+    let cursor: number = 0;
+    let doneCount: number = 0;
+    // 每个 worker 拿到一个类就完整处理：JSON 路线 → HTML 路线
+    const probeOne = async (h: RuleHints): Promise<void> => {
       const site = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
-      if (site === undefined) continue;
+      if (site === undefined) return;
       const name = shortName(h.cls);
-
       const cands: string[] = [];
-      for (const s of h.selectors) cands.push(s);
-      for (const s of h.urlTemplates) cands.push(s);
-
-      probed++;
+      for (const sel of h.selectors) cands.push(sel);
+      for (const sel of h.urlTemplates) cands.push(sel);
       const api = 'csp_' + name + 'Guard';
 
       // ── 路线 1：JSON API ──
       // DEX 里常带完整接口地址（douban 的 frodo.douban.com/api/v2/...?apikey=、
       // bili 的 api.bilibili.com/x/web-interface/...）。这类源没有 CSS 选择器，
       // 探 HTML 必然失败，必须直接打接口按响应结构推字段路径。
-      let jsonDone = false;
       const apiUrls: string[] = [];
       for (const c of cands) {
         if (!c.startsWith('http')) continue;
@@ -450,7 +451,7 @@ export class GuardAutoRule {
           apiUrls.push(c);
         }
       }
-      for (const u of apiUrls.slice(0, 4)) {
+      for (const u of apiUrls.slice(0, 3)) {
         const body: string = await this.fetchPage(u, h.clientHints);
         const trimmed = body.trim();
         if (trimmed.length < 20) continue;
@@ -459,29 +460,49 @@ export class GuardAutoRule {
         if (!jp.ok) continue;
         res.rules.push(buildJsonRule(name, api, u, jp));
         res.generated++;
-        jsonDone = true;
-        log.push(`✅ ${name} [JSON] ${u.substring(0, 60)} — ${jp.note}`);
-        break;
+        log.push(`✅ ${name} [JSON] — ${jp.note}`);
+        return;
       }
-      if (jsonDone) continue;
 
       // ── 路线 2：HTML ──
       const html: string = await this.fetchPage(site, h.clientHints);
       if (html.length < 200) {
-        res.failed.push(`${name}(${site}): 抓取失败或被拦截(${html.length}B)`);
-        continue;
+        res.failed.push(`${name}: 抓取失败或被拦截(${html.length}B)`);
+        return;
       }
-
       const probe: ProbeResult = probeRule(html, cands);
       if (!probe.ok) {
-        res.failed.push(`${name}(${site}): ${probe.note}`);
-        continue;
+        res.failed.push(`${name}: ${probe.note}`);
+        return;
       }
-
       res.rules.push(buildRule(name, api, site, probe));
       res.generated++;
       log.push(`✅ ${name} ${site} — ${probe.note}`);
-    }
+    };
+
+    const probeWorker = async (): Promise<void> => {
+      while (true) {
+        const i: number = cursor++;
+        if (i >= todo.length) return;
+        if (Date.now() - startedAt > MAX_GENERATE_MS) {
+          log.push('已达单次时长上限，停止探测');
+          return;
+        }
+        try {
+          await probeOne(todo[i]);
+        } catch (e) {
+          res.failed.push(`${shortName(todo[i].cls)}: 探测异常 ${String(e)}`);
+        }
+        doneCount++;
+        // 让用户能看到在推进，而不是干等
+        AppStorage.setOrCreate('guardRulePrepareMsg',
+          `探测 ${doneCount}/${todo.length}，已生成 ${res.generated} 条`);
+        log.push(`[${doneCount}/${todo.length}] 完成`);
+      }
+    };
+    const pws: Promise<void>[] = [];
+    for (let i = 0; i < PROBE_CONCURRENCY; i++) pws.push(probeWorker());
+    await Promise.all(pws);
 
     res.ok = res.generated > 0;
     if (!res.ok && res.error.length === 0) {
@@ -578,10 +599,14 @@ export async function regenerateAllGuardRules(sources: SourceBean[], workDir: st
 /** 运行时规则的持久化文件名（放在 App filesDir 下） */
 const RUNTIME_RULES_FILE: string = 'guard_runtime_rules.json';
 
+/** 单站探测超时：探测只要判断"像不像列表页"，5 秒足够，不必等 20 秒 */
+const PROBE_TIMEOUT_MS: number = 5000;
+/** 探测并发数 */
+const PROBE_CONCURRENCY: number = 4;
 /** 单次生成最多探测多少个站点（125 个全探要几分钟，用户等不了） */
-const MAX_PROBE_SITES: number = 40;
+const MAX_PROBE_SITES: number = 20;
 /** 单次生成总时长上限（毫秒），超时就带着已生成的结果返回 */
-const MAX_GENERATE_MS: number = 150000;
+const MAX_GENERATE_MS: number = 60000;
 
 /**
  * 启动时把上次生成的规则读回来并注册。
