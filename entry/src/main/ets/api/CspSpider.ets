@@ -58,7 +58,9 @@ export class CspSpider extends JsSpider {
     try {
       cacheDir = (getContext() as common.UIAbilityContext).filesDir;
     } catch (e) {
-      console.error('[CspSpider] dexvm 取 filesDir 失败: ' + formatError(e as Object));
+      const err: string = formatError(e as Object);
+      console.error('[CspSpider] dexvm 取 filesDir 失败: ' + err);
+      recordFail(this.siteKey, 'dexvm', err, Date.now(), 0);
       return false;
     }
     const safeKey: string = this.safeName(this.siteKey);
@@ -79,6 +81,7 @@ export class CspSpider extends JsSpider {
       this.dexEngine = new DexVmEngine();
       if (!this.dexEngine.load(bytes)) {
         console.error('[CspSpider] dexvm loadDex 失败');
+        recordFail(this.siteKey, 'dexvm', 'classes.dex 加载失败', Date.now(), 0);
         this.dexEngine.destroy();
         this.dexEngine = null;
         return false;
@@ -87,7 +90,9 @@ export class CspSpider extends JsSpider {
       const ext: string = bean.ext.length > 0 ? bean.ext : '{}';
       const r: DexVmCallResult = this.dexEngine.call(this.classDesc(), 'init', [null, ext]);
       if (!r.ok) {
-        console.error('[CspSpider] dexvm init 失败: ' + (r.error ?? 'unknown'));
+        const msg: string = r.error ?? 'unknown';
+        console.error('[CspSpider] dexvm init 失败: ' + msg);
+        recordFail(this.siteKey, 'dexvm', 'init: ' + msg, Date.now(), 0);
         this.dexEngine.destroy();
         this.dexEngine = null;
         return false;
@@ -96,7 +101,9 @@ export class CspSpider extends JsSpider {
       console.info('[CspSpider] dexvm 已加载: ' + this.siteApi + ' ' + this.classDesc());
       return true;
     } catch (e) {
-      console.error('[CspSpider] dexvm 加载异常: ' + formatError(e as Object));
+      const ex: string = formatError(e as Object);
+      console.error('[CspSpider] dexvm 加载异常: ' + ex);
+      recordFail(this.siteKey, 'dexvm', ex, Date.now(), 0);
       this.dexEngine?.destroy();
       this.dexEngine = null;
       return false;
@@ -111,7 +118,10 @@ export class CspSpider extends JsSpider {
   private async dexCall(method: string, args: Object[]): Promise<string> {
     if (this.dexEngine === null) return '';
     const r: DexVmCallResult = this.dexEngine.call(this.classDesc(), method, args);
-    if (!r.ok) return '';
+    if (!r.ok) {
+      recordFail(this.siteKey, method, r.error ?? 'dexvm call failed', Date.now(), 0);
+      return '';
+    }
     return r.value === undefined || r.value === null ? '' : String(r.value);
   }
 
@@ -197,7 +207,6 @@ export class CspSpider extends JsSpider {
       if (n.toLowerCase().endsWith('.js')) { jsFiles.push(n); }
     }
     if (jsFiles.length === 0) {
-      recordFail(this.siteKey, 'csp_extract', 'jar 内无 .js 文件', Date.now(), 0);
       return '';
     }
 
