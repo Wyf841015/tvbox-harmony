@@ -121,6 +121,43 @@ fn null_arr(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
         Native::Array(dexvm::vm::object::ArrayData::Obj(Vec::new()))))
 }
 
+/// Charset.forName / defaultCharset → 一律返回 UTF-8 Charset
+fn charset_for_name(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Ljava/nio/charset/Charset;", Native::Str("UTF-8".into())))
+}
+
+fn charset_to_string(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(vm.alloc_string("UTF-8"))
+}
+
+/// 取 byte[] 的原始字节
+fn bytes_payload(vm: &Vm, v: JValue) -> Vec<u8> {
+    if let JValue::Obj(id) = v {
+        if let Some(o) = vm.arena.objects.get(id as usize) {
+            if let Some(Native::Array(dexvm::vm::object::ArrayData::Byte(b))) = o.native.as_ref() {
+                return b.iter().map(|&x| x as u8).collect();
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// new String(byte[], String charset) / new String(byte[])
+fn str_init_bytes_charset(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let b = bytes_payload(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let s = String::from_utf8_lossy(&b).to_string();
+    if let Some(JValue::Obj(id)) = args.first().copied() {
+        if let Some(o) = vm.arena.objects.get_mut(id as usize) {
+            o.native = Some(Native::Str(s));
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn str_init_bytes(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    str_init_bytes_charset(vm, args)
+}
+
 /// ByteArrayOutputStream.toString(String charset) —— dexvm 只认小写 charset 名
 fn baos_to_string(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     let bytes = match args.first().copied() {
@@ -405,8 +442,21 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V", true, void_ret2),
     e!("Ljava/io/InputStreamReader;", "read", "()I", true, zero_ret),
     e!("Ljava/io/InputStreamReader;", "close", "()V", true, void_ret2),
+    // java.nio.charset.Charset —— dexvm 的 normalize_charset 不认 "UTF-8" 等人写法，
+    // 直接宽容返回 UTF-8 的 Charset 实例
+    e!("Ljava/nio/charset/Charset;", "forName", "(Ljava/lang/String;)Ljava/nio/charset/Charset;", false, charset_for_name),
+    e!("Ljava/nio/charset/Charset;", "isSupported", "(Ljava/lang/String;)Z", false, one_ret),
+    e!("Ljava/nio/charset/Charset;", "name", "()Ljava/lang/String;", true, charset_to_string),
+    e!("Ljava/nio/charset/Charset;", "displayName", "()Ljava/lang/String;", true, charset_to_string),
+    e!("Ljava/nio/charset/Charset;", "toString", "()Ljava/lang/String;", true, charset_to_string),
+    e!("Ljava/nio/charset/Charset;", "defaultCharset", "()Ljava/nio/charset/Charset;", false, charset_for_name),
     // java.io.ByteArrayOutputStream.toString(String)
     e!("Ljava/io/ByteArrayOutputStream;", "toString", "(Ljava/lang/String;)Ljava/lang/String;", true, baos_to_string),
+    // java.lang.String(byte[], charset) —— dexvm 的 decode_bytes 只认小写 charset 名，
+    // spider 常传 "UTF-8"，直接宽松解成 UTF-8
+    e!("Ljava/lang/String;", "<init>", "([BLjava/lang/String;)V", true, str_init_bytes_charset),
+    e!("Ljava/lang/String;", "<init>", "([B)V", true, str_init_bytes),
+    e!("Ljava/lang/String;", "<init>", "([BLjava/nio/charset/Charset;)V", true, str_init_bytes),
     // javax.net.ssl.SSLSocket
     e!("Ljavax/net/ssl/SSLSocket;", "getSession", "()Ljavax/net/ssl/SSLSession;", true, null_ret),
     e!("Ljavax/net/ssl/SSLSocket;", "startHandshake", "()V", true, void_ret2),
@@ -455,6 +505,10 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/io/FileInputStream;", "<init>", "(Ljava/lang/String;)V", true, void_ret2),
     e!("Ljava/io/FileInputStream;", "close", "()V", true, void_ret2),
     e!("Ljava/io/StringReader;", "<init>", "(Ljava/lang/String;)V", true, void_ret2),
+    e!("Ljava/io/StringReader;", "markSupported", "()Z", true, zero_ret),
+    e!("Ljava/io/StringReader;", "ready", "()Z", true, one_ret),
+    e!("Ljava/io/StringReader;", "read", "()I", true, zero_ret),
+    e!("Ljava/io/StringReader;", "close", "()V", true, void_ret2),
     // CatVod 内部：SpiderDebug
     e!("Lcom/github/catvod/crawler/SpiderDebug;", "log", "(Ljava/lang/String;)V", false, debug_log),
     e!("Lcom/github/catvod/crawler/SpiderDebug;", "log", "(Ljava/lang/String;Ljava/lang/String;)V", false, debug_log),
