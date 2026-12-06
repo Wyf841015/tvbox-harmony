@@ -18,6 +18,8 @@
 interface DexStringEntry {
   /** 所属类描述符，如 Lcom/github/catvod/spider/AiNewHuaJuan; */
   cls: string;
+  /** 父类描述符；无父类为空串 */
+  superCls: string;
   /** 该类引用到的字符串常量 */
   strings: string[];
 }
@@ -154,20 +156,24 @@ export class DexStrings {
     // 全量字符串按「出现在哪个类的 code 里」分组成本高；
     // 这里按类收集：类自身描述符 + 该类所有方法的字符串（从 code_item 的 const-string 指令取）
     const byClass = new Map<string, string[]>();
+    const superOf = new Map<string, string>();
     for (let ci = 0; ci < this.classSize; ci++) {
       const cdOff = this.classOff + ci * 32;
       const clsIdx = this.u32(cdOff);
       const clsDesc = this.readType(clsIdx);
+      const supIdx = this.u32(cdOff + 8);
+      const supDesc: string = supIdx === 0xFFFFFFFF ? '' : this.readType(supIdx);
       const list: string[] = [];
       const dataOff = this.u32(cdOff + 24);
       if (dataOff > 0) {
         this.collectClassStrings(dataOff, clsDesc, list, methodClass);
       }
       byClass.set(clsDesc, list);
+      superOf.set(clsDesc, supDesc);
     }
 
     byClass.forEach((v: string[], k: string) => {
-      res.entries.push({ cls: k, strings: v });
+      res.entries.push({ cls: k, superCls: superOf.get(k) ?? '', strings: v });
     });
     res.ok = true;
     return res;
@@ -261,6 +267,10 @@ export class DexStrings {
 /** 从抽取结果里挑出「像站点/接口/选择器」的字符串 */
 export interface RuleHints {
   cls: string;
+  /** 父类描述符 */
+  superCls: string;
+  /** 规则字符串实际来自哪个类（自身或父类） */
+  fromCls: string;
   hosts: string[];
   urlTemplates: string[];
   selectors: string[];
@@ -337,6 +347,7 @@ function normalizeSite(s: string): string {
 
 export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
   const out: RuleHints[] = [];
+  const byCls: Map<string, RuleHints> = new Map();
   for (const e of entries) {
     const hosts: string[] = [];
     const siteCount: Map<string, number> = new Map();
@@ -368,9 +379,42 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
         return a.length - b.length;
       });
     }
-    if (hosts.length > 0 || tpls.length > 0 || sels.length > 0) {
-      out.push({ cls: e.cls, hosts: hosts, urlTemplates: tpls, selectors: sels });
+    byCls.set(e.cls, {
+      cls: e.cls, superCls: e.superCls, fromCls: e.cls,
+      hosts: hosts, urlTemplates: tpls, selectors: sels
+    });
+  }
+
+  // 第二轮：父类继承。
+  // payload 里大量 spider 是「子类只写域名、解析逻辑全在基类」，
+  // 典型如 7 个子类继承 AiMacPanSite（基类里有完整的 MacCMS 规则）、
+  // EmbyBase（标准 /emby/Items 接口）、ManJuAiBase。
+  // 不做继承的话这些类的 selectors/urlTemplates 是空的，探测必然失败。
+  for (const e of entries) {
+    const own: RuleHints | undefined = byCls.get(e.cls);
+    if (own === undefined) continue;
+    // 自身规则够用就不借
+    if (own.selectors.length + own.urlTemplates.length >= 4) continue;
+    let supDesc: string = e.superCls;
+    let guard = 0;
+    while (supDesc.length > 0 && guard < 6) {
+      guard++;
+      const sup: RuleHints | undefined = byCls.get(supDesc);
+      if (sup === undefined) break;
+      if (sup.selectors.length + sup.urlTemplates.length === 0) {
+        // 父类也没规则，继续往上找
+        supDesc = sup.superCls;
+        continue;
+      }
+      own.urlTemplates = sup.urlTemplates.slice();
+      own.selectors = sup.selectors.slice();
+      own.fromCls = sup.cls;
+      break;
     }
   }
+
+  byCls.forEach((v: RuleHints) => {
+    if (v.hosts.length > 0 || v.urlTemplates.length > 0 || v.selectors.length > 0) out.push(v);
+  });
   return out;
 }
