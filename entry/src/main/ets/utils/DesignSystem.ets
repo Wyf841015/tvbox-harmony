@@ -51,6 +51,22 @@ export class DS {
   static smallFont(bp: Breakpoint): number { return pick(bp, 12, 14, 14); }
   /** 卡片圆角 */
   static cardRadius(bp: Breakpoint): number { return pick(bp, 8, 10, 12); }
+
+  // ── 影音娱乐类专用 token（HarmonyOS 7 / 主流影视 App） ──
+  /** 海报宽高比 2:3（主流影视封面） */
+  static readonly posterRatio: number = 2 / 3;
+  /** 首页 Banner 高度：手机 180 / 横屏·小平板 220 / 大屏 260vp */
+  static bannerHeight(bp: Breakpoint): number { return pick(bp, 180, 220, 260); }
+  /** 分区之间留白：卡片间 12vp，分区间 20vp */
+  static readonly sectionGap: number = 20;
+  /** 分区标题字号：Subtitle_M 16vp / Title_S 20vp */
+  static sectionTitleFont(bp: Breakpoint): number { return pick(bp, 16, 18, 20); }
+  /** 顶栏图标按钮边长（视觉 36vp，热区 44vp 由 responseRegion 扩） */
+  static readonly iconButtonSize: number = 36;
+  /** 选中下划线：20×2vp */
+  static readonly indicatorWidth: number = 20;
+  static readonly indicatorHeight: number = 2;
+
   /** 弹窗最大宽度(横屏/平板时不要铺满) */
   static dialogMaxWidth(bp: Breakpoint): number { return pick(bp, 340, 460, 520); }
 }

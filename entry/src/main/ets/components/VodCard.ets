@@ -1,6 +1,6 @@
 /**
- * 视频卡片组件 - 用于首页、分类、搜索等网格展示
- * 封面在上（仅保留"更新至XX集"角标），标题+年份/语言在封面下方
+ * 视频卡片 —— 影音娱乐类主流海报卡
+ * 2:3 竖版封面 + 右上集数角标 + 底部渐变 + 标题两行左对齐
  */
 import { VodItem } from '../model/Movie';
 import { NetworkImage } from './NetworkImage';
@@ -20,71 +20,55 @@ export struct VodCard {
   @StorageProp('isDarkMode') isDark: boolean = true;
   onItemClick: (item: VodItem) => void = () => {};
 
-  private metaText(): string {
-    const parts: string[] = [];
-    if (this.item.year > 0) { parts.push(String(this.item.year)); }
-    if (this.item.area.length > 0) { parts.push(this.item.area); }
-    if (this.item.lang.length > 0) { parts.push(this.item.lang); }
-    return parts.join(' · ');
-  }
-
   build() {
     Column() {
-      // 封面
-      Stack({ alignContent: Alignment.BottomStart }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
         if (this.item.pic.length > 0) {
           NetworkImage({ imageUrl: this.item.pic, radius: DS.cardRadius(this.bp), imageFit: ImageFit.Cover })
         } else {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor(Palette.surface(this.isDark))
+            .backgroundColor($r('app.color.comp_background_elevated'))
             .borderRadius(DS.cardRadius(this.bp))
         }
 
-        // 仅保留"更新至XX集"角标
+        // 右上角集数/状态角标：黑半透明底 + 白字（影视 App 通用）
         if (this.item.note.length > 0) {
           Text(this.item.note)
             .fontSize(DS.cardBadgeFont(this.bp))
-            .fontColor($r('app.color.font_on_brand'))
+            .fontColor($r('app.color.media_text'))
             .backgroundColor($r('app.color.scrim'))
-            .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .borderRadius(4)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .margin({ left: 5, bottom: 5 })
+            .constraintSize({ maxWidth: '85%' })
+            .margin({ top: 6, right: 6 })
         }
       }
       .width('100%')
-      .aspectRatio(0.72)
+      .aspectRatio(DS.posterRatio)
       .borderRadius(DS.cardRadius(this.bp))
       .border({ width: this.focused ? 2 : 0, color: Palette.accent(), radius: DS.cardRadius(this.bp) })
+      .clip(true)
 
-      // 标题：居中；超出封面宽度时跑马灯滚动显示
+      // 标题：左对齐两行（主流影视卡片不做跑马灯，不做居中小字）
       Text(this.item.name)
         .fontSize(DS.cardTitleFont(this.bp))
         .fontColor(Palette.textPrimary(this.isDark))
-        .maxLines(1)
-        .textAlign(TextAlign.Center)
-        .textOverflow({ overflow: TextOverflow.MARQUEE })
+        .fontWeight(FontWeight.Medium)
+        .maxLines(2)
+        .textAlign(TextAlign.Start)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-        .margin({ top: 6 })
-
-      // 元信息：年份 · 地区 · 语言
-      if (this.metaText().length > 0) {
-        Text(this.metaText())
-          .fontSize(DS.cardBadgeFont(this.bp))
-          .fontColor(Palette.textSecondary(this.isDark))
-          .maxLines(1)
-          .textAlign(TextAlign.Center)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .margin({ top: 2 })
-      }
+        .margin({ top: 8 })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Center)
+    .alignItems(HorizontalAlign.Start)
     .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.96 })
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+    .accessibilityDescription('查看详情：' + this.item.name)
     .onClick(() => this.onItemClick(this.item))
   }
 }
