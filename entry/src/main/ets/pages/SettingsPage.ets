@@ -59,7 +59,9 @@ interface SelectRowParam {
   onSelect: (index: number) => void;
 }
 
-const PROJECT_URL: string = 'https://github.com/yuppiesnotzhuhao/TvBoxHarmony';
+const PROJECT_URL: string = 'https://github.com/Wyf841015/tvbox-harmony';
+/** 上游原项目（本项目 fork 自它） */
+const UPSTREAM_URL: string = 'https://github.com/yuppiesnotzhuhao/TvBoxHarmony';
 const ISSUES_URL: string = PROJECT_URL + '/issues';
 const QQ_GROUP: string = '745565752';
 const MAIL: string = 'wyf1015@qq.com';
@@ -1817,16 +1819,45 @@ struct SettingsPage {
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
 
-      this.GroupTitle('版权与原项目')
-      Column({ space: 8 }) {
-        Text('鸿视（TvBoxHarmony）基于 yuppiesnotzhuhao/TvBoxHarmony 适配 HarmonyOS NEXT 移植。')
+      this.GroupTitle('版权与许可')
+      Column({ space: 10 }) {
+        Text('鸿视（TvBoxHarmony）基于 yuppiesnotzhuhao/TvBoxHarmony 适配 HarmonyOS NEXT 移植，' +
+          '本项目与原项目均采用 Apache License 2.0 开源协议，版权归各自作者及贡献者所有。')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textSecondary(this.isDark))
           .width('100%')
-        Text('原项目采用 Apache License 2.0 开源协议；本项目沿用同一协议，版权归原作者及贡献者所有。')
+
+        Text('本项目在原项目基础上重写了源解析引擎，涉及的第三方组件：')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textSecondary(this.isDark))
           .width('100%')
+
+        Text('· dexvm — Rust 实现的 Dalvik 虚拟机（tachibana-shin/dexvm），用于执行 jar 源的 Java 字节码\n' +
+          '· QuickJS — JS 解析引擎，用于 drpy 类型源\n' +
+          '· drpy2 — 影视仓规则引擎脚本\n' +
+          '· jsoup — HTML 解析，本项目用 Rust 重写其对外接口\n' +
+          '· Gson / OkHttp — jar 源内联依赖的序列化与网络库\n' +
+          '· Apache License 2.0 全文随仓库 LICENSE 附带')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+          .width('100%')
+          .lineHeight(20)
+
+        Row() {
+          Text('复制本项目地址')
+            .fontSize(DS.bodyFont(this.bp))
+            .fontColor(Palette.accent())
+            .layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([Palette.textTertiary(this.isDark)])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width('100%')
+        .height(DS.settingRowHeight(this.bp))
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => this.copyText(PROJECT_URL, '项目地址已复制'))
+
         Row() {
           Text('复制原项目地址')
             .fontSize(DS.bodyFont(this.bp))
@@ -1840,22 +1871,12 @@ struct SettingsPage {
         .width('100%')
         .height(DS.settingRowHeight(this.bp))
         .clickEffect({ level: ClickEffectLevel.LIGHT })
-        .onClick(() => this.copyText(PROJECT_URL, '原项目地址已复制'))
+        .onClick(() => this.copyText(UPSTREAM_URL, '原项目地址已复制'))
       }
       .width('100%')
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-      this.GroupTitle('更多')
-      Column() {
-        this.SettingRow({ label: '赞助支持', subtitle: 'Star 与反馈', value: '', isPill: false, action: (): void => { this.settingsTab = 2; } })
-        this.RowDivider()
-        this.SettingRow({ label: '问题反馈', subtitle: 'GitHub Issues', value: '', isPill: false, action: (): void => { this.copyText(ISSUES_URL, '反馈地址已复制'); } })
-      }
-      .width('100%')
-      .backgroundColor(Palette.surface(this.isDark))
-      .borderRadius(16)
     }
     .width('100%')
   }

@@ -806,20 +806,36 @@ export class ApiConfig {
     const emptyKeys: string[] = [];
     const pendingRuleKeys: string[] = [];
     let idx: number = 0;
+    // 并发 worker 共享计数：自增必须放在同步段里做完，再算 ok/fail，
+    // 否则两个 worker 同时读-改-写会把 done 丢掉，进度卡在总数之前。
     let done: number = 0;
+    const finish = (): void => {
+      done = done + 1;
+      const cur: number = done;
+      const emptyN: number = emptyKeys.length;
+      const pendingN: number = pendingRuleKeys.length;
+      const ok: number = cur - emptyN - pendingN;
+      AppStorage.setOrCreate('emptyProbeDone', cur);
+      AppStorage.setOrCreate('emptyProbeFound', emptyN);
+      AppStorage.setOrCreate('emptyProbeOk', ok < 0 ? 0 : ok);
+      AppStorage.setOrCreate('emptyProbePending', pendingN);
+    };
     AppStorage.setOrCreate('emptyProbing', true);
     AppStorage.setOrCreate('emptyProbeTotal', allKeys.length);
     AppStorage.setOrCreate('emptyProbeDone', 0);
     AppStorage.setOrCreate('emptyProbeFound', 0);
+    AppStorage.setOrCreate('emptyProbeOk', 0);
+    AppStorage.setOrCreate('emptyProbePending', 0);
+    AppStorage.setOrCreate('emptyProbeDialogText', '');
     const runOne = async (key: string): Promise<void> => {
       const bean = this.getSource(key);
-      if (!bean) { emptyKeys.push(key); return; }
+      if (!bean) { emptyKeys.push(key); finish(); return; }
       const api: string = bean.api;
       const isJs: boolean = api.endsWith('.js') || api.includes('.js?');
       const isHttp: boolean = api.startsWith('http://') || api.startsWith('https://');
       // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
       const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || isXbpqApi(api);
-      if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); return; }
+      if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); finish(); return; }
       // Guard 源：jar 里是 .dex，没有规则时必然解析失败，失败不能判成空源
       const isGuard: boolean = api.startsWith('csp_') && bean.jar.length > 0 && !isXbpqApi(api);
       let hasContent: boolean = false;
@@ -858,9 +874,7 @@ export class ApiConfig {
         }
       }
 
-      done = done + 1;
-      AppStorage.setOrCreate('emptyProbeDone', done);
-      AppStorage.setOrCreate('emptyProbeFound', emptyKeys.length);
+      finish();
     };
     const worker = async (): Promise<void> => {
       while (idx < allKeys.length) {
@@ -885,6 +899,16 @@ export class ApiConfig {
     } finally {
       AppStorage.setOrCreate('emptyProbing', false);
       AppStorage.setOrCreate('emptyProbeShowResult', true);
+      const totalN: number = allKeys.length;
+      const emptyN: number = emptyKeys.length;
+      const pendingN: number = pendingRuleKeys.length;
+      const okN: number = totalN - emptyN - pendingN;
+      // 检测结果弹窗：成功/失败分开报，Guard 缺规则的单列，别混进"失败"里吓人
+      let msg: string = `共检测 ${totalN} 个源\n成功 ${okN < 0 ? 0 : okN} 个 · 失败 ${emptyN} 个`;
+      if (pendingN > 0) {
+        msg += `\n另有 ${pendingN} 个 Guard 源待生成规则`;
+      }
+      AppStorage.setOrCreate('emptyProbeDialogText', msg);
       setTimeout((): void => { AppStorage.setOrCreate('emptyProbeShowResult', false); }, 4000);
     }
   }

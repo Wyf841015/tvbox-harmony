@@ -76,7 +76,10 @@ struct HomePage {
   @StorageProp('emptyProbeDone') emptyProbeDone: number = 0;
   @StorageProp('emptyProbeTotal') emptyProbeTotal: number = 0;
   @StorageProp('emptyProbeFound') emptyProbeFound: number = 0;
+  @StorageProp('emptyProbeOk') emptyProbeOk: number = 0;
+  @StorageProp('emptyProbePending') emptyProbePending: number = 0;
   @StorageProp('emptyProbeShowResult') emptyProbeShowResult: boolean = false;
+  @StorageProp('emptyProbeDialogText') @Watch('onProbeDialogText') emptyProbeDialogText: string = '';
 
     private foldListener: (s: display.FoldStatus) => void = (_s: display.FoldStatus): void => { this.recomputeLayout(); };
   private displayListener: (id: number) => void = (_id: number): void => { this.recomputeLayout(); };
@@ -109,6 +112,21 @@ struct HomePage {
           try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (e) {}
         }, 50);
       }, 120);
+    }
+  }
+
+  /** 全源检测完成后弹窗汇报（成功/失败数来自 ApiConfig.probeEmptySources） */
+  onProbeDialogText(): void {
+    const txt: string = this.emptyProbeDialogText;
+    if (!txt || txt.length === 0) return;
+    try {
+      this.getUIContext().getPromptAction().showDialog({
+        title: '源检测结果',
+        message: txt,
+        buttons: [{ text: '知道了', color: $r('app.color.brand') }]
+      }).catch((_e: Error): void => {});
+    } catch (_e) {
+      // 弹窗失败不影响主流程
     }
   }
 
@@ -1213,8 +1231,9 @@ struct HomePage {
         if (this.emptyProbing || this.emptyProbeShowResult) {
           Row() {
             Text(this.emptyProbing
-        ? ('正在检测空源… ' + this.emptyProbeDone + '/' + this.emptyProbeTotal + '，已发现 ' + this.emptyProbeFound + ' 个，请勿退出应用')
-              : ('检测完成，共发现 ' + this.emptyProbeFound + ' 个空源'))
+              ? ('正在检测 ' + this.emptyProbeDone + '/' + this.emptyProbeTotal +
+                 '  ·  成功 ' + this.emptyProbeOk + '  ·  失败 ' + this.emptyProbeFound)
+              : ('检测完成，成功 ' + this.emptyProbeOk + ' 个，失败 ' + this.emptyProbeFound + ' 个'))
               .fontSize(12)
               .fontColor(Palette.textPrimary(this.isDark))
               .layoutWeight(1)
