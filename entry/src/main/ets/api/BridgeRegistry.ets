@@ -48,6 +48,17 @@ export function ensureBridgeRegistered(): void {
       const a: string[] = JSON.parse(argsJson) as string[];
       return JsBridge.nativeMd5(a[0]);
     },
+    'sha1': (argsJson: string): string => {
+      const a: string[] = JSON.parse(argsJson) as string[];
+      return JsBridge.nativeSha1(a[0]);
+    },
+    'sha256': (argsJson: string): string => {
+      const a: string[] = JSON.parse(argsJson) as string[];
+      return JsBridge.nativeSha256(a[0]);
+    },
+    'gbkDecode': (argsJson: string): string => {
+      return JsBridge.nativeGbkDecode(argsJson);
+    },
     // drpy 的 local 存储（存 cookie 等）。进程内有效；重启后由站点重新获取。
     'localSet': (argsJson: string): string => {
       const a: string[] = JSON.parse(argsJson) as string[];

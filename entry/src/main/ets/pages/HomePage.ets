@@ -16,8 +16,6 @@ import { preloadImages } from '../components/NetworkImage';
 import { LoadingIndicator } from '../components/LoadingIndicator';
 import { EmptyState } from '../components/EmptyState';
 import { formatError } from '../utils/HttpUtil';
-import { JsEngineHost } from '../components/JsEngineHost';
-import { isJsEngineReady } from '../api/JsEngine';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
@@ -287,19 +285,6 @@ struct HomePage {
       this.hasHomeSource = bean !== null || this.sourceKey.length > 0;
       hilog.info(0x0001, 'YSC', 'sourceKey=%{public}s sourceName=%{public}s api=%{public}s type=%{public}d',
         this.sourceKey, this.sourceName, bean ? bean.api : 'null', bean ? bean.type : -1);
-      if (bean && (bean.api.endsWith('.js') || bean.api.includes('.js?'))) {
-        let waitCount = 0;
-        while (!isJsEngineReady() && waitCount < 100) {
-          await new Promise<void>(resolve => setTimeout(resolve, 100));
-          waitCount++;
-        }
-        if (!isJsEngineReady()) {
-          this.hasError = true;
-          this.errorMsg = 'JS引擎初始化超时';
-          this.loading = false;
-          return;
-        }
-      }
       await this.loadHomeContent();
       // 启动后后台刷新配置（联网重新拉取，检测失效地址）
       this.refreshConfigInBackground();
@@ -1225,7 +1210,6 @@ struct HomePage {
 
   build() {
     Stack() {
-      JsEngineHost()
       Column() {
         // 顶部栏：应用名 + 时钟
         this.TopBar()

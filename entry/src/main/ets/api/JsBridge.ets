@@ -5,7 +5,7 @@
  */
 import { http } from '@kit.NetworkKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
-import { buffer } from '@kit.ArkTS';
+import { buffer, util } from '@kit.ArkTS';
 import { rightPadding, bytesToHex, base64Decode, base64Encode } from '../util/AESUtil';
 
 export interface HttpResult {
@@ -208,6 +208,32 @@ export function nativeMd5(input: string): string {
   md5Gen.updateSync({ data: new Uint8Array(buffer.from(input, 'utf-8').buffer) });
   const result = md5Gen.digestSync();
   return bytesToHex(result.data);
+}
+
+export function nativeSha1(input: string): string {
+  const gen = cryptoFramework.createMd('SHA1');
+  gen.updateSync({ data: new Uint8Array(buffer.from(input, 'utf-8').buffer) });
+  return bytesToHex(gen.digestSync().data);
+}
+
+export function nativeSha256(input: string): string {
+  const gen = cryptoFramework.createMd('SHA256');
+  gen.updateSync({ data: new Uint8Array(buffer.from(input, 'utf-8').buffer) });
+  return bytesToHex(gen.digestSync().data);
+}
+
+/** GBK 字节数组 → UTF-8 字符串（drpy 的 gbkTool.decode） */
+export function nativeGbkDecode(argsJson: string): string {
+  try {
+    const arr: number[] = JSON.parse(argsJson) as number[];
+    if (!Array.isArray(arr) || arr.length === 0) { return ''; }
+    const bytes: Uint8Array = new Uint8Array(arr.length);
+    for (let i: number = 0; i < arr.length; i++) { bytes[i] = arr[i] & 0xFF; }
+    const decoder = new util.TextDecoder('gbk', { fatal: false });
+    return decoder.decode(bytes);
+  } catch (e) {
+    return '';
+  }
 }
 
 const URLJOIN_ATTR = /(url|src|href|-original|-src|-play|-url|style)$/i;
