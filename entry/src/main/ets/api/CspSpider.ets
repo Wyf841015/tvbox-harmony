@@ -12,6 +12,7 @@ import zlib from '@ohos.zlib';
 import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { JsSpider } from './JsSpider';
+import { DexVmEngine, DexVmCallResult } from './DexVmEngine';
 import { SourceBean } from '../model/SourceBean';
 import { formatError } from '../utils/HttpUtil';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -21,6 +22,10 @@ export class CspSpider extends JsSpider {
   /** 只在成功后标记，网络失败允许重试；最多尝试 3 次避免反复下载 */
   private jarTried: boolean = false;
   private jarAttempts: number = 0;
+  /** jar 内是 Java 字节码（classes.dex）而非 JS 时的 dexvm 引擎 */
+  private dexEngine: DexVmEngine | null = null;
+  private useDexVm: boolean = false;
+  private dexLoaded: boolean = false;
 
   protected async ensureLoaded(): Promise<boolean> {
     if (!this.jarTried && this.preloadedCode.length === 0 && this.jarAttempts < 3) {
@@ -30,11 +35,84 @@ export class CspSpider extends JsSpider {
         this.preloadedCode = code;
         this.jarTried = true;
       } else {
-        console.warn('[CspSpider] 无法从 jar 解出 JS: ' + this.siteApi + ' / ' +
-          (this.sourceBean !== null ? this.sourceBean.jar : ''));
+        // jar 里是 Java 字节码，不是 JS —— 回退到 dexvm 执行 classes.dex
+        console.info('[CspSpider] jar 内无 JS，尝试 dexvm: ' + this.siteApi);
+        if (await this.loadDexFromJar()) {
+          this.useDexVm = true;
+          this.jarTried = true;
+        } else {
+          console.warn('[CspSpider] 无法从 jar 解出 JS 或 DEX: ' + this.siteApi + ' / ' +
+            (this.sourceBean !== null ? this.sourceBean.jar : ''));
+        }
       }
     }
+    if (this.useDexVm) return this.dexLoaded;
     return await super.ensureLoaded();
+  }
+
+  /** 下载 jar → 解压 → 读 classes.dex → dexvm 加载并 init */
+  private async loadDexFromJar(): Promise<boolean> {
+    const bean: SourceBean | null = this.sourceBean;
+    if (bean === null || bean.jar.length === 0) return false;
+    let cacheDir: string = '';
+    try {
+      cacheDir = (getContext() as common.UIAbilityContext).filesDir;
+    } catch (e) {
+      console.error('[CspSpider] dexvm 取 filesDir 失败: ' + formatError(e as Object));
+      return false;
+    }
+    const safeKey: string = this.safeName(this.siteKey);
+    const jarPath: string = cacheDir + '/csp_' + safeKey + '.zip';
+    const outDir: string = cacheDir + '/csp_' + safeKey;
+    try {
+      if (!await this.ensureJarFile(bean.jar, jarPath)) return false;
+      fileIo.mkdirSync(outDir, true);
+      await zlib.decompressFile(jarPath, outDir);
+      const dexPath: string = outDir + '/classes.dex';
+      fileIo.accessSync(dexPath);
+      const dexFile = fileIo.openSync(dexPath, fileIo.OpenMode.READ_ONLY);
+      const dexSize: number = fileIo.statSync(dexFile.fd).size;
+      const dexBuf: ArrayBuffer = new ArrayBuffer(dexSize);
+      fileIo.readSync(dexFile.fd, dexBuf);
+      fileIo.closeSync(dexFile);
+      const bytes: Uint8Array = new Uint8Array(dexBuf);
+      this.dexEngine = new DexVmEngine();
+      if (!this.dexEngine.load(bytes)) {
+        console.error('[CspSpider] dexvm loadDex 失败');
+        this.dexEngine.destroy();
+        this.dexEngine = null;
+        return false;
+      }
+      // CatVod spider init(Context, String) —— NAPI 只传基本类型，Context 用空串占位
+      const ext: string = bean.ext.length > 0 ? bean.ext : '{}';
+      const r: DexVmCallResult = this.dexEngine.call(this.classDesc(), 'init', [null, ext]);
+      if (!r.ok) {
+        console.error('[CspSpider] dexvm init 失败: ' + (r.error ?? 'unknown'));
+        this.dexEngine.destroy();
+        this.dexEngine = null;
+        return false;
+      }
+      this.dexLoaded = true;
+      console.info('[CspSpider] dexvm 已加载: ' + this.siteApi + ' ' + this.classDesc());
+      return true;
+    } catch (e) {
+      console.error('[CspSpider] dexvm 加载异常: ' + formatError(e as Object));
+      this.dexEngine?.destroy();
+      this.dexEngine = null;
+      return false;
+    }
+  }
+
+  private classDesc(): string {
+    const api: string = this.siteApi.startsWith('csp_') ? this.siteApi.substring(4) : this.siteApi;
+    return 'Lcom/github/catvod/spider/' + api + ';';
+  }
+
+  private async dexCall(method: string, args: Object[]): Promise<string> {
+    if (this.dexEngine === null) return '';
+    const r: DexVmCallResult = this.dexEngine.call(this.classDesc(), method, args);
+    if (!r.ok) return '';
+    return r.value === undefined || r.value === null ? '' : String(r.value);
   }
 
   /**
@@ -174,5 +252,46 @@ export class CspSpider extends JsSpider {
       }
     }
     return out;
+  }
+
+  // ---- dexvm 模式：把 Spider 协议方法转发到 Java 字节码 ----
+  async homeContent(filter: boolean): Promise<string> {
+    if (this.useDexVm) {
+      if (!this.dexLoaded) await this.ensureLoaded();
+      return await this.dexCall('homeContent', [filter ? 'true' : 'false']);
+    }
+    return await super.homeContent(filter);
+  }
+
+  async homeVideoContent(): Promise<string> {
+    if (this.useDexVm) return await this.dexCall('homeVideoContent', []);
+    return await super.homeVideoContent();
+  }
+
+  async categoryContent(tid: string, pg: number, extend: Map<string, string>): Promise<string> {
+    if (this.useDexVm) {
+      let extJson: string = '{}';
+      if (extend.size > 0) {
+        const obj: Record<string, string> = {};
+        extend.forEach((v: string, k: string): void => { obj[k] = v; });
+        extJson = JSON.stringify(obj);
+      }
+      return await this.dexCall('categoryContent', [tid, String(pg), extJson]);
+    }
+    return await super.categoryContent(tid, pg, extend);
+  }
+
+  async searchContent(key: string, quick: boolean, pg?: number): Promise<string> {
+    if (this.useDexVm) {
+      return await this.dexCall('searchContent', [key, quick ? 'true' : 'false', String(pg ?? 1)]);
+    }
+    return await super.searchContent(key, quick, pg);
+  }
+
+  async detailContent(ids: string[]): Promise<string> {
+    if (this.useDexVm) {
+      return await this.dexCall('detailContent', [ids.length > 0 ? ids[0] : '']);
+    }
+    return await super.detailContent(ids);
   }
 }

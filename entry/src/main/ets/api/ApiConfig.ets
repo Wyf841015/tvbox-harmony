@@ -729,7 +729,9 @@ export class ApiConfig {
       const api: string = bean.api;
       const isJs: boolean = api.endsWith('.js') || api.includes('.js?');
       const isHttp: boolean = api.startsWith('http://') || api.startsWith('https://');
-      if (!isHttp && !isJs) { emptyKeys.push(key); return; }
+      // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
+      const isCsp: boolean = api.startsWith('csp_') && bean.jar.length > 0;
+      if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); return; }
       let hasContent: boolean = false;
       try {
         const spider = this.getSpider(key);

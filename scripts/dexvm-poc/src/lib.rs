@@ -134,6 +134,11 @@ fn parse_args(ctx: &mut Context, raw: &str, out: &mut Vec<JValue>) {
                 out.push(JValue::Int(if b { 1 } else { 0 }));
                 while i < bytes.len() && bytes[i] != b',' && bytes[i] != b']' { i += 1; }
             }
+            b'n' => {
+                // null -> JValue::Null（init(Context, String) 的 Context 占位）
+                out.push(JValue::Null);
+                while i < bytes.len() && bytes[i] != b',' && bytes[i] != b']' { i += 1; }
+            }
             _ => {
                 let start = i;
                 while i < bytes.len() && bytes[i] != b',' && bytes[i] != b']' && bytes[i].is_ascii_whitespace() == false { i += 1; }
