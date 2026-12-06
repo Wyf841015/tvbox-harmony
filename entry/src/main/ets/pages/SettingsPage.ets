@@ -1278,6 +1278,10 @@ struct SettingsPage {
   private startGuardPrepare(guardKeys: string[]): void {
     if (this.guardPreparing) { return; }
     this.guardPreparing = true;
+    // 先把这些源标成「等待规则」，避免它们在状态列表里保持上一轮的失败
+    for (const k of guardKeys) {
+      this.refreshOneStatus(k, false);
+    }
     this.guardPrepareText = `后台解析 ${guardKeys.length} 个 Guard 源规则…`;
     hilog.info(0x0001, 'YSC', 'Guard 源 %{public}d 个，后台准备规则', guardKeys.length);
     (async (): Promise<void> => {
@@ -1316,17 +1320,24 @@ struct SettingsPage {
     // 注意：早期把这段放进了 probeEmptySources，而实际检测走的是本方法，
     // 所以那段代码从没被执行过。
     const guardKeys: string[] = [];
+    const normalKeys: string[] = [];
     for (const k of keys) {
       const b = getApiConfig().getSource(k);
-      if (b !== undefined && b !== null && b.api.startsWith('csp_') && b.jar.length > 0) {
-        guardKeys.push(k);
-      }
+      const isGuard: boolean = b !== undefined && b !== null &&
+        b.api.startsWith('csp_') && b.jar.length > 0;
+      if (isGuard) { guardKeys.push(k); } else { normalKeys.push(k); }
     }
+
+    // 关键：Guard 源不参与第一轮检测。
+    // 规则没准备好时它们必然解析失败，先测一遍只会把「失败/空源」写进状态和
+    // emptySourceKeys，用户看到的就是满屏红色失败；等规则好了虽然会补测，
+    // 但那期间界面已经全判失败了，体验和"没生效"没区别。
+    // 所以：先测普通源，Guard 源等规则就绪后再测。
+    await this.scanKeys(normalKeys, false);
+
     if (guardKeys.length > 0) {
       this.startGuardPrepare(guardKeys);
     }
-
-    await this.scanKeys(keys, false);
   }
 
   /**

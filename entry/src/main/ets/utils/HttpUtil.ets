@@ -285,7 +285,8 @@ async function httpRequest(
  * 下载二进制内容（jar / 图片 / payload）。
  * 字符串版会把二进制当 UTF-8 解码，jar 这类必须走这里。
  */
-export async function httpGetBytes(url: string, headers?: Map<string, string>): Promise<Uint8Array> {
+export async function httpGetBytes(url: string, headers?: Map<string, string>,
+  timeoutMs: number = DEFAULT_TIMEOUT): Promise<Uint8Array> {
   const headerObj: Record<string, string> = {
     'User-Agent': DEFAULT_UA,
     'Accept': '*/*'
@@ -299,8 +300,8 @@ export async function httpGetBytes(url: string, headers?: Map<string, string>): 
     method: http.RequestMethod.GET,
     header: headerObj,
     expectDataType: http.HttpDataType.ARRAY_BUFFER,
-    connectTimeout: DEFAULT_TIMEOUT,
-    readTimeout: DEFAULT_TIMEOUT,
+    connectTimeout: timeoutMs,
+    readTimeout: timeoutMs,
     usingCache: false,
     priority: 0
   };
