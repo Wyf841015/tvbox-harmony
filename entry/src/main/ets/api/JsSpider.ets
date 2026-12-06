@@ -30,6 +30,9 @@ import { Spider } from './Spider';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 
+/** 引擎/站点脚本源码缓存（按 URL）——151 源检测时避免重复下载同一份引擎 */
+const engineCache: Map<string, string> = new Map();
+
 /** 统一调用结果（drpy / 标准 spider 共用） */
 interface JsCallOut {
   success: boolean;
@@ -87,18 +90,21 @@ export class JsSpider extends Spider {
     }
     // 回归修复：网络优先，本地 rawfile 只在网络失败时兜底。
     // 影视仓 APK 里的 drpy2.min.js 版本可能与站点脚本不匹配，优先用会破坏原本能用的源。
-    let engineCode: string = '';
-    try {
-      engineCode = await httpGet(this.siteApi);
-    } catch (e) {
-      console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
-      engineCode = loadBundledEngine(bundledEngineName(this.siteApi));
-      if (engineCode.length === 0) {
-        console.error('[JsSpider] drpy 引擎加载失败（网络+本地均不可用）');
-        return false;
+    let engineCode: string = engineCache.get(this.siteApi) ?? '';
+    if (engineCode.length === 0) {
+      try {
+        engineCode = await httpGet(this.siteApi);
+        if (engineCode.length > 0) engineCache.set(this.siteApi, engineCode);
+      } catch (e) {
+        console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
+        engineCode = loadBundledEngine(bundledEngineName(this.siteApi));
+        if (engineCode.length > 0) engineCache.set(this.siteApi, engineCode);
       }
     }
-    if (engineCode.length === 0) return false;
+    if (engineCode.length === 0) {
+      console.error('[JsSpider] drpy 引擎加载失败（网络+本地均不可用）');
+      return false;
+    }
 
     let siteCode: string = this.preloadedCode;
     if (siteCode.length === 0) {
@@ -108,11 +114,15 @@ export class JsSpider extends Spider {
         console.error('[JsSpider] drpy ext 不是脚本地址: ' + ext);
         return false;
       }
-      try {
-        siteCode = await httpGet(extUrl);
-      } catch (e) {
-        console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
-        return false;
+      siteCode = engineCache.get(extUrl) ?? '';
+      if (siteCode.length === 0) {
+        try {
+          siteCode = await httpGet(extUrl);
+          if (siteCode.length > 0) engineCache.set(extUrl, siteCode);
+        } catch (e) {
+          console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
+          return false;
+        }
       }
     }
     if (siteCode.length === 0) return false;
