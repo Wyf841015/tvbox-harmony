@@ -1,0 +1,407 @@
+/**
+ * GuardAutoRule —— csp_*Guard 源的规则自动生成闭环
+ *
+ * 站点会换、会改版，预制规则必然过期。这里把整条链路自动化：
+ *
+ *   jar URL
+ *     ↓ httpGetBytes 下载
+ *   jar（标准 zip）
+ *     ↓ zlib 解压
+ *   assets/wexshinidie.guard（加密）
+ *     ↓ WexDecrypt（256 字节替换表，已逆出且验证固定）
+ *   payload zip
+ *     ↓ zlib 解压
+ *   classes.dex（1206 个类）
+ *     ↓ DexStrings（const-string 抽取）
+ *   每个 spider 类的候选选择器 + 站点域名
+ *     ↓ RuleProbe（对真实站点跑 querySelectorAll 统计）
+ *   字段映射（列表项/标题/封面/备注/id）
+ *     ↓
+ *   GuardRule[] → 持久化 → GuardRuleSpider 直接可用
+ *
+ * 全程在 App 进程内完成，不启动任何外部服务。
+ */
+import fs from '@ohos.file.fs';
+import zlib from '@ohos.zlib';
+import util from '@ohos.util';
+import { httpGetBytes } from '../utils/HttpUtil';
+import { WexDecrypt } from '../utils/WexDecrypt';
+import { DexStrings, DexExtractResult, RuleHints, inferRuleHints } from '../utils/DexStrings';
+import { probeRule, ProbeResult } from './RuleProbe';
+import {
+  GuardRule, GuardField, GuardListRule, GuardHomeRule, GuardDetailRule, GuardPlayRule,
+  emptyField, makeField
+} from './GuardRule';
+import { registerRuntimeRules } from './GuardRuleSpider';
+import { SourceBean } from '../model/SourceBean';
+
+/** 自动生成结果 */
+export interface AutoRuleResult {
+  ok: boolean;
+  /** 成功生成的规则数 */
+  generated: number;
+  /** 探测失败的类（保留原因便于人工兜底） */
+  failed: string[];
+  rules: GuardRule[];
+  error: string;
+  /** 过程日志 */
+  log: string[];
+}
+
+const PIC_ATTRS: string = 'data-original|data-src|data-echo|src';
+
+/** 从 zip 解压目录里读文件；不存在返回空 */
+function readIfExists(path: string): Uint8Array {
+  try {
+    const st = fs.statSync(path);
+    if (!st || st.size <= 0) return new Uint8Array(0);
+    const buf = new ArrayBuffer(st.size);
+    const f = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    try {
+      fs.readSync(f.fd, buf);
+    } finally {
+      fs.closeSync(f);
+    }
+    return new Uint8Array(buf);
+  } catch (_e) {
+    return new Uint8Array(0);
+  }
+}
+
+function writeFileBytes(path: string, data: Uint8Array): void {
+  const f = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+  try {
+    fs.writeSync(f.fd, data.buffer as ArrayBuffer);
+  } finally {
+    fs.closeSync(f);
+  }
+}
+
+function ensureDir(dir: string): void {
+  try {
+    fs.mkdirSync(dir);
+  } catch (_e) {
+    // 已存在
+  }
+}
+
+/** 清空目录里的旧解压产物，避免读到上一轮的残留 */
+function cleanDir(dir: string): void {
+  try {
+    const names = fs.listFileSync(dir);
+    for (const n of names) {
+      try {
+        fs.unlinkSync(dir + '/' + n);
+      } catch (_e) {
+        // 忽略
+      }
+    }
+  } catch (_e) {
+    // 目录不存在
+  }
+}
+
+/** 探测结果 → 完整 GuardRule */
+function buildRule(key: string, api: string, site: string, p: ProbeResult): GuardRule {
+  const idF: GuardField = p.idFromSelf ? makeField('', 'href') : makeField(p.id, 'href');
+  const nameF: GuardField = makeField(p.name, '');
+  const picF: GuardField = makeField(p.pic, PIC_ATTRS);
+  const remF: GuardField = makeField(p.remarks, '');
+
+  const home: GuardHomeRule = {
+    url: '/',
+    catItem: '.navbar-item a[href*=/vod/type/], .nav a[href*=/vod/type/], .nav-menu a[href*=/vod/type/]',
+    catId: makeField('', 'href', '/id/(\\d+)', 1),
+    catName: makeField('', 'title'),
+    item: p.item,
+    id: idF,
+    name: nameF,
+    pic: picF,
+    remarks: remF
+  };
+
+  const cat: GuardListRule = {
+    url: '/index.php/vod/show/id/{id}/page/{pg}.html',
+    item: p.item,
+    id: idF,
+    name: nameF,
+    pic: picF,
+    remarks: remF
+  };
+
+  const search: GuardListRule = {
+    url: '/index.php/vod/search.html?wd={wd}&page={pg}',
+    item: p.item + '||.module-search-item||.module-card-item',
+    id: idF,
+    name: nameF,
+    pic: picF,
+    remarks: remF
+  };
+
+  const detail: GuardDetailRule = {
+    url: '/index.php/vod/detail/id/{id}.html',
+    name: makeField('h1||.module-info-heading h1||.video-info-header h1'),
+    pic: makeField('.module-item-pic img||.module-info-poster img||.video-info-aux img', PIC_ATTRS),
+    desc: makeField('.module-info-introduction-content||.module-info-introduction||.video-info-content'),
+    remarks: makeField('.module-info-item-content||.video-info-aux .module-item-text'),
+    year: emptyField(),
+    area: emptyField(),
+    director: emptyField(),
+    actor: emptyField()
+  };
+
+  const play: GuardPlayRule = {
+    fromItem: '.module-tab-item||.downtab-item||.down-src',
+    fromName: emptyField(),
+    urlItem: '.module-play-list-link||.module-row-one||.down-card',
+    urlName: makeField('.module-row-title h4||.down-card-name'),
+    urlHref: makeField('.btn-down||.down-card-url', 'href')
+  };
+
+  return {
+    key: key,
+    api: api,
+    site: site,
+    altDomains: [],
+    mode: 'css',
+    ua: '',
+    referer: '',
+    home: home,
+    category: cat,
+    search: search,
+    detail: detail,
+    play: play
+  };
+}
+
+/** 从类名里取出简短名字作为规则 key，如 Lcom/.../AiNewHuaJuan; → AiNewHuaJuan */
+function shortName(clsDesc: string): string {
+  const s = clsDesc.replace('L', '').replace(';', '');
+  const parts = s.split('/');
+  return parts.length > 0 ? parts[parts.length - 1] : s;
+}
+
+/** 该类是否是真正的站点 spider（而不是 merge/工具类） */
+function isSiteSpider(clsDesc: string): boolean {
+  if (clsDesc.indexOf('/merge/') >= 0) return false;
+  if (clsDesc.indexOf('$') >= 0) return false;
+  const n = shortName(clsDesc);
+  // 排除基类/工具类
+  const black: string[] = ['Spider', 'BaseSpider', 'Init', 'DexNative', 'ProxyOrigin', 'SpiderDebug'];
+  return black.indexOf(n) < 0;
+}
+
+export class GuardAutoRule {
+  private workDir: string;
+
+  constructor(workDir: string) {
+    this.workDir = workDir;
+    ensureDir(workDir);
+  }
+
+  /**
+   * 主入口：给一个 jar 地址，产出可直接使用的规则。
+   *
+   * @param jarUrl 源配置里的 spider 字段（http...jar;md5;...）
+   * @param log 过程日志容器
+   */
+  async generate(jarUrl: string, log: string[]): Promise<AutoRuleResult> {
+    const res: AutoRuleResult = { ok: false, generated: 0, failed: [], rules: [], error: '', log: log };
+
+    // ── 1. 下载 jar ──
+    const cleanUrl: string = jarUrl.split(';')[0];
+    if (!cleanUrl.startsWith('http')) {
+      res.error = 'jar 地址非法: ' + jarUrl;
+      return res;
+    }
+    let jarBytes: Uint8Array;
+    try {
+      jarBytes = await httpGetBytes(cleanUrl);
+      log.push(`下载 jar: ${jarBytes.length} 字节`);
+    } catch (e) {
+      res.error = 'jar 下载失败: ' + String(e);
+      return res;
+    }
+
+    // ── 2. 解 jar，拿 payload ──
+    const jarPath = this.workDir + '/src.jar';
+    const jarOut = this.workDir + '/jar';
+    cleanDir(jarOut);
+    ensureDir(jarOut);
+    writeFileBytes(jarPath, jarBytes);
+    try {
+      await zlib.decompressFile(jarPath, jarOut);
+    } catch (e) {
+      res.error = 'jar 解压失败: ' + String(e);
+      return res;
+    }
+    let guard = readIfExists(jarOut + '/assets/wexshinidie.guard');
+    if (guard.length === 0) {
+      // 有的 jar 把 payload 放在根目录
+      guard = readIfExists(jarOut + '/wexshinidie.guard');
+    }
+    if (guard.length === 0) {
+      res.error = 'jar 内未找到 wexshinidie.guard';
+      return res;
+    }
+    log.push(`payload: ${guard.length} 字节`);
+
+    // ── 3. 解密 payload ──
+    const dec = WexDecrypt.decryptAndCheck(guard);
+    if (!dec.ok) {
+      res.error = dec.error;
+      return res;
+    }
+    log.push('payload 解密成功（ZIP 魔数校验通过）');
+
+    // ── 4. 解出 classes.dex ──
+    const payloadPath = this.workDir + '/payload.zip';
+    const payloadOut = this.workDir + '/payload';
+    cleanDir(payloadOut);
+    ensureDir(payloadOut);
+    writeFileBytes(payloadPath, dec.data);
+    try {
+      await zlib.decompressFile(payloadPath, payloadOut);
+    } catch (e) {
+      res.error = 'payload 解压失败: ' + String(e);
+      return res;
+    }
+    const dex = readIfExists(payloadOut + '/classes.dex');
+    if (dex.length === 0) {
+      res.error = 'payload 内未找到 classes.dex';
+      return res;
+    }
+    log.push(`classes.dex: ${dex.length} 字节`);
+
+    // ── 5. 抽字符串 ──
+    const extracted: DexExtractResult = new DexStrings(dex).extract();
+    if (!extracted.ok) {
+      res.error = 'DEX 解析失败: ' + extracted.error;
+      return res;
+    }
+    log.push(`DEX 解析: ${extracted.classCount} 个类`);
+
+    const hints: RuleHints[] = inferRuleHints(extracted.entries);
+    log.push(`有线索的类: ${hints.length}`);
+
+    // ── 6. 逐个站点探测 ──
+    for (const h of hints) {
+      if (!isSiteSpider(h.cls)) continue;
+      const site = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
+      if (site === undefined) continue;
+      const name = shortName(h.cls);
+
+      let html = '';
+      try {
+        const htmlBytes = await httpGetBytes(site);
+        html = new util.TextDecoder('utf-8').decodeToString(htmlBytes);
+      } catch (e) {
+        res.failed.push(`${name}(${site}): 抓取失败 ${String(e)}`);
+        continue;
+      }
+      if (html.length < 200) {
+        res.failed.push(`${name}(${site}): 页面过短 ${html.length}`);
+        continue;
+      }
+
+      const cands: string[] = [];
+      for (const s of h.selectors) cands.push(s);
+      for (const s of h.urlTemplates) cands.push(s);
+
+      const probe: ProbeResult = probeRule(html, cands);
+      if (!probe.ok) {
+        res.failed.push(`${name}(${site}): ${probe.note}`);
+        continue;
+      }
+
+      const api = 'csp_' + name + 'Guard';
+      res.rules.push(buildRule(name, api, site, probe));
+      res.generated++;
+      log.push(`✅ ${name} ${site} — ${probe.note}`);
+    }
+
+    res.ok = res.generated > 0;
+    if (!res.ok && res.error.length === 0) {
+      res.error = '所有站点探测均失败，见 failed';
+    }
+    return res;
+  }
+
+  /** 把规则持久化，供下次启动直接加载（避免每次探测） */
+  saveRules(rules: GuardRule[], path: string): boolean {
+    try {
+      const json = JSON.stringify(rules);
+      const f = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(f.fd, json);
+      } finally {
+        fs.closeSync(f);
+      }
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  /** 读回持久化的规则 JSON 字符串；没有则返回空串 */
+  loadRules(path: string): string {
+    const b = readIfExists(path);
+    if (b.length === 0) return '';
+    let s = '';
+    for (let i = 0; i < b.length; i++) {
+      s += String.fromCharCode(b[i]);
+    }
+    return s;
+  }
+}
+
+/** 批量结果（多 jar） */
+export interface AutoBatchResult {
+  ok: boolean;
+  generated: number;
+  failed: string[];
+  log: string[];
+}
+
+/**
+ * 扫描当前配置里所有 csp_*Guard 源，对每个不同的 jar 跑一遍自动生成，
+ * 最后把结果注册进 GuardRuleSpider 的运行时规则表。
+ *
+ * 站点换域名/改版后，用户在设置里点一下"重新生成规则"即可，无需重新打包。
+ */
+export async function regenerateAllGuardRules(sources: SourceBean[], workDir: string): Promise<AutoBatchResult> {
+  const out: AutoBatchResult = { ok: false, generated: 0, failed: [], log: [] };
+  const jars: string[] = [];
+  for (const b of sources) {
+    if (!b.api.startsWith('csp_')) continue;
+    const j = b.jar.split(';')[0];
+    if (j.length === 0 || !j.startsWith('http')) continue;
+    if (jars.indexOf(j) < 0) jars.push(j);
+  }
+  out.log.push(`发现 ${jars.length} 个 Guard jar`);
+  if (jars.length === 0) {
+    out.failed.push('当前配置里没有 csp_*Guard 源（或 jar 为空）');
+    return out;
+  }
+
+  const engine = new GuardAutoRule(workDir);
+  const allRules: GuardRule[] = [];
+  for (const jar of jars) {
+    try {
+      const r = await engine.generate(jar, out.log);
+      for (const rule of r.rules) allRules.push(rule);
+      out.generated += r.generated;
+      for (const f of r.failed) out.failed.push(f);
+      if (!r.ok && r.error.length > 0) out.failed.push(r.error);
+    } catch (e) {
+      out.failed.push('jar 处理异常: ' + String(e));
+    }
+  }
+
+  if (allRules.length > 0) {
+    const n = registerRuntimeRules(JSON.stringify(allRules));
+    out.log.push(`已注册运行时规则 ${n} 条（内置规则优先，同名不覆盖）`);
+    out.ok = true;
+  }
+  return out;
+}
