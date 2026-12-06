@@ -221,13 +221,14 @@ struct PanLoginPage {
       Row() {
         Row() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(22)
+            .fontSize(24)
             .fontColor([Palette.textPrimary(this.isDark)])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
         .width(44).height(44)
         .justifyContent(FlexAlign.Center)
         .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityDescription('返回上一页')
         .onClick(() => this.goBack())
 
         Text('登录 ' + PanConfig.kindLabel(this.kind))
@@ -238,10 +239,10 @@ struct PanLoginPage {
           .margin({ left: 4 })
 
         Text('抓取凭证')
-          .fontSize(13)
+          .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(Palette.textPrimary(this.isDark))
-          .backgroundColor(this.isDark ? '#33FFFFFF' : '#22000000')
+          .backgroundColor($r('app.color.glass_border'))
           .borderRadius(8)
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
@@ -255,7 +256,7 @@ struct PanLoginPage {
       .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
 
       Text(this.currentUrl)
-        .fontSize(11)
+        .fontSize(12)
         .fontColor(Palette.textTertiary(this.isDark))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -279,19 +280,19 @@ struct PanLoginPage {
 
       Row({ space: 12 }) {
         Text('清 Cookie')
-          .fontSize(13)
+          .fontSize(14)
           .fontColor(Palette.textPrimary(this.isDark))
-          .backgroundColor(this.isDark ? '#22FFFFFF' : '#22000000')
-          .borderRadius(10)
+          .backgroundColor($r('app.color.overlay_subtle'))
+          .borderRadius(8)
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => this.doClearCookies())
 
         Text('重新加载')
-          .fontSize(13)
+          .fontSize(14)
           .fontColor(Palette.textPrimary(this.isDark))
-          .backgroundColor(this.isDark ? '#22FFFFFF' : '#22000000')
-          .borderRadius(10)
+          .backgroundColor($r('app.color.overlay_subtle'))
+          .borderRadius(8)
           .padding({ left: 16, right: 16, top: 8, bottom: 8 })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => {

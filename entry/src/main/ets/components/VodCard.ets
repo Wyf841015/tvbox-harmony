@@ -46,8 +46,8 @@ export struct VodCard {
         if (this.item.note.length > 0) {
           Text(this.item.note)
             .fontSize(DS.cardBadgeFont(this.bp))
-            .fontColor('#FFFFFF')
-            .backgroundColor('#CC000000')
+            .fontColor($r('app.color.font_on_brand'))
+            .backgroundColor($r('app.color.scrim'))
             .padding({ left: 5, right: 5, top: 2, bottom: 2 })
             .borderRadius(4)
             .maxLines(1)

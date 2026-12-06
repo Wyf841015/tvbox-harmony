@@ -30,15 +30,15 @@ export class DS {
   /** 网格间距 */
   static gridGap(bp: Breakpoint): number { return pick(bp, 8, 10, 12); }
   /** 应用标题字号 */
-  static titleFont(bp: Breakpoint): number { return pick(bp, 22, 26, 30); }
+  static titleFont(bp: Breakpoint): number { return pick(bp, 20, 24, 30); }
   /** 时钟字号 */
   static clockFont(bp: Breakpoint): number { return pick(bp, 14, 20, 24); }
   /** 分类标签字号 */
-  static categoryFont(bp: Breakpoint): number { return pick(bp, 14, 15, 16); }
+  static categoryFont(bp: Breakpoint): number { return pick(bp, 14, 16, 16); }
   /** 卡片标题字号 */
-  static cardTitleFont(bp: Breakpoint): number { return pick(bp, 11, 12, 13); }
+  static cardTitleFont(bp: Breakpoint): number { return pick(bp, 12, 12, 14); }
   /** 卡片角标字号 */
-  static cardBadgeFont(bp: Breakpoint): number { return pick(bp, 9, 10, 10); }
+  static cardBadgeFont(bp: Breakpoint): number { return pick(bp, 10, 10, 10); }
   /** 顶部栏高度(不含安全区) */
   static topBarHeight(bp: Breakpoint): number { return pick(bp, 36, 38, 40); }
   /** 分类栏高度 */
@@ -46,9 +46,9 @@ export class DS {
   /** 设置行高度 */
   static settingRowHeight(bp: Breakpoint): number { return pick(bp, 48, 50, 54); }
   /** 通用正文字号 */
-  static bodyFont(bp: Breakpoint): number { return pick(bp, 15, 16, 18); }
+  static bodyFont(bp: Breakpoint): number { return pick(bp, 16, 16, 18); }
   /** 通用小字号 */
-  static smallFont(bp: Breakpoint): number { return pick(bp, 12, 13, 14); }
+  static smallFont(bp: Breakpoint): number { return pick(bp, 12, 14, 14); }
   /** 卡片圆角 */
   static cardRadius(bp: Breakpoint): number { return pick(bp, 8, 10, 12); }
   /** 弹窗最大宽度(横屏/平板时不要铺满) */

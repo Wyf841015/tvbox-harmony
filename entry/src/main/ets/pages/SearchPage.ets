@@ -224,7 +224,7 @@ struct SearchPage {
   SourceCell(label: string, key: string) {
     Row() {
       Text(label)
-        .fontSize(13)
+        .fontSize(14)
         .fontWeight(this.selectedSourceKey === key ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(this.selectedSourceKey === key ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark))
         .layoutWeight(1)
@@ -235,11 +235,11 @@ struct SearchPage {
         Text(this.cellCount(key) >= 10 ? 'N' : this.cellCount(key).toString())
           .fontSize(10)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.font_on_brand'))
           .backgroundColor(Palette.accent())
           .width(18)
           .height(18)
-          .borderRadius(9)
+          .borderRadius(999)
           .textAlign(TextAlign.Center)
           .margin({ left: 6 })
           .animation({ duration: 180, curve: Curve.EaseOut })
@@ -247,8 +247,8 @@ struct SearchPage {
     }
     .width('100%')
     .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    .backgroundColor(this.selectedSourceKey === key ? (this.isDark ? '#26FFFFFF' : '#12000000') : Color.Transparent)
-    .borderRadius(10)
+    .backgroundColor(this.selectedSourceKey === key ? (this.isDark ? $r('app.color.interactive_select') : $r('app.color.interactive_select')) : Color.Transparent)
+    .borderRadius(8)
     .margin({ bottom: 4 })
     .animation({ duration: 180, curve: Curve.EaseOut })
     .clickEffect({ level: ClickEffectLevel.LIGHT })
@@ -312,7 +312,7 @@ struct SearchPage {
                   .layoutWeight(1)
                 if (this.loading) {
                   Text('搜索中...')
-                    .fontSize(11)
+                    .fontSize(12)
                     .fontColor(Palette.textSecondary(this.isDark))
                 }
               }
@@ -367,7 +367,7 @@ struct SearchPage {
               Row({ space: 8 }) {
                 ForEach(this.hotWords, (kw: string, idx: number) => {
                   Text(kw)
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(Palette.textPrimary(this.isDark))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -376,7 +376,7 @@ struct SearchPage {
                     .padding({ left: 12, right: 12 })
                     .backgroundColor(Palette.glass(this.isDark))
                     .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
-                    .borderRadius(15)
+                    .borderRadius(999)
                     .border({ width: 1, color: Palette.glassBorder(this.isDark) })
                     .textAlign(TextAlign.Center)
                     .animation({ duration: 180, curve: Curve.EaseOut })
@@ -409,7 +409,7 @@ struct SearchPage {
               Row({ space: 8 }) {
                 ForEach(this.searchHistory, (kw: string, idx: number) => {
                   Text(kw)
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(Palette.textPrimary(this.isDark))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -460,7 +460,7 @@ struct SearchPage {
         Row() {
           Row() {
             SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(22)
+              .fontSize(24)
               .fontColor([Palette.textPrimary(this.isDark)])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
           }
@@ -470,21 +470,21 @@ struct SearchPage {
           .alignItems(VerticalAlign.Center)
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
-          .borderRadius(24)
+          .borderRadius(999)
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
+          .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => this.goBack())
 
           TextInput({ text: this.keyword, placeholder: '输入关键词搜索' })
-            .fontSize(15)
+            .fontSize(16)
             .fontColor(Palette.textPrimary(this.isDark))
             .placeholderColor(Palette.textSecondary(this.isDark))
             .backgroundColor(Palette.glass(this.isDark))
             .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
-            .borderRadius(24)
+            .borderRadius(999)
             .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-            .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
+            .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
             .height(48)
             .padding({ left: 18, right: 18 })
             .layoutWeight(1)
@@ -495,7 +495,7 @@ struct SearchPage {
 
           Row() {
             SymbolGlyph($r('sys.symbol.magnifyingglass'))
-              .fontSize(22)
+              .fontSize(24)
               .fontColor([Palette.textPrimary(this.isDark)])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
           }
@@ -505,9 +505,9 @@ struct SearchPage {
           .alignItems(VerticalAlign.Center)
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
-          .borderRadius(24)
+          .borderRadius(999)
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
+          .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => this.doSearch())
         }

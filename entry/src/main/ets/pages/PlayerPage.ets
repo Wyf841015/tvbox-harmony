@@ -2,6 +2,7 @@
  * 播放�?
  * 视频播放、剧集切换、播放进度保�?
  */
+import { ColorHex } from '../utils/ColorHex';
 import { Palette } from '../utils/ThemeManager';
 import { router } from '@kit.ArkUI';
 import { promptAction } from '@kit.ArkUI';
@@ -26,6 +27,7 @@ import { AVCastPicker } from '@kit.AVSessionKit';
 import { AVCastPickerState } from '@ohos.multimedia.avCastPickerParam';
 import { CastSessionHelper } from '../utils/CastSessionHelper';
 import { PlaybackManager } from '../utils/PlaybackManager';
+import { SeriesDataSource } from '../components/SeriesDataSource';
 
 interface PlayerParams {
   vodId: string;
@@ -129,6 +131,8 @@ struct PlayerPage {
   @State castPickerOpen: boolean = false;
   @State bp: Breakpoint = BP_SM;
   @State isLand: boolean = false;
+  /** 剧集 LazyForEach 数据源；状态变化时 setData */
+  private seriesDS: SeriesDataSource = new SeriesDataSource();
     private foldListener: (s: display.FoldStatus) => void = (_s: display.FoldStatus): void => { this.displayListener(0); };
   private displayListener: (id: number) => void = (id: number) => { this.bp = getBreakpoint(); this.isLand = isLandscape(); };
   private hideTimerId: number = -1;
@@ -687,6 +691,7 @@ struct PlayerPage {
       const series = info.seriesMap.get(nextFlag.name);
       if (!series || this.epIndex >= series.length) continue;
       this.currentFlagIndex = i;
+      this.seriesDS.setData(this.getCurrentSeries());
       this.flag = nextFlag.name;
       this.epName = series[this.epIndex].name;
       this.epUrl = series[this.epIndex].url;
@@ -765,8 +770,8 @@ struct PlayerPage {
               title: '需要登录网盘',
               message: '当前资源来自' + kindLabel + '，尚未登录该网盘，请先在【设置 > 网盘配置】完成登录。',
               buttons: [
-                { text: '取消', color: '#8E8E93' },
-                { text: '去登录', color: '#FFFFFF' }
+                { text: '取消', color: $r('app.color.font_secondary') },
+                { text: '去登录', color: $r('app.color.font_on_brand') }
               ]
             }).then((r): void => {
               if (r.index === 1) {
@@ -959,10 +964,12 @@ struct PlayerPage {
       const info = await SourceViewModel.getDetailContent(this.sourceKey, [this.vodId]);
       if (info) {
         this.vodInfo = info;
+        this.seriesDS.setData(this.getCurrentSeries());
         this.updateCastMetadata();
         for (let i = 0; i < info.seriesFlags.length; i++) {
           if (info.seriesFlags[i].name === this.flag) {
             this.currentFlagIndex = i;
+            this.seriesDS.setData(this.getCurrentSeries());
             break;
           }
         }
@@ -1054,6 +1061,7 @@ struct PlayerPage {
 
   onFlagClick(index: number) {
     this.currentFlagIndex = index;
+    this.seriesDS.setData(this.getCurrentSeries());
     const info = this.vodInfo;
     if (info) {
       const flag = info.seriesFlags[index];
@@ -1584,7 +1592,7 @@ struct PlayerPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor('#000000')
+      .backgroundColor($r('app.color.media_background'))
       .clip(true)
       .onAreaChange((_o: Area, n: Area): void => {
         this.containerW = n.width as number;
@@ -1619,7 +1627,7 @@ struct PlayerPage {
         LoadingProgress()
           .width(50)
           .height(50)
-          .color('#FFFFFF')
+          .color($r('app.color.media_text'))
       }
 
       // 手势反馈 HUD（亮�?音量/播放暂停�?
@@ -1627,29 +1635,33 @@ struct PlayerPage {
         Column() {
           Text(this.gestureHudText)
             .fontSize(16)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.media_text'))
         }
         .padding({ left: 22, right: 22, top: 12, bottom: 12 })
-        .backgroundColor('#B3000000')
-        .borderRadius(12)
+        .backgroundColor($r('app.color.media_overlay_strong'))
+        .borderRadius(16)
       }
 
       if (this.hasError) {
         Column() {
           Text('播放失败')
             .fontSize(16)
-            .fontColor('#FF4444')
+            .fontColor($r('app.color.warning'))
           Text(this.errorMsg)
             .fontSize(12)
-            .fontColor('#BBFFFFFF')
+            .fontColor($r('app.color.media_text_secondary'))
             .margin({ top: 8 })
           Text('重试')
             .fontSize(14)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.media_text'))
             .backgroundColor(Palette.accent())
             .borderRadius(8)
             .padding({ left: 20, right: 20, top: 8, bottom: 8 })
             .margin({ top: 16 })
+            .stateStyles({
+              pressed: { opacity: 0.6 },
+              disabled: { opacity: 0.4 }
+            })
             .onClick(() => this.loadPlayUrl())
         }
       }
@@ -1660,26 +1672,32 @@ struct PlayerPage {
             Row() {
               SymbolGlyph($r('sys.symbol.chevron_left'))
                 .fontSize(24)
-                .fontColor(['#FFFFFF'])
+                .fontColor([$r('app.color.media_text')])
                 .renderingStrategy(SymbolRenderingStrategy.SINGLE)
             }
             .width(40)
             .height(40)
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+            .accessibilityDescription('返回上一页')
+            .stateStyles({
+              pressed: { opacity: 0.6 },
+              disabled: { opacity: 0.4 }
+            })
             .onClick(() => this.goBack())
 
             Column() {
               Text(this.name)
                 .fontSize(16)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.media_text'))
                 .fontWeight(FontWeight.Medium)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               Row() {
                 Text(this.epName)
-                  .fontSize(13)
-                  .fontColor('#BBFFFFFF')
+                  .fontSize(14)
+                  .fontColor($r('app.color.media_text_secondary'))
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                 if (this.videoWidth > 0 && this.videoHeight > 0) {
@@ -1697,12 +1715,12 @@ struct PlayerPage {
 
             Text(this.netSpeed)
               .fontSize(14)
-              .fontColor('#BBFFFFFF')
+              .fontColor($r('app.color.media_text_secondary'))
               .margin({ right: 12 })
             // 投屏按钮（AVCastPicker）：系统默认投播图标，支持 DLNA / Cast+
             AVCastPicker({
-              normalColor: '#FFFFFF',
-              activeColor: Palette.accent(),
+              normalColor: ColorHex.white,
+              activeColor: this.isDark ? ColorHex.brandDark : ColorHex.brand,
               sessionType: 'video',
               onStateChange: (state: AVCastPickerState): void => {
                 if (state === AVCastPickerState.STATE_APPEARING) {
@@ -1722,7 +1740,7 @@ struct PlayerPage {
               .onTouch((e: TouchEvent): void => { if (e.type === TouchType.Down) { this.showControlsAutoHide(); } })
             Text(this.sysTime)
               .fontSize(14)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.media_text'))
               .margin({ right: 12 })
           }
           .width('100%')
@@ -1731,7 +1749,7 @@ struct PlayerPage {
           .alignItems(VerticalAlign.Center)
           .linearGradient({
             direction: GradientDirection.Bottom,
-            colors: [['#CC000000', 0.0], ['#66000000', 0.55], ['#00000000', 1.0]]
+            colors: [[$r('app.color.media_scrim'), 0.0], [$r('app.color.media_overlay'), 0.55], [$r('app.color.transparent'), 1.0]]
           })
 
           Blank()
@@ -1741,11 +1759,16 @@ struct PlayerPage {
             // 按钮行：播放键在左，其余控制按钮靠右（与直播UI一致）
             Row() {
               SymbolGlyph(this.isPlaying ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'))
-                .fontSize(26)
-                .fontColor(['#FFFFFF'])
+                .fontSize(24)
+                .fontColor([$r('app.color.media_text')])
                 .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                 .width(44)
                 .height(44)
+                .accessibilityDescription(this.isPlaying ? '暂停' : '播放')
+                .stateStyles({
+                  pressed: { opacity: 0.6 },
+                  disabled: { opacity: 0.4 }
+                })
                 .onClick(() => this.togglePlay())
 
               Blank()
@@ -1755,64 +1778,88 @@ struct PlayerPage {
                 Row() {
                   Text(this.restartFromZero ? '恢复播放' : '从头播放')
                     .fontSize(14)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: this.restartFromZero ? Palette.accent() : '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: this.restartFromZero ? Palette.accent() : $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => {
                       if (this.restartFromZero) { this.resumeSavedPosition(); } else { this.restartCurrentEpisode(); }
                     })
 
                   Text('选集')
                     .fontSize(14)
-                    .fontColor(this.showEpisodes ? Palette.accent() : '#FFFFFF')
+                    .fontColor(this.showEpisodes ? Palette.accent() : $r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: this.showEpisodes ? Palette.accent() : '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: this.showEpisodes ? Palette.accent() : $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.toggleEpisodes())
 
                   Text('上一集')
                     .fontSize(14)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.prevEpisode())
 
                   Text('下一集')
                     .fontSize(14)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.nextEpisode())
 
                   Text(this.getSpeedText())
                     .fontSize(14)
-                    .fontColor(this.showSpeedMenu ? Palette.accent() : '#FFFFFF')
+                    .fontColor(this.showSpeedMenu ? Palette.accent() : $r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: this.showSpeedMenu ? Palette.accent() : '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: this.showSpeedMenu ? Palette.accent() : $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.toggleSpeedMenu())
 
                   Text(this.getScaleModeText())
                     .fontSize(14)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.media_text'))
                     .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .borderRadius(14)
-                    .backgroundColor('#66000000')
-                    .border({ width: 1, color: '#CCFFFFFF' })
+                    .borderRadius(16)
+                    .backgroundColor($r('app.color.media_overlay'))
+                    .border({ width: 1, color: $r('app.color.media_text_tertiary') })
                     .margin({ left: 8 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.onScaleModeClick())
                 }
               }
@@ -1828,8 +1875,8 @@ struct PlayerPage {
             // 杩涘害鏉¤�?
             Row() {
               Text(this.formatTime(this.currentTime))
-                .fontSize(13)
-                .fontColor('#FFFFFF')
+                .fontSize(14)
+                .fontColor($r('app.color.media_text'))
                 .width(60)
                 .textAlign(TextAlign.End)
 
@@ -1841,14 +1888,14 @@ struct PlayerPage {
                 style: SliderStyle.OutSet
               })
                 .layoutWeight(1)
-                .blockColor('#FFFFFF')
-                .trackColor('#55FFFFFF')
+                .blockColor($r('app.color.media_text'))
+                .trackColor($r('app.color.media_track'))
                 .selectedColor(Palette.accent())
                 .onChange((value: number, mode: SliderChangeMode) => this.onSliderChange(value, mode))
 
               Text(this.formatTime(this.duration))
-                .fontSize(13)
-                .fontColor('#BBFFFFFF')
+                .fontSize(14)
+                .fontColor($r('app.color.media_text_secondary'))
                 .width(60)
                 .textAlign(TextAlign.Start)
 
@@ -1859,7 +1906,7 @@ struct PlayerPage {
           .padding({ left: 16, right: 16, top: 16, bottom: 4 + this.bottomSafe })
           .linearGradient({
             direction: GradientDirection.Top,
-            colors: [['#CC000000', 0.0], ['#66000000', 0.55], ['#00000000', 1.0]]
+            colors: [[$r('app.color.media_scrim'), 0.0], [$r('app.color.media_overlay'), 0.55], [$r('app.color.transparent'), 1.0]]
           })
 
           // 鍊嶉€熻彍鍗?
@@ -1885,10 +1932,14 @@ struct PlayerPage {
                       .fontSize(12)
                       .fontColor(index === this.currentFlagIndex ? Palette.accent() : Palette.textPrimary(this.isDark))
                       .backgroundColor(index === this.currentFlagIndex
-                        ? (this.isDark ? '#55FFFFFF' : '#22000000')
-                        : (this.isDark ? '#33FFFFFF' : '#11000000'))
+                        ? ($r('app.color.overlay_subtle'))
+                        : (this.isDark ? $r('app.color.media_border') : $r('app.color.interactive_select')))
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                      .borderRadius(12)
+                      .borderRadius(16)
+                      .stateStyles({
+                        pressed: { opacity: 0.6 },
+                        disabled: { opacity: 0.4 }
+                      })
                       .onClick(() => this.onFlagClick(index))
                   }, (flag: VodSeriesFlag, index: number): string => flag.name + index)
                 }
@@ -1902,7 +1953,7 @@ struct PlayerPage {
             }
 
             Text('剧集列表')
-              .fontSize(13)
+              .fontSize(14)
               .fontColor(Palette.textSecondary(this.isDark))
               .fontWeight(FontWeight.Medium)
               .height(28)
@@ -1912,7 +1963,7 @@ struct PlayerPage {
             if (this.getCurrentSeries().length > 0) {
               Scroll() {
                 Grid() {
-                  ForEach(this.getCurrentSeries(), (series: VodSeries, index: number) => {
+                  LazyForEach(this.seriesDS, (series: VodSeries, index: number) => {
                     GridItem() {
                       Text(series.name)
                         .fontSize(12)
@@ -1922,8 +1973,8 @@ struct PlayerPage {
                               ? Palette.textSecondary(this.isDark)
                               : Palette.textPrimary(this.isDark)))
                         .backgroundColor(index === this.epIndex
-                          ? (this.isDark ? '#55FFFFFF' : '#22000000')
-                          : (this.isDark ? '#22FFFFFF' : '#11000000'))
+                          ? ($r('app.color.overlay_subtle'))
+                          : ($r('app.color.overlay_subtle')))
                         .borderRadius(4)
                         .padding({ top: 6, bottom: 6, left: 4, right: 4 })
                         .width('100%')
@@ -1931,6 +1982,10 @@ struct PlayerPage {
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.playEpisode(index))
                   }, (series: VodSeries, index: number): string => series.name + index)
                 }
@@ -1950,8 +2005,8 @@ struct PlayerPage {
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .borderRadius(12)
-          .shadow({ radius: 16, color: '#40000000', offsetX: 0, offsetY: 4 })
+          .borderRadius(16)
+          .shadow({ radius: 16, color: $r('app.color.shadow_medium'), offsetX: 0, offsetY: 4 })
           .padding({ top: 4, bottom: 6 })
           .margin({ bottom: 90 + this.bottomSafe, right: 40 })
           .onClick(() => {})
@@ -1969,13 +2024,17 @@ struct PlayerPage {
           Row({ space: 6 }) {
             ForEach(SPEED_OPTIONS, (speed: number, index: number) => {
               Text('x' + speed.toFixed(1))
-                .fontSize(13)
-                .fontColor(speed === this.playbackSpeed ? Palette.accent() : '#FFFFFF')
+                .fontSize(14)
+                .fontColor(speed === this.playbackSpeed ? Palette.accent() : $r('app.color.media_text'))
                 .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                .borderRadius(14)
-                .backgroundColor('#66000000')
-                .border({ width: 1, color: speed === this.playbackSpeed ? Palette.accent() : '#CCFFFFFF' })
+                .borderRadius(16)
+                .backgroundColor($r('app.color.media_overlay'))
+                .border({ width: 1, color: speed === this.playbackSpeed ? Palette.accent() : $r('app.color.media_text_tertiary') })
                 .maxLines(1)
+                .stateStyles({
+                  pressed: { opacity: 0.6 },
+                  disabled: { opacity: 0.4 }
+                })
                 .onClick(() => this.onSpeedSelect(speed))
             }, (speed: number, index: number): string => 'speed' + index + speed.toFixed(1))
           }
@@ -1994,28 +2053,36 @@ struct PlayerPage {
           Column() {
             Text('继续观看')
               .fontSize(18)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.media_text'))
               .fontWeight(FontWeight.Medium)
               .margin({ bottom: 12 })
             Text('是否从上次播放位置继续？')
               .fontSize(14)
-              .fontColor('#BBFFFFFF')
+              .fontColor($r('app.color.media_text_secondary'))
               .margin({ bottom: 20 })
             Row() {
               Button('从头开始')
                 .fontSize(14)
-                .fontColor('#FFFFFF')
-                .backgroundColor('#33FFFFFF')
+                .fontColor($r('app.color.media_text'))
+                .backgroundColor($r('app.color.media_border'))
                 .borderRadius(8)
                 .layoutWeight(1)
+                .stateStyles({
+                  pressed: { opacity: 0.6 },
+                  disabled: { opacity: 0.4 }
+                })
                 .onClick(() => this.dismissResume())
               Button('继续播放')
                 .fontSize(14)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.media_text'))
                 .backgroundColor(Palette.accent())
                 .borderRadius(8)
                 .layoutWeight(1)
                 .margin({ left: 12 })
+                .stateStyles({
+                  pressed: { opacity: 0.6 },
+                  disabled: { opacity: 0.4 }
+                })
                 .onClick(() => this.resumeFromPosition())
             }
             .width('100%')
@@ -2023,21 +2090,21 @@ struct PlayerPage {
           .width('80%')
           .constraintSize({ maxWidth: DS.dialogMaxWidth(this.bp) })
           .padding(24)
-          .backgroundColor('#CC1A1A1A')
+          .backgroundColor($r('app.color.media_panel'))
           .backdropBlur(30)
           .borderRadius(20)
-          .border({ width: 1, color: '#22FFFFFF' })
+          .border({ width: 1, color: $r('app.color.media_border_light') })
         }
         .width('100%')
         .height('100%')
-        .backgroundColor('#80000000')
+        .backgroundColor($r('app.color.media_overlay_strong'))
         .hitTestBehavior(HitTestMode.Block)
         .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.94, y: 0.94 })).animation({ duration: 220, curve: Curve.EaseOut }))
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#000000')
+    .backgroundColor($r('app.color.media_background'))
   }
 }
 
