@@ -104,7 +104,15 @@ export class HistoryRepository {
     predicates.equalTo('sourceKey', record.sourceKey);
     const rows = await store.update(values, predicates);
     if (rows === 0) {
-      await store.insert('history', values);
+      // update 返 0 再 insert 不是原子的：播放进度定时器和退出保存可能并发跑到这里，
+      // 两边都读到 rows===0，第二次 insert 撞 UNIQUE(vodId, sourceKey) 抛异常，
+      // 而这里没有 try-catch，异常直接把这次历史保存丢掉。
+      try {
+        await store.insert('history', values);
+      } catch (_eIns) {
+        // 撞唯一键说明另一路已经插好了，用 upsert 语义覆盖一次即可
+        try { await store.update(values, predicates); } catch (_eUpd) {}
+      }
     }
   }
 

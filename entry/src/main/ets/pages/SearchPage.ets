@@ -56,6 +56,9 @@ struct SearchPage {
   private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
   private avoidWin: window.Window | null = null;
+  /** 搜索结果的合并刷新定时器：原来是局部变量，退页时无从清除 */
+  private flushTimer: number = -1;
+
 
 
   aboutToAppear() {
@@ -115,6 +118,14 @@ struct SearchPage {
     }
 
     try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (e) {}
+
+    // 退页时作废在途搜索 + 清掉合并刷新定时器：原来是局部变量，退页无从清除，
+    // 它们会继续对已销毁页面写 searchResults，闭包还把整页钉在内存里。
+    this.searchGen = this.searchGen + 1;
+    if (this.flushTimer !== -1) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = -1;
+    }
   }
 
   private async initSafeArea() {
@@ -173,10 +184,10 @@ struct SearchPage {
     const kwNoSpace: string = kwLower.replace(/\s+/g, '');
     let pendingResults: VodItem[] = [];
     let pendingCounts: Map<string, number> = new Map();
-    let flushTimer: number = -1;
+    this.flushTimer = -1;
     let isFirstBatch: boolean = true;
     const flush = (): void => {
-      if (gen !== this.searchGen) { flushTimer = -1; return; }
+      if (gen !== this.searchGen) { this.flushTimer = -1; return; }
       if (pendingResults.length > 0) {
         const merged: VodItem[] = this.searchResults.slice();
         for (const v of pendingResults) { merged.push(v); }
@@ -188,7 +199,7 @@ struct SearchPage {
         pendingResults = [];
         pendingCounts = new Map();
       }
-      flushTimer = -1;
+      this.flushTimer = -1;
     };
     SourceViewModel.multiSearchStream(this.sourceKeys, kw, 10000,
       (key: string, xml: AbsXml, err: string): void => {
@@ -210,14 +221,14 @@ struct SearchPage {
           if (isFirstBatch) {
             isFirstBatch = false;
             flush();
-          } else if (flushTimer === -1) {
-            flushTimer = setTimeout(flush, 300);
+          } else if (this.flushTimer === -1) {
+            this.flushTimer = setTimeout(flush, 300);
           }
         }
       },
       (): void => {
         if (gen !== this.searchGen) return;
-        if (flushTimer !== -1) { clearTimeout(flushTimer); }
+        if (this.flushTimer !== -1) { clearTimeout(this.flushTimer); }
         flush();
         this.loading = false;
         if (this.searchResults.length === 0 && this.errorMsg.length === 0) {

@@ -222,6 +222,11 @@ export class GuardRuleSpider extends Spider {
     const prefixFields = this.withPrefix(this.baseUrl, r.home.id, r.home.name, r.home.pic, r.home.remarks);
     const vids = this.parseList(body, r.home.item, prefixFields[0], prefixFields[1], prefixFields[2], prefixFields[3]);
     const json = buildHomeJson(cats, vids);
+    // 上限 50，超出按插入顺序淘汰（首页缓存按站点 key，长期只增不减会跨配置累积）
+    if (homeCache.size >= 50 && !homeCache.has(ck)) {
+      const first = homeCache.keys().next().value as string | undefined;
+      if (first !== undefined) homeCache.delete(first);
+    }
     homeCache.set(ck, { at: Date.now(), json: json });
     return json;
   }
@@ -330,7 +335,10 @@ export class GuardRuleSpider extends Spider {
   }
 
   destroy(): void {
-    // 保留 resolvedBase 与 homeCache，跨页面复用
+    // 原来是"保留 resolvedBase 与 homeCache 跨页面复用"，但换域名/换配置后
+    // resolvedBase 会一直指向老域名，两个 Map 还只增不减（跨配置累积）。
+    // 只有同一份配置内的页面复用才需要，切换时由 clearGuardSpiders 统一清。
+
   }
 }
 
@@ -364,4 +372,10 @@ function postProcessJson(body: string, f: GuardField): string {
   // 复用 parseJsonList 的取值能力：构造单条目
   const single = parseJsonList('[' + JSON.stringify(root) + ']', '', f, emptyField(), emptyField(), emptyField());
   return single.length > 0 ? single[0].id : '';
+}
+
+/** 配置切换 / 配置重载时清掉站点基准域名与首页缓存（destroy 只释放单实例，管不到这两个模块级 Map） */
+export function clearGuardSpiders(): void {
+  resolvedBase.clear();
+  homeCache.clear();
 }

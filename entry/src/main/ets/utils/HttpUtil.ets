@@ -256,6 +256,7 @@ async function httpRequest(
   let lastErr: string = '';
   for (let attempt = 0; attempt <= DEFAULT_RETRY; attempt++) {
     const httpReq = http.createHttp();
+    let fatal: boolean = false;
     try {
       const response = await httpReq.request(url, options);
       const code: number = response.responseCode;
@@ -265,15 +266,17 @@ async function httpRequest(
       }
       // 5xx/429 等服务端瞬时错误：重试；4xx(除429) 直接失败
       lastErr = 'HTTP ' + code + ': ' + url;
-      if (!(code >= 500 || code === 429) || attempt === DEFAULT_RETRY) {
-        throw new Error(lastErr);
+      if (!(code >= 500 || code === 429)) {
+        // 注意：这里不能直接 throw —— throw 会被下面同一个 try 的 catch 捕获，
+        // 于是 4xx 反而继续重试，注释说的"4xx 直接失败"从不生效，每个 404 打满 3 次。
+        fatal = true;
       }
     } catch (err) {
       httpReq.destroy();
       lastErr = formatError(err);
-      if (attempt === DEFAULT_RETRY) {
-        throw new Error(lastErr);
-      }
+    }
+    if (fatal || attempt === DEFAULT_RETRY) {
+      throw new Error(lastErr);
     }
     // 退避后重试
     await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 300 + attempt * 400); });

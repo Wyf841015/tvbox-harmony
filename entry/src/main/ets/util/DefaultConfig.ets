@@ -20,7 +20,10 @@ export function safeJsonInt(obj: Record<string, Object>, key: string, defaultVal
   try {
     const val = obj[key];
     if (val === undefined || val === null) return defaultVal;
-    return Number(val);
+    const n: number = Number(val);
+    // Number('abc') / Number('') 得到 NaN，写进 timeout、playerType 之后
+    // 下游所有 Math.min/max、比较都会传染成 NaN，表现为超时参数彻底失效。
+    return Number.isFinite(n) ? Math.trunc(n) : defaultVal;
   } catch (_e) {
     return defaultVal;
   }

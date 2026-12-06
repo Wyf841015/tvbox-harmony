@@ -45,7 +45,15 @@ const httpSem: Semaphore = new Semaphore();
 function putCache(key: string, pm: image.PixelMap): void {
   if (pixelCache.size >= MAX_CACHE) {
     const firstKey: string | undefined = pixelCache.keys().next().value as string | undefined;
-    if (firstKey !== undefined) pixelCache.delete(firstKey);
+    if (firstKey !== undefined) {
+      // 只 delete 键不 release，native 侧那块像素内存永远不还
+      // —— 海报 PixelMap 几百 KB 到几 MB，长列表滑一会儿就是 OOM。
+      const evicted: image.PixelMap | undefined = pixelCache.get(firstKey);
+      pixelCache.delete(firstKey);
+      if (evicted) {
+        try { evicted.release(); } catch (_eRel) {}
+      }
+    }
   }
   pixelCache.set(key, pm);
 }
