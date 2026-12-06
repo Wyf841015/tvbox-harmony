@@ -51,6 +51,17 @@ interface ConfigJson {
   proxyRules: ProxyRule[];
 }
 
+
+/**
+ * 解决源的 jar：优先用源自己的，没有则继承配置级 spider。
+ * spider 字段常见形态 `url;md5;hash`，原样保留（下游会自己 split(';')）。
+ */
+function resolveJar(s: Record<string, Object>, configSpider: string): string {
+  const own: string = safeJsonString(s, 'jar', '').trim();
+  if (own.length > 0 && own !== 'null') return own;
+  return configSpider;
+}
+
 export class ApiConfig {
   private static instance: ApiConfig | null = null;
   private sourceBeanList: Map<string, SourceBean> = new Map();
@@ -464,7 +475,10 @@ export class ApiConfig {
           filterable: key.startsWith('py_') ? 1 : safeJsonInt(s, 'filterable', 1),
           playerUrl: safeJsonString(s, 'playUrl', ''),
           ext: safeJsonString(s, 'ext', ''),
-          jar: safeJsonString(s, 'jar', ''),
+          // 标准 tvbox 行为：源自身没写 jar 时继承配置级 spider。
+          // 现在的配置普遍用「一个全局 spider + 每个源只写 api=csp_XxxGuard」，
+          // 不回退继承的话所有源的 jar 都是空的，csp_ 源全部解析不了。
+          jar: resolveJar(s, this.spider),
           categories: safeJsonStringList(s, 'categories'),
           playerType: safeJsonInt(s, 'playerType', -1),
           timeout: safeJsonInt(s, 'timeout', 0),
