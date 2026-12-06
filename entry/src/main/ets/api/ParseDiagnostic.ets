@@ -26,7 +26,9 @@ const MAX_RECORDS: number = 200;
 /** 把异常文本归类，便于 UI 徽章显示 */
 export function classifyError(err: string, status: number): ParseFailKind {
   const s: string = err.toLowerCase();
-  if (status === 408 || status === 504 || s.indexOf('timeout') >= 0 || s.indexOf('timed out') >= 0) {
+  // ETIMEDOUT 是 Node/HarmonyOS 网络层最常见的超时文本，不能漏
+  if (status === 408 || status === 504 || s.indexOf('timeout') >= 0 ||
+      s.indexOf('timed out') >= 0 || s.indexOf('etimedout') >= 0) {
     return 'timeout';
   }
   if (status > 0 && status !== 200 && status !== 206) {
