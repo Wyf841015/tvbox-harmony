@@ -1,9 +1,13 @@
+#[path = "../android_shims.rs"]
+mod android_shims;
 #[path = "../catvod_shims.rs"]
 mod catvod_shims;
 #[path = "../gson_shims.rs"]
 mod gson_shims;
 #[path = "../net_shims.rs"]
 mod net_shims;
+#[path = "../dex_annots.rs"]
+mod dex_annots;
 use dexvm::dex::DexFile;
 use dexvm::{Context, SandboxOptions};
 
@@ -25,7 +29,9 @@ fn main() {
     }
 
     let mut ctx = Context::new_with(&data, SandboxOptions::allow_all()).expect("Context");
-    ctx.register_natives(&[catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS]).expect("register shims");
+    ctx.register_natives(&[android_shims::ANDROID_SHIMS,
+        android_shims::ANDROID_SHIMS, catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS]).expect("register shims");
+    gson_shims::setup_inheritance(ctx.vm());
     println!("shims: catvod={} json={}", catvod_shims::CATVOD_SHIMS.len(), gson_shims::JSON_SHIMS.len());
     for cls in [
         "Lcom/github/catvod/spider/Demo;", "Lcom/github/catvod/spider/AList;",
