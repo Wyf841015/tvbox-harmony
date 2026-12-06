@@ -441,7 +441,79 @@ fn initorigin_context(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
     ))
 }
 
+
+/// Context/Application 的常见取子对象方法。返回非 null 的 stub，
+/// 让调用方继续走 —— 直接给 null 会在调用点上炸成 msg="" 的 NPE，
+/// 极难反查是哪个 Context 方法缺失。
+fn generic_ctx_child(vm: &mut Vm, args: &[JValue], desc: &str) -> Result<JValue, NatErr> {
+    // getApplicationContext() 这类返回自身的，直接把 this 还回去
+    if desc == "self" {
+        return Ok(args.first().copied().unwrap_or(JValue::Null));
+    }
+    let cid = vm.ensure_class_by_desc(desc).map_err(NatErr::Fatal)?;
+    Ok(JValue::Obj(
+        vm.arena.alloc(cid, Vec::new(), Some(Native::Map(Vec::new()))),
+    ))
+}
+
+fn ctx_get_content_resolver(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    generic_ctx_child(vm, args, "Landroid/content/ContentResolver;")
+}
+
+fn ctx_get_application_context(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    generic_ctx_child(vm, args, "self")
+}
+
+fn ctx_get_resources(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    generic_ctx_child(vm, args, "Landroid/content/res/Resources;")
+}
+
+fn ctx_get_assets(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    generic_ctx_child(vm, args, "Landroid/content/res/AssetManager;")
+}
+
+fn ctx_get_main_looper(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    generic_ctx_child(vm, args, "Landroid/os/Looper;")
+}
+
+
+/// Settings.Secure/System/Global.getString(ContentResolver, key)
+/// spider 常拿它读 ANDROID_ID 之类的设备标识做指纹。
+/// 返回一个稳定的假值（同一进程内恒定，跨进程也恒定），足够业务用。
+fn settings_get_string(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let key = args.get(1).copied().map(|v| read_str(vm, v)).unwrap_or_default();
+    let val = match key.as_str() {
+        "android_id" => "a1b2c3d4e5f60708",
+        _ => "",
+    };
+    Ok(vm.alloc_string(val))
+}
+
+fn settings_get_int(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let _ = vm;
+    let dflt = args.get(2).copied().unwrap_or(JValue::Int(0));
+    Ok(dflt)
+}
+
 pub static ANDROID_SHIMS: &[NativeEntry] = &[
+    e!("Landroid/provider/Settings$Secure;", "getString", "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;", false, settings_get_string),
+    e!("Landroid/provider/Settings$Secure;", "getInt", "(Landroid/content/ContentResolver;Ljava/lang/String;I)I", false, settings_get_int),
+    e!("Landroid/provider/Settings$System;", "getString", "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;", false, settings_get_string),
+    e!("Landroid/provider/Settings$System;", "getInt", "(Landroid/content/ContentResolver;Ljava/lang/String;I)I", false, settings_get_int),
+    e!("Landroid/provider/Settings$Global;", "getString", "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;", false, settings_get_string),
+    e!("Landroid/provider/Settings$Global;", "getInt", "(Landroid/content/ContentResolver;Ljava/lang/String;I)I", false, settings_get_int),
+
+    e!("Landroid/app/Application;", "getContentResolver", "()Landroid/content/ContentResolver;", true, ctx_get_content_resolver),
+    e!("Landroid/app/Application;", "getApplicationContext", "()Landroid/content/Context;", true, ctx_get_application_context),
+    e!("Landroid/app/Application;", "getResources", "()Landroid/content/res/Resources;", true, ctx_get_resources),
+    e!("Landroid/app/Application;", "getAssets", "()Landroid/content/res/AssetManager;", true, ctx_get_assets),
+    e!("Landroid/app/Application;", "getMainLooper", "()Landroid/os/Looper;", true, ctx_get_main_looper),
+    e!("Landroid/content/Context;", "getContentResolver", "()Landroid/content/ContentResolver;", true, ctx_get_content_resolver),
+    e!("Landroid/content/Context;", "getApplicationContext", "()Landroid/content/Context;", true, ctx_get_application_context),
+    e!("Landroid/content/Context;", "getResources", "()Landroid/content/res/Resources;", true, ctx_get_resources),
+    e!("Landroid/content/Context;", "getAssets", "()Landroid/content/res/AssetManager;", true, ctx_get_assets),
+    e!("Landroid/content/Context;", "getMainLooper", "()Landroid/os/Looper;", true, ctx_get_main_looper),
+
     e!("Landroid/app/Application;", "getSharedPreferences", "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", true, sp_get_shared_preferences),
     e!("Landroid/app/Application;", "getPackageName", "()Ljava/lang/String;", true, empty_str),
     e!("Landroid/app/Application;", "getCacheDir", "()Ljava/io/File;", true, null_ret),
