@@ -47,10 +47,30 @@ TARGET_CC=<repo>/.cargo/aarch64-ohos-clang.sh \
 关键点：`zstd-sys` 内含 C 代码，必须用 `TARGET_CC` 指向 OHOS clang wrapper，
 否则会被编成 x86_64 导致 `ld.lld: incompatible with aarch64linux`。
 
+## 第 3 步：NAPI 接入 ArkTS（已通过）
+
+三层链路全部打通并编进 HAP：
+
+```
+ArkTS  DexVmEngine.ets
+   ↓ import dexvm from 'libdexvm_napi.so'
+C++    dexvm_napi.cpp  (loadDex / call / destroy / version / registerNative)
+   ↓ extern "C" C ABI
+Rust   libdexvm_bridge.so  (dexvm_load / dexvm_call / dexvm_destroy / ...)
+```
+
+- Rust 侧完整 C ABI：参数用 JSON 数组传，结果返回 JSON 字符串（含 ok/error）
+- `TARGET_CC` wrapper + 项目级 `.cargo/config.toml`，不改全局配置
+- NAPI 模块导出 `napi_module_register_harmony`，与 qjs_napi 同构
+- CMake 新增 `dexvm_napi` target，链接 `libdexvm_bridge.so`
+- 编译产物已确认进 HAP：`libdexvm_napi.so` 238KB + `libdexvm_bridge.so` 6.8MB
+- ArkTS 封装 `entry/src/main/ets/api/DexVmEngine.ets`
+
+`hvigor assembleHap` BUILD SUCCESSFUL，UI 审计 P0/P1/P2 全 0。
+
 ## 下一步（未做）
 
-- 第 3 步：NAPI 暴露 `loadDex / call / registerShim`（C ABI → NAPI，参考现有 qjs_napi.cpp）
-- 第 4 步：注册 `com.github.tvbox.osc.*` host shim 表
+- 第 4 步：注册 `com.github.tvbox.osc.*` host shim 表（需真实 csp_ 源样本确认接口）
 - 第 5 步：真实 csp_ 源验证 home/category/detail/play
 
 注意：6.8 MB 对 HAP 包体是明显增量（当前整个 HAP 约 6 MB）；
