@@ -27,10 +27,17 @@ set_target_properties(qjs_napi PROPERTIES PREFIX "lib" SUFFIX ".so")
 
 # dexvm (Apache-2.0)：Rust 编出的 C ABI 库 → NAPI 暴露给 ArkTS
 set(DEXVM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dexvm)
-add_library(dexvm_bridge SHARED IMPORTED)
-set_target_properties(dexvm_bridge PROPERTIES
-    IMPORTED_LOCATION ${DEXVM_DIR}/lib/arm64-v8a/libdexvm_bridge.so)
+# 不能用 add_library(... SHARED IMPORTED)：链接器会把 IMPORTED_LOCATION 的
+# 绝对路径写进 DT_NEEDED，真机上加载失败。用 -L + -l: 只记录 basename。
 add_library(dexvm_napi SHARED dexvm_napi.cpp)
-target_link_libraries(dexvm_napi PUBLIC libace_napi.z.so dexvm_bridge)
+target_link_directories(dexvm_napi PRIVATE ${DEXVM_DIR}/lib/arm64-v8a)
+target_link_libraries(dexvm_napi PUBLIC libace_napi.z.so -l:libdexvm_bridge.so)
 target_compile_options(dexvm_napi PRIVATE -fexceptions -frtti -fvisibility=hidden)
-set_target_properties(dexvm_napi PROPERTIES PREFIX "lib" SUFFIX ".so")
+# IMPORTED 库会把开发机绝对路径写进 DT_RUNPATH，真机上找不到 → so 加载失败。
+# 清掉 RPATH，让系统从 HAP 的 libs/arm64-v8a/ 里加载 libdexvm_bridge.so。
+set_target_properties(dexvm_napi PROPERTIES
+    PREFIX "lib"
+    SUFFIX ".so"
+    SKIP_BUILD_RPATH TRUE
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "")
