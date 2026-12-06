@@ -671,18 +671,10 @@ struct SettingsPage {
   }
 
   async runProbeEmptySources(): Promise<void> {
-    if (this.probing) return;
-    const cfg = getApiConfig();
-    this.probing = true;
-    try {
-      await cfg.probeEmptySources();
-    } finally {
-      this.probing = false;
-      this.emptyKeysCount = cfg.getEmptySourceKeys().length;
-      this.sourceList = cfg.getSources();
-      this.currentSourceKey = cfg.getHomeSourceKey();
-    }
-    promptAction.showToast({ message: '检测完成，发现 ' + this.emptyKeysCount + ' 个空源' } as ToastOptions);
+    // 统一走新的全源检测链路（带 UI 逐源刷新 + 实际 videoList 判定），
+    // 不再调用旧的 probeEmptySources（判定粗糙且与 scanAllSources 分头覆盖 emptySourceKeys）
+    this.openStatus();
+    await this.scanAllSources();
   }
 
   async clearEmptySourceCache(): Promise<void> {
@@ -2260,8 +2252,8 @@ struct SettingsPage {
               .width('100%')
               .margin({ top: 6, bottom: 6 })
 
-            if (this.probing || this.emptyProbing) {
-              Text('检测中…' + this.emptyProbeDone + '/' + this.emptyProbeTotal + '，发现空源 ' + this.emptyProbeFound + ' 个，请勿退出应用')
+            if (this.statusBusy) {
+              Text('检测中…' + this.statusDone + '/' + this.statusItems.length + '，请勿退出应用')
                 .fontSize(12)
                 .fontColor(Palette.textSecondary(this.isDark))
                 .width('100%')
@@ -2269,7 +2261,7 @@ struct SettingsPage {
             }
 
             Row() {
-              Button((this.probing || this.emptyProbing) ? '检测中…' : '立即检测')
+              Button(this.statusBusy ? '检测中…' : '立即检测')
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(Palette.textPrimary(this.isDark))
@@ -2277,7 +2269,7 @@ struct SettingsPage {
                 .borderRadius(8)
                 .layoutWeight(1)
                 .height(40)
-                .enabled(!this.probing && !this.emptyProbing)
+                .enabled(!this.statusBusy)
                 .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
                 .onClick(() => { this.runProbeEmptySources().then((): void => {}).catch((): void => {}); })
 
@@ -2289,7 +2281,7 @@ struct SettingsPage {
                 .layoutWeight(1)
                 .height(40)
                 .margin({ left: 8 })
-                .enabled(!this.probing && !this.emptyProbing && this.emptyKeysCount > 0)
+                .enabled(!this.statusBusy && this.emptyKeysCount > 0)
                 .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
                 .onClick(() => { this.clearEmptySourceCache().then((): void => {}).catch((): void => {}); })
             }

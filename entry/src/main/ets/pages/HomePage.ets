@@ -328,13 +328,8 @@ struct HomePage {
         this.hasHomeSource = bean !== null || this.sourceKey.length > 0;
         await this.loadHomeContent();
       }
-      // 空源过滤开启但空源列表为空（上次检测可能被中断），自动重新探测
-      if (config.isHideEmptySources() && config.getSources().length > 0 && config.getEmptySourceKeys().length === 0) {
-        hilog.info(0x0001, 'YSC', 'auto re-probe empty sources: keys empty after refresh (delayed 5s)');
-        setTimeout((): void => {
-          config.probeEmptySources().then((): void => {}).catch((): void => {});
-        }, 5000);
-      }
+      // 空源检测统一由设置页的 scanAllSources 执行（配置加载后自动弹出检测界面），
+      // 首页不再分头探测，避免与设置页检测互相覆盖 emptySourceKeys。
 
     } catch (e) {
       hilog.error(0x0001, 'YSC', 'refreshConfigInBackground error: %{public}s', formatError(e));

@@ -191,12 +191,7 @@ export class ApiConfig {
       }
       await PreferencesUtil.put(PREF_KEY_CONFIG_URL, url);
       await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, jsonStr);
-      // 切换配置后异步探测一次空源（不阻塞加载）
-      if (configUrlChanged && this.isHideEmptySources()) {
-        setTimeout((): void => {
-          this.probeEmptySources().then((): void => {}).catch((): void => {});
-        }, 5000);
-      }
+      // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
 
       this.configLoaded = true;
       return true;
@@ -412,11 +407,7 @@ export class ApiConfig {
       }
       await PreferencesUtil.put(PREF_KEY_CONFIG_URL, joinedUrls);
       await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, combinedJson);
-      if (configUrlChanged && this.isHideEmptySources()) {
-        setTimeout((): void => {
-          this.probeEmptySources().then((): void => {}).catch((): void => {});
-        }, 5000);
-      }
+      // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
 
       this.configLoaded = true;
       return true;
