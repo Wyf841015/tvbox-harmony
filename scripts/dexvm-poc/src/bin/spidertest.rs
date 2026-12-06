@@ -101,6 +101,8 @@ fn main() {
     // 只覆盖 t 而不整类 shim：先 ensure 让 DEX 字节码加载，register_native
     // 才会走 already 分支去覆盖 dispatch 里的 (name,sig)。
     let _ = ctx.vm().ensure_class_by_desc("Lcom/github/catvod/spider/merge/e0/j;");
+    // InitOrigin 同理：先加载字节码再覆盖 context()，绕开 native LoadNiMa.init()
+    let _ = ctx.vm().ensure_class_by_desc("Lcom/github/catvod/spider/InitOrigin;");
     ctx.register_natives(&[android_shims::ANDROID_SHIMS,
         jdk_shims::JDK_SHIMS, okhttp_shims::OKHTTP_SHIMS, catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS, jsoup_shims::JSOUP_SHIMS])
         .expect("shims");

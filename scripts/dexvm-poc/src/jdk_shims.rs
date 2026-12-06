@@ -1265,8 +1265,10 @@ fn class_generic_superclass(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, Nat
 }
 
 fn pt_get_raw_type(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    // Gson TypeToken 的校验是 parameterized.getRawType() == TypeToken.class，
+    // 所以这里必须返回 TypeToken(g1.a) 自己的 Class，返回 Object.class 会判失败。
     let cid = vm
-        .ensure_class_by_desc("Ljava/lang/Object;")
+        .ensure_class_by_desc("Lcom/github/catvod/spider/merge/g1/a;")
         .map_err(NatErr::Fatal)?;
     vm.class_obj(cid).map_err(NatErr::Fatal)
 }

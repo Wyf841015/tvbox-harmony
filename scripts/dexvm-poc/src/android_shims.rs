@@ -319,7 +319,151 @@ macro_rules! e {
     };
 }
 
+
+// ---------------- SharedPreferences 内存实现 ----------------
+// catvod 的 App 工具类大量用 context.getSharedPreferences(...).getString/putString
+// 存 cookie/token/站点配置。原来 Context.getSharedPreferences 直接返回 null，
+// 调用方立刻 NPE（trace 里表现成 msg="" 的 throw）。
+// 这里用 Native::Map 做一个进程内内存版，语义够 spider 用。
+fn sp_new(vm: &mut Vm) -> JValue {
+    match vm.ensure_class_by_desc("Landroid/content/SharedPreferences;") {
+        Ok(cid) => JValue::Obj(vm.arena.alloc(cid, Vec::new(), Some(Native::Map(Vec::new())))),
+        Err(_) => JValue::Null,
+    }
+}
+
+fn sp_get_shared_preferences(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(sp_new(vm))
+}
+
+fn sp_get_string(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let key = args.get(1).copied().unwrap_or(JValue::Null);
+    let dflt = args.get(2).copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            for (k, v) in e {
+                if *k == key { return Ok(*v); }
+            }
+        }
+    }
+    Ok(dflt)
+}
+
+fn sp_get_int(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let key = args.get(1).copied().unwrap_or(JValue::Null);
+    let dflt = args.get(2).copied().unwrap_or(JValue::Int(0));
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            for (k, v) in e {
+                if *k == key {
+                    if let JValue::Int(x) = v { return Ok(JValue::Int(*x)); }
+                }
+            }
+        }
+    }
+    Ok(dflt)
+}
+
+fn sp_get_bool(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let key = args.get(1).copied().unwrap_or(JValue::Null);
+    let dflt = args.get(2).copied().unwrap_or(JValue::Int(0));
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            for (k, v) in e {
+                if *k == key {
+                    if let JValue::Int(x) = v { return Ok(JValue::Int(*x)); }
+                }
+            }
+        }
+    }
+    Ok(dflt)
+}
+
+fn sp_get_long(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let key = args.get(1).copied().unwrap_or(JValue::Null);
+    let dflt = args.get(2).copied().unwrap_or(JValue::Long(0));
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            for (k, v) in e {
+                if *k == key {
+                    if let JValue::Long(x) = v { return Ok(JValue::Long(*x)); }
+                }
+            }
+        }
+    }
+    Ok(dflt)
+}
+
+fn sp_edit(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // Editor 直接复用同一个 Map 对象（apply/commit 不需要额外同步）
+    let _ = vm;
+    Ok(args.first().copied().unwrap_or(JValue::Null))
+}
+
+/// Editor.putXxx(key, value) -> Editor（存进同一个 Map，返回 this）
+fn sp_put(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let key = args.get(1).copied().unwrap_or(JValue::Null);
+    let val = args.get(2).copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get_mut(i as usize).and_then(|o| o.native.as_mut()) {
+            let mut found = false;
+            for (k, v) in e.iter_mut() {
+                if *k == key { *v = val; found = true; break; }
+            }
+            if !found { e.push((key, val)); }
+        }
+    }
+    Ok(this)
+}
+
+fn sp_bool_returning(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    // commit/apply 返回 this/true
+    Ok(this)
+}
+
+
+/// InitOrigin.context() 原本返回静态单例里的 Application 字段，该字段只在
+/// InitOrigin.init(Context) 里赋值，而 init() 会调 native 的
+/// Lcom/wexfnw/libso/LoadNiMa;.init()（.so 加载器，dexvm 无 JNI bridge）。
+/// 直接覆盖 context() 返回一个 stub Context，绕开 native 加载。
+fn initorigin_context(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let cid = vm
+        .ensure_class_by_desc("Landroid/app/Application;")
+        .map_err(NatErr::Fatal)?;
+    Ok(JValue::Obj(
+        vm.arena.alloc(cid, Vec::new(), Some(Native::Map(Vec::new()))),
+    ))
+}
+
 pub static ANDROID_SHIMS: &[NativeEntry] = &[
+    e!("Landroid/app/Application;", "getSharedPreferences", "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", true, sp_get_shared_preferences),
+    e!("Landroid/app/Application;", "getPackageName", "()Ljava/lang/String;", true, empty_str),
+    e!("Landroid/app/Application;", "getCacheDir", "()Ljava/io/File;", true, null_ret),
+    e!("Landroid/app/Application;", "getFilesDir", "()Ljava/io/File;", true, null_ret),
+    e!("Landroid/app/Application;", "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", true, null_ret),
+
+    e!("Lcom/github/catvod/spider/InitOrigin;", "context", "()Landroid/app/Application;", false, initorigin_context),
+
+    // SharedPreferences
+    e!("Landroid/content/Context;", "getSharedPreferences", "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", true, sp_get_shared_preferences),
+    e!("Landroid/content/SharedPreferences;", "getString", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", true, sp_get_string),
+    e!("Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I", true, sp_get_int),
+    e!("Landroid/content/SharedPreferences;", "getBoolean", "(Ljava/lang/String;Z)Z", true, sp_get_bool),
+    e!("Landroid/content/SharedPreferences;", "getLong", "(Ljava/lang/String;J)J", true, sp_get_long),
+    e!("Landroid/content/SharedPreferences;", "edit", "()Landroid/content/SharedPreferences$Editor;", true, sp_edit),
+    e!("Landroid/content/SharedPreferences$Editor;", "putString", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;", true, sp_put),
+    e!("Landroid/content/SharedPreferences$Editor;", "putInt", "(Ljava/lang/String;I)Landroid/content/SharedPreferences$Editor;", true, sp_put),
+    e!("Landroid/content/SharedPreferences$Editor;", "putBoolean", "(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;", true, sp_put),
+    e!("Landroid/content/SharedPreferences$Editor;", "putLong", "(Ljava/lang/String;J)Landroid/content/SharedPreferences$Editor;", true, sp_put),
+    e!("Landroid/content/SharedPreferences$Editor;", "apply", "()V", true, sp_bool_returning),
+    e!("Landroid/content/SharedPreferences$Editor;", "commit", "()Z", true, sp_bool_returning),
+
     // Uri
     e!("Landroid/net/Uri;", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", false, uri_parse),
     e!("Landroid/net/Uri;", "toString", "()Ljava/lang/String;", true, uri_to_string),
