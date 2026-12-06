@@ -384,7 +384,8 @@ export function loadEngine(key: string, engineCode: string): boolean {
   // "invalid redefinition of global identifier"），而 init 里的 eval 仍能访问
   // 闭包变量 rule —— 这是 drpy 写回站点配置的唯一途径，不能用 new Function 替代。
   const code: string = 'var E = (function(){\n' + buildShim() + '\n' + engine +
-    '\nreturn {drpy:drpy,init:init,getRule:getRule};\n})();';
+    // drpy.min.js（老版引擎）不定义 getRule，硬引用会 ReferenceError 让整个引擎加载失败
+    '\nreturn {drpy:drpy,init:init,getRule:(typeof getRule!=="undefined"?getRule:function(){return "";})};\n})();';
   const res: string = qjs.eval(h, code);
   if (res.indexOf('{"error"') >= 0 || res.length === 0) {
     qjs.destroy(h);
