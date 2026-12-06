@@ -52,6 +52,11 @@ struct SearchPage {
     getRightSafeAreaVp(ctx).then((v: number): void => { this.rightSafe = v + DS.cornerInset(this.bp); });
   };
   private searchGen: number = 0;
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
 
   aboutToAppear() {
     const config = getApiConfig();
@@ -103,6 +108,12 @@ struct SearchPage {
   }
 
   aboutToDisappear(): void {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (e) {}
   }
 
@@ -116,7 +127,8 @@ struct SearchPage {
     this.bottomSafe = await getBottomSafeAreaVp(ctx) + DS.cornerInset(this.bp);
     try {
       const win: window.Window = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const h: number = data.area.bottomRect.height;
           if (h > 0) { this.bottomSafe = px2vp(h) + DS.cornerInset(this.bp); }
@@ -128,7 +140,8 @@ struct SearchPage {
             if (bh > 0) { this.bottomSafe = Math.max(this.bottomSafe, px2vp(bh) + DS.cornerInset(this.bp)); }
           }
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (e) {}
   }
 

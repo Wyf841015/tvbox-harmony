@@ -150,6 +150,11 @@ struct HomePage {
   private initBreakpoint(): void {
     this.recomputeLayout();
   }
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => Promise<void>) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
 
   async aboutToAppear() {
     this.initBreakpoint();
@@ -248,7 +253,8 @@ struct HomePage {
       const rect = win.getWindowProperties().windowRect;
       this.applyWindowSize(rect.width, rect.height);
       win.on('windowSizeChange', this.winListener);
-      win.on('avoidAreaChange', async (data): Promise<void> => {
+      this.avoidWin = win;
+      this.avoidCb = async (data): Promise<void> => {
         this.recomputeLayout();
         if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const h: number = data.area.bottomRect.height;
@@ -263,12 +269,19 @@ struct HomePage {
           this.leftInset = await getLeftSafeAreaVp(ctx) + DS.cornerInset(this.bp);
           this.rightInset = await getRightSafeAreaVp(ctx) + DS.cornerInset(this.bp);
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (e) {
     }
   }
 
   aboutToDisappear() {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (e) {}
     if (this.winInstance) { try { this.winInstance.off('windowSizeChange', this.winListener); } catch (e) {} this.winInstance = null; }
     if (this.clockTimer !== -1) {

@@ -227,6 +227,18 @@ function buildRule(key: string, api: string, site: string, p: ProbeResult): Guar
   };
 }
 
+/** URL 指纹：取长度 + FNV-1a 哈希，用于给 jar 缓存文件命名（无需 crypto 依赖） */
+function urlFingerprint(url: string): string {
+  let h: number = 0x811c9dc5;
+  for (let i = 0; i < url.length; i++) {
+    h = h ^ url.charCodeAt(i);
+    // FNV prime 16777619，用移位避免浮点
+    h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+  }
+  const hex: string = h.toString(16);
+  return url.length.toString(16) + '_' + hex;
+}
+
 /** 从类名里取出简短名字作为规则 key，如 Lcom/.../AiNewHuaJuan; → AiNewHuaJuan */
 function shortName(clsDesc: string): string {
   const s = clsDesc.replace('L', '').replace(';', '');
@@ -338,14 +350,18 @@ export class GuardAutoRule {
       return res;
     }
     // jar 缓存：payload 极少变，命中就跳过下载（1MB × 每次生成）
-    const jarCachePath = this.workDir + '/src.jar';
+    // ⚠ 缓存名必须带 URL 指纹：regenerateAllGuardRules 会对多个 jar 复用同一 workDir，
+    //   固定名 'src.jar' 会让第二个及之后的 jar 全部读回前一个 jar 的字节（>100KB 就判命中），
+    //   于是除第一个 jar 外的规则全部按错误 payload 生成，日志还显示"复用缓存"看着正常。
+    const jarKey: string = urlFingerprint(cleanUrl);
+    const jarCachePath = this.workDir + '/src_' + jarKey + '.jar';
     let jarBytes: Uint8Array = readIfExists(jarCachePath);
     if (jarBytes.length > 100000) {
-      log.push(`复用缓存 jar: ${jarBytes.length} 字节`);
+      log.push(`复用缓存 jar[${jarKey}]: ${jarBytes.length} 字节`);
     } else {
       try {
         jarBytes = await httpGetBytes(cleanUrl, undefined, 45000);
-        log.push(`下载 jar: ${jarBytes.length} 字节`);
+        log.push(`下载 jar[${jarKey}]: ${jarBytes.length} 字节`);
       } catch (e) {
         res.error = 'jar 下载失败: ' + String(e);
         return res;
@@ -353,7 +369,7 @@ export class GuardAutoRule {
     }
 
     // ── 2. 解 jar，拿 payload ──
-    const jarPath = this.workDir + '/src.jar';
+    const jarPath = this.workDir + '/src_' + jarKey + '.jar';
     const jarOut = this.workDir + '/jar';
     cleanDir(jarOut);
     ensureDir(jarOut);

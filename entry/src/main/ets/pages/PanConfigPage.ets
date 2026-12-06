@@ -39,6 +39,33 @@ struct PanConfigPage {
   @State sourceUc: PanCredentialSource = 'app';
   @State sourceS115: PanCredentialSource = 'app';
   @State sourceBaidu: PanCredentialSource = 'app';
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
+
+  aboutToDisappear(): void {
+    if (this.kbWin && this.kbCb) {
+      try { this.kbWin.off('keyboardHeightChange', this.kbCb); } catch (_eOffKb) {}
+      this.kbCb = null;
+      this.kbWin = null;
+    }
+
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
+
+  }
+  /** keyboardHeightChange 回调引用，同上：匿名回调无法 off */
+  private kbCb: ((h: number) => void) | null = null;
+  private kbWin: window.Window | null = null;
+
+
+
 
   aboutToAppear() {
     this.bp = getBreakpoint();
@@ -58,23 +85,27 @@ struct PanConfigPage {
     this.rightSafe = await getRightSafeAreaVp(ctx);
     try {
       const win = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           this.topSafe = getTopSafeAreaSync(win);
         } else if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const bh: number = data.area.bottomRect.height;
           if (bh > 0) this.bottomSafe = px2vp(bh);
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (_e) {}
       try {
         const win2 = await window.getLastWindow(ctx);
         const kb = win2.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD);
         const kh = kb && kb.bottomRect ? kb.bottomRect.height : 0;
         this.keyboardHeight = kh > 0 ? px2vp(kh) : 0;
-        win2.on('keyboardHeightChange', (h: number): void => {
+        this.kbWin = win2;
+      this.kbCb = (h: number): void => {
           this.keyboardHeight = h > 0 ? px2vp(h) : 0;
-        });
+        };
+      win2.on('keyboardHeightChange', this.kbCb);
       } catch (_e2) {}
   }
 
