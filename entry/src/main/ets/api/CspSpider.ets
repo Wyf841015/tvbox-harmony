@@ -18,6 +18,17 @@ import { formatError } from '../utils/HttpUtil';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { recordFail } from './ParseDiagnostic';
 
+
+/** 简单稳定哈希（FNV-1a），用于把 jar URL 映射成缓存文件名 */
+function shortHash(s: string): string {
+  let h: number = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h = h ^ s.charCodeAt(i);
+    h = (h * 0x01000193) >>> 0;
+  }
+  return h.toString(16) + '_' + s.length.toString(16);
+}
+
 export class CspSpider extends JsSpider {
   /** 只在成功后标记，网络失败允许重试；最多尝试 3 次避免反复下载 */
   private jarTried: boolean = false;
@@ -64,7 +75,9 @@ export class CspSpider extends JsSpider {
       return false;
     }
     const safeKey: string = this.safeName(this.siteKey);
-    const jarPath: string = cacheDir + '/csp_' + safeKey + '.zip';
+    // 同一份 jar 被所有 csp_ 源共用（配置级 spider），按 URL 哈希命名才能复用；
+    // 之前按源 key 命名，96 个源会把同一份 1MB jar 下载 96 次。
+    const jarPath: string = cacheDir + '/cspjar_' + shortHash(bean.jar) + '.zip';
     const outDir: string = cacheDir + '/csp_' + safeKey;
     try {
       if (!await this.ensureJarFile(bean.jar, jarPath)) return false;
@@ -143,7 +156,9 @@ export class CspSpider extends JsSpider {
     }
     const safeKey: string = this.safeName(this.siteKey);
     // unzipFile 对后缀敏感，统一用 .zip
-    const jarPath: string = cacheDir + '/csp_' + safeKey + '.zip';
+    // 同一份 jar 被所有 csp_ 源共用（配置级 spider），按 URL 哈希命名才能复用；
+    // 之前按源 key 命名，96 个源会把同一份 1MB jar 下载 96 次。
+    const jarPath: string = cacheDir + '/cspjar_' + shortHash(bean.jar) + '.zip';
     const outDir: string = cacheDir + '/csp_' + safeKey;
 
     try {
@@ -160,7 +175,11 @@ export class CspSpider extends JsSpider {
   }
 
   /** 下载远端 jar 到本地；本地路径直接使用 */
-  private async ensureJarFile(jarUrl: string, jarPath: string): Promise<boolean> {
+  private async ensureJarFile(jarUrlRaw: string, jarPath: string): Promise<boolean> {
+    // bean.jar 是 `url;md5;hash` 三段格式，真正的下载地址只有第一段。
+    // 直接把整串丢给服务器会 404（CDN 不认分号后缀），这是真机所有
+    // csp_ 源报「下载 jar 失败 code=404」的原因。
+    const jarUrl: string = jarUrlRaw.split(';')[0].trim();
     if (!jarUrl.startsWith('http://') && !jarUrl.startsWith('https://')) {
       try {
         fileIo.accessSync(jarUrl);
@@ -169,6 +188,13 @@ export class CspSpider extends JsSpider {
         console.error('[CspSpider] 本地 jar 不存在: ' + jarUrl);
         return false;
       }
+    }
+    // 已缓存且大小正常（多源共用同一 jar）就直接用
+    try {
+      const st = fileIo.statSync(jarPath);
+      if (st && st.size > 100000) return true;
+    } catch (_e) {
+      // 未缓存
     }
     try {
       const req = http.createHttp();
