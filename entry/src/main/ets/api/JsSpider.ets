@@ -1,3 +1,4 @@
+// 修改（2026-12-06）：ensureLoaded 改 protected，新增 preloadedCode 支持预加载脚本。
 /**
  * JsSpider - Spider implementation for type=3 (JS) sources
  * JS 源 Spider 实现
@@ -23,17 +24,22 @@ import { httpGet } from '../utils/HttpUtil';
 import { VideoParseRulerManager, SniffResult, checkVideoFormat } from '../util/VideoParseRuler';
 import { isVipUrl } from '../util/DefaultConfig';
 import { getApiConfig } from './ApiConfig';
-import { initSpider, callSpiderMethodAsync, isSpiderLoaded, isJsEngineReady } from './JsEngine';
+import { initSpider, initSpiderWithCode, callSpiderMethodAsync, isSpiderLoaded, isJsEngineReady } from './JsEngine';
 import { Spider } from './Spider';
 
 export class JsSpider extends Spider {
   private initialized: boolean = false;
+  /**
+   * 已取得的 JS 源码（csp_ 源从 jar 解出后填入）。
+   * 非空时不再从 api URL 拉取脚本 —— csp_xxx 不是 URL。
+   */
+  protected preloadedCode: string = '';
   init(bean: SourceBean): void {
     super.init(bean);
   }
 
   /** Ensure spider JS code is loaded into JsEngine */
-  private async ensureLoaded(): Promise<boolean> {
+  protected async ensureLoaded(): Promise<boolean> {
     if (this.initialized && isSpiderLoaded(this.siteKey)) {
       return true;
     }
@@ -44,7 +50,9 @@ export class JsSpider extends Spider {
     }
 
     const ext: string = this.sourceBean ? this.sourceBean.ext : '';
-    const success = await initSpider(this.siteKey, this.siteApi, ext);
+    const success: boolean = this.preloadedCode.length > 0
+      ? await initSpiderWithCode(this.siteKey, this.preloadedCode, ext)
+      : await initSpider(this.siteKey, this.siteApi, ext);
     if (success) {
       this.initialized = true;
     }

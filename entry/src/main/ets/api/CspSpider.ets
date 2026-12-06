@@ -1,0 +1,150 @@
+/**
+ * CspSpider - type 3 的 csp_ 源（jar 容器内放 JS spider）
+ *
+ * TVBox 配置里 api = "csp_类名"、jar = jar 包地址（http(s) 或本地路径）。
+ * jar 在这里只当 zip 容器用：解出里面的 .js 源码后交给 JsEngine（ArkWeb V8）执行。
+ * 不需要 JVM —— 因此 csp_ 类源可以支持；真正的 Java 字节码 spider 无法支持。
+ *
+ * 解压产物落在应用沙箱 cacheDir，按源 key 隔离；同名 jar 不重复下载。
+ */
+import { fileIo } from '@kit.CoreFileKit';
+import zlib from '@ohos.zlib';
+import { common } from '@kit.AbilityKit';
+import { http } from '@kit.NetworkKit';
+import { JsSpider } from './JsSpider';
+import { SourceBean } from '../model/SourceBean';
+import { formatError } from '../utils/HttpUtil';
+
+export class CspSpider extends JsSpider {
+  /** 只在成功后标记，网络失败允许重试；最多尝试 3 次避免反复下载 */
+  private jarTried: boolean = false;
+  private jarAttempts: number = 0;
+
+  protected async ensureLoaded(): Promise<boolean> {
+    if (!this.jarTried && this.preloadedCode.length === 0 && this.jarAttempts < 3) {
+      this.jarAttempts++;
+      const code: string = await this.extractJsFromJar();
+      if (code.length > 0) {
+        this.preloadedCode = code;
+        this.jarTried = true;
+      } else {
+        console.warn('[CspSpider] 无法从 jar 解出 JS: ' + this.siteApi + ' / ' +
+          (this.sourceBean !== null ? this.sourceBean.jar : ''));
+      }
+    }
+    return await super.ensureLoaded();
+  }
+
+  /**
+   * 下载 jar → 解压到沙箱 → 读 .js → 返回 JS 源码。
+   * 失败时返回空串，由 ensureLoaded 保持原行为（返回空列表，不崩溃）。
+   */
+  private async extractJsFromJar(): Promise<string> {
+    const bean: SourceBean | null = this.sourceBean;
+    if (bean === null || bean.jar.length === 0) {
+      return '';
+    }
+    let cacheDir: string = '';
+    try {
+      cacheDir = (getContext() as common.UIAbilityContext).cacheDir;
+    } catch (e) {
+      console.error('[CspSpider] 取 cacheDir 失败: ' + formatError(e as Object));
+      return '';
+    }
+    const safeKey: string = this.safeName(this.siteKey);
+    // unzipFile 对后缀敏感，统一用 .zip
+    const jarPath: string = cacheDir + '/csp_' + safeKey + '.zip';
+    const outDir: string = cacheDir + '/csp_' + safeKey;
+
+    try {
+      if (!await this.ensureJarFile(bean.jar, jarPath)) {
+        return '';
+      }
+      fileIo.mkdirSync(outDir, true);
+      await zlib.decompressFile(jarPath, outDir);
+      return await this.readSpiderJs(outDir, bean.api);
+    } catch (e) {
+      console.error('[CspSpider] 解包失败: ' + formatError(e as Object));
+      return '';
+    }
+  }
+
+  /** 下载远端 jar 到本地；本地路径直接使用 */
+  private async ensureJarFile(jarUrl: string, jarPath: string): Promise<boolean> {
+    if (!jarUrl.startsWith('http://') && !jarUrl.startsWith('https://')) {
+      try {
+        fileIo.accessSync(jarUrl);
+        return true;
+      } catch (_e) {
+        console.error('[CspSpider] 本地 jar 不存在: ' + jarUrl);
+        return false;
+      }
+    }
+    try {
+      const req = http.createHttp();
+      const resp: http.HttpResponse = await req.request(jarUrl, {
+        method: http.RequestMethod.GET,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: 15000,
+        readTimeout: 30000
+      });
+      if (resp.responseCode !== 200 || typeof resp.result === 'string') {
+        console.error('[CspSpider] 下载 jar 失败 code=' + resp.responseCode);
+        req.destroy();
+        return false;
+      }
+      const file = fileIo.openSync(jarPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
+      fileIo.writeSync(file.fd, resp.result as ArrayBuffer);
+      fileIo.closeSync(file);
+      req.destroy();
+      return true;
+    } catch (e) {
+      console.error('[CspSpider] 下载 jar 异常: ' + formatError(e as Object));
+      return false;
+    }
+  }
+
+  /** 递归找 .js：优先与 csp_ 后的类名同名，其次含 spider，最后取第一个 */
+  private async readSpiderJs(outDir: string, api: string): Promise<string> {
+    const names: string[] = fileIo.listFileSync(outDir, { recursion: true });
+    const jsFiles: string[] = [];
+    for (const n of names) {
+      if (n.toLowerCase().endsWith('.js')) {
+        jsFiles.push(n);
+      }
+    }
+    if (jsFiles.length === 0) {
+      return '';
+    }
+    const wanted: string = api.startsWith('csp_') ? api.substring(4).toLowerCase() : '';
+    let pick: string = jsFiles[0];
+    for (const f of jsFiles) {
+      const lower: string = f.toLowerCase();
+      if (wanted.length > 0 && lower.indexOf(wanted) >= 0) {
+        pick = f;
+        break;
+      }
+      if (lower.indexOf('spider') >= 0) {
+        pick = f;
+      }
+    }
+    const fullPath: string = outDir + '/' + pick.replace(/^\/+/, '');
+    return fileIo.readTextSync(fullPath);
+  }
+
+  /** 只保留安全字符，避免源 key 被拼进路径 */
+  private safeName(key: string): string {
+    let out: string = '';
+    for (let i = 0; i < key.length; i++) {
+      const c: string = key.charAt(i);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c === '_' || c === '-') {
+        out += c;
+      } else {
+        out += '_';
+      }
+    }
+    return out;
+  }
+}

@@ -1,6 +1,7 @@
+// 修改（2026-12-06）：注释补充 type 2 与 csp_ 源类型说明。
 /**
  * 视频源配置
- * type: 0=XML  1=JSON  3=Spider(JS/JAR/PY)  4=remote
+ * type: 0=XML  1=JSON  2=JSON扩展(api+ext)  3=Spider(.js / csp_ jar容器)  4=remote
  */
 export interface SourceBean {
   key: string;
