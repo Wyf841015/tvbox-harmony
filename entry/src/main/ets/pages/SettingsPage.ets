@@ -1196,12 +1196,13 @@ struct SettingsPage {
 
   /** 对所有源跑 homeContent，结果写入 ParseDiagnostic（失败原因也会记录） */
   /** 单个源完成后立即更新列表对应行，不重建整个 500+ 项数组 */
-  private refreshOneStatus(key: string): void {
+  private refreshOneStatus(key: string, forceOk: boolean | null = null): void {
     const bean: SourceBean | null = getApiConfig().getSource(key);
     if (bean === null) return;
     const recs: ParseRecord[] = getSourceRecords(key, 1);
     const last: ParseRecord | null = recs.length > 0 ? recs[0] : null;
-    if (this.statusOnlyFail && last !== null && last.ok) {
+    const isOk: boolean = forceOk !== null ? forceOk : (last !== null && last.ok);
+    if (this.statusOnlyFail && isOk) {
       const oldIdx: number = this.statusItems.findIndex((it: SourceStatusItem): boolean => it.key === key);
       if (oldIdx >= 0) {
         const trimmed: SourceStatusItem[] = this.statusItems.slice();
@@ -1220,9 +1221,9 @@ struct SettingsPage {
       key: key,
       name: bean.name.length > 0 ? bean.name : key,
       api: apiKind,
-      status: last === null ? '未检测' : (last.ok ? '成功' : '失败'),
-      kind: last === null ? '' : (last.ok ? '' : kindLabel(last.kind)),
-      message: last === null ? '' : last.message,
+      status: forceOk !== null ? (forceOk ? '成功' : '失败') : (last === null ? '未检测' : (last.ok ? '成功' : '失败')),
+      kind: forceOk !== null ? (forceOk ? '' : '空源') : (last === null ? '' : (last.ok ? '' : kindLabel(last.kind))),
+      message: forceOk !== null ? (forceOk ? '' : '未解析出视频') : (last === null ? '' : last.message),
       costMs: last === null ? 0 : last.costMs
     };
     const idx: number = this.statusItems.findIndex((it: SourceStatusItem): boolean => it.key === key);
@@ -1254,21 +1255,22 @@ struct SettingsPage {
         if (i >= keys.length) { break; }
         const key: string = keys[i];
         const t0: number = Date.now();
+        let videoCount: number = 0;
         try {
-          await SourceViewModel.getHomeContent(key);
+          const home = await SourceViewModel.getHomeContent(key);
+          videoCount = home && home.list ? home.list.videoList.length : 0;
         } catch (e) {
           // getSpider()/getSource() 在 try 外抛错时 SourceViewModel 不会记录，这里补上
           recordFail(key, 'home', formatError(e as Object), t0, 0);
         }
-        // 根据诊断记录判断该源是否解析出数据：有 home 成功记录即视为可用源
-        const recs: ParseRecord[] = getSourceRecords(key, 8);
-        let hasOk: boolean = false;
-        for (const r of recs) {
-          if (r.ok && r.method === 'home') { hasOk = true; break; }
-        }
+        // 判定可用源：home 解析出实际视频（>0）才算成功；只有分类/空列表不算
+        const hasOk: boolean = videoCount > 0;
         if (hasOk) { okKeys.push(key); } else { badKeys.push(key); }
         this.statusDone++;
-        this.refreshOneStatus(key);
+        this.refreshOneStatus(key, hasOk);
+        // 释放该源的 JS/QuickJS 上下文：151 个源各持有一个 VM 会导致内存暴涨、界面卡死。
+        // spider 缓存会在下次访问时按需重建，不影响功能。
+        getApiConfig().clearSpider(key);
       }
     };
     for (let i: number = 0; i < count; i++) { workers.push(worker()); }
@@ -1315,6 +1317,8 @@ struct SettingsPage {
     }
     this.diagBusy = false;
     this.refreshDiag();
+    // 诊断用完释放该源的 JS 上下文，避免反复诊断累积 VM
+    getApiConfig().clearSpider(key);
   }
 
   @Builder

@@ -61,7 +61,7 @@ export class SourceViewModel {
         const t0: number = Date.now();
     let recContent: string = '';
     try {
-      const recContent = await spider.homeVideoContent();
+      recContent = await spider.homeVideoContent();
     } catch (e) {
       recordFail(sourceKey, 'homeVideo', formatError(e), t0, 0);
       throw new Error(formatError(e));
