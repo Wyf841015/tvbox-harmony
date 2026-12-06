@@ -116,11 +116,45 @@ FAIL Market / a / b / c / d / e / f  (5 个)
 shim 已注册进 C ABI 库（`lib.rs` 的 `dexvm_load` 自动 `register_natives`），
 OHOS so 重编并进 HAP，`hvigor assembleHap` BUILD SUCCESSFUL。
 
+## 第 5 步：真实实现（部分完成）
+
+三个 shim 表分层，共 145 → 63(noop) + 61(gson/org.json) + 12(Net)：
+
+- **gson_shims.rs**（61 条）：JsonObject/JsonArray/JsonElement/JsonPrimitive/
+  Gson/GsonBuilder/JsonParser/TypeToken + org.json，用 dexvm 原生
+  `Native::Map`/`Native::List` 承载 JSON 树，自带 JSON 解析与序列化
+- **net_shims.rs**（12 条）：`Net.get/get(url,int)/post/req/json/peek` 走
+  **真实 HTTP**（ureq + rustls，纯 Rust 可交叉编译），其余 noop
+- **catvod_shims.rs**（63 条）：剩余外部类 noop
+
+### 端到端实测
+
+```
+<init> ok
+homeContent -> 296 bytes
+{"parse":0,"jx":0,"class":[null x8],
+ "filters":{"vod_portrait":[null x4],...}}
+```
+
+**字节码执行链路完全打通**：Demo spider 的 `homeContent` 真实跑完并返回
+合法 JSON，gson 的 `JsonObject.<init>` 被调用 3 次、`Gson.toJson` 正常序列化。
+
+### 边界（未完成）
+
+`class` 数组元素为 null，调试确认 `addProperty` / `JsonArray.add` **调用 0 次**——
+Demo 走的是 Gson **反射序列化 Java 集合**的路径，不是 API 构造。要补齐需要：
+
+1. Gson 反射序列化（读 Java 对象字段生成 JSON）
+2. `android.*` shim（Local 缺 `Environment`、Market 缺 `Handler` 等）
+3. 其他 spider 的异常语义（AList 抛 Uncaught(3)）
+
+这是比 shim 表更大的工程，未在本轮完成。
+
 ## 下一步（未做）
 
-- 第 5 步：把 shim 的 noop 换成真实实现（HTTP 走宿主 callback、
-  gson/org.json 走 JSON 解析、Crypto 接 md5/sha256），
-  然后用真实 csp_ 源验证 home/category/detail/play
+- Gson 反射序列化
+- android.* 常用类 shim
+- 真实 csp_ 源 home/category/detail/play 全链路
 
 注意：6.8 MB 对 HAP 包体是明显增量（当前整个 HAP 约 6 MB）；
 全 feature（jsoup/okhttp/tachiyomi）会更大，且需要 `fontconfig` 等系统库。
