@@ -38,6 +38,8 @@ struct HomePage {
   @State sortList: SortData[] = [];
   @State currentTid: string = '';
   @State currentTidIndex: number = 0;
+  /** 独立「推荐」页：不占用 sortList 的任何原分类 */
+  @State isRecommendTab: boolean = true;
   private swiperController: SwiperController = new SwiperController();
   @State videoList: VodItem[] = [];
   @State currentPage: number = 1;
@@ -580,7 +582,17 @@ struct HomePage {
     });
   }
 
+  /** 切到独立推荐页：原分类一个都不占用 */
+  onRecommendTab(): void {
+    if (this.isRecommendTab) return;
+    this.isRecommendTab = true;
+    this.animateFilter(false);
+    if (this.homeVideoList.length > 0) { this.videoList = this.homeVideoList; }
+    try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (e) {}
+  }
+
     onCategoryClick(index: number) {
+    this.isRecommendTab = false;
     // 点击当前分类且带筛选项时，切换筛选面板显示
     if (index === this.currentTidIndex) {
       const cur = this.sortList[index];
@@ -606,6 +618,16 @@ struct HomePage {
   /** 左右滑动切换标签页（跳过筛选面板/未加载完成的情况）*/
   switchTabRelative(delta: number): void {
     if (!this.configLoaded || !this.hasHomeSource) return;
+    // 推荐页是第 0 页：向右进第一个原分类，向左已到头
+    if (this.isRecommendTab) {
+      if (delta > 0) { this.swiperController.showNext(); }
+      return;
+    }
+    // 第一个原分类向左回推荐页
+    if (delta < 0 && this.currentTidIndex === 0) {
+      this.swiperController.showPrevious();
+      return;
+    }
     if (this.sortList.length <= 1) return;
     const next: number = this.currentTidIndex + delta;
     if (next < 0 || next >= this.sortList.length) return;
@@ -626,6 +648,7 @@ struct HomePage {
   /** 底部「主页」：回到默认推荐页并滚到顶部 */
   goHomeTab(): void {
     if (this.currentTidIndex !== 0) { this.onCategoryClick(0); }
+    this.isRecommendTab = true;
     try {
       this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: { duration: 200, curve: Curve.FastOutSlowIn } });
     } catch (e) {}
@@ -778,25 +801,50 @@ struct HomePage {
     Row() {
       Scroll(this.categoryScroller) {
         Row() {
+          // 独立「推荐」入口：排在分类栏最前，不占用 sortList 中的任何分类
+          Column() {
+            Row() {
+              Text('推荐')
+                .fontSize(DS.categoryFont(this.bp))
+                .fontColor(this.isRecommendTab ? Palette.accent() : Palette.textSecondary(this.isDark))
+                .fontWeight(this.isRecommendTab ? FontWeight.Medium : FontWeight.Normal)
+                .maxLines(1)
+            }
+            if (this.isRecommendTab) {
+              Row()
+                .width(DS.indicatorWidth)
+                .height(DS.indicatorHeight)
+                .borderRadius(DS.indicatorHeight / 2)
+                .backgroundColor(Palette.accent())
+                .margin({ top: 6 })
+            } else {
+              Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
+            }
+          }
+          .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+          .accessibilityDescription('推荐')
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .onClick(() => this.onRecommendTab())
+
           ForEach(this.sortList, (item: SortData, index: number) => {
             Column() {
               Row() {
                 Text(item.name)
                   .fontSize(DS.categoryFont(this.bp))
-                  .fontColor(index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark))
-                  .fontWeight(index === this.currentTidIndex ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(!this.isRecommendTab && index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark))
+                  .fontWeight(!this.isRecommendTab && index === this.currentTidIndex ? FontWeight.Medium : FontWeight.Normal)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                 if (item.filters.length > 0) {
-                  SymbolGlyph((index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                  SymbolGlyph((!this.isRecommendTab && index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
                     .fontSize(12)
-                    .fontColor([index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark)])
+                    .fontColor([!this.isRecommendTab && index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark)])
                     .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                     .margin({ left: 4 })
                 }
               }
               // 选中下划线：20×2vp 品牌色（低对比主题下也能看清）
-              if (index === this.currentTidIndex) {
+              if (!this.isRecommendTab && index === this.currentTidIndex) {
                 Row()
                   .width(DS.indicatorWidth)
                   .height(DS.indicatorHeight)
@@ -989,7 +1037,7 @@ struct HomePage {
   GridContent() {
     Scroll(this.scroller) {
       Column({ space: DS.gridGap(this.bp) }) {
-        if (this.currentTid === this.homeTid) {
+        if (this.isRecommendTab) {
           this.HomeBanner()
           this.SectionTitle('为你推荐', this.videoList.length + ' 部')
         } else {
@@ -1245,11 +1293,19 @@ struct HomePage {
         } else {
           // Swiper：原生 GPU 合成的水平滑动，代替手动 translate 动画
           Swiper(this.swiperController) {
+            // 第 0 页：独立「推荐」，sortList 的所有原分类完整保留在第 1..N 页
+            Column() {
+              if (this.isRecommendTab) {
+                this.UserDashboard()
+              }
+            }
+            .width('100%')
+            .height('100%')
+            .key('recommend_page')
+
             ForEach(this.sortList, (sd: SortData, idx: number) => {
               Column() {
-                if (idx === this.currentTidIndex && idx === 0) {
-                  this.UserDashboard()
-                } else if (idx === this.currentTidIndex) {
+                if (!this.isRecommendTab && idx === this.currentTidIndex) {
                   this.VideoGrid()
                 } else {
                   LoadingProgress()
@@ -1264,7 +1320,7 @@ struct HomePage {
               .alignItems(HorizontalAlign.Center)
             }, (sd: SortData, idx: number): string => 'tab_' + idx + '_' + sd.id + '_' + this.isLand)
           }
-          .index(this.currentTidIndex)
+          .index(this.isRecommendTab ? 0 : this.currentTidIndex + 1)
           .loop(false)
           .indicator(false)
           .autoPlay(false)
@@ -1273,7 +1329,10 @@ struct HomePage {
           .layoutWeight(1)
           .width('100%')
           .onChange((index: number): void => {
-            if (index !== this.currentTidIndex) { this.onCategoryClick(index); }
+            if (index === 0) { this.onRecommendTab(); return; }
+            const ci: number = index - 1;
+            this.isRecommendTab = false;
+            if (ci !== this.currentTidIndex) { this.onCategoryClick(ci); }
           })
         }
 
@@ -1316,7 +1375,7 @@ struct HomePage {
       }
 
       // 分类筛选面板（全屏遮罩 + 顶部下拉卡片 + 动画）
-      if (this.showFilter && this.sortList.length > this.currentTidIndex
+      if (!this.isRecommendTab && this.showFilter && this.sortList.length > this.currentTidIndex
           && this.sortList[this.currentTidIndex].filters.length > 0) {
         Column()
           .width('100%')
