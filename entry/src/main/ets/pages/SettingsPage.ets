@@ -1199,7 +1199,15 @@ struct SettingsPage {
     if (bean === null) return;
     const recs: ParseRecord[] = getSourceRecords(key, 1);
     const last: ParseRecord | null = recs.length > 0 ? recs[0] : null;
-    if (this.statusOnlyFail && last !== null && last.ok) return;
+    if (this.statusOnlyFail && last !== null && last.ok) {
+      const oldIdx: number = this.statusItems.findIndex((it: SourceStatusItem): boolean => it.key === key);
+      if (oldIdx >= 0) {
+        const trimmed: SourceStatusItem[] = this.statusItems.slice();
+        trimmed.splice(oldIdx, 1);
+        this.statusItems = trimmed;
+      }
+      return;
+    }
     let apiKind: string = 'http';
     if (bean.api.startsWith('csp_')) {
       apiKind = 'csp/java';
@@ -1231,7 +1239,7 @@ struct SettingsPage {
     this.statusBusy = true;
     this.statusDone = 0;
     const keys: string[] = getApiConfig().getSourceKeys();
-    const CONCURRENCY: number = 8;
+    const CONCURRENCY: number = 12;
     let cursor: number = 0;
     const worker = async (): Promise<void> => {
       while (true) {
@@ -1359,7 +1367,8 @@ struct SettingsPage {
                 this.diagSourceKey = item.key;
                 this.openDiag();
               })
-            }, (item: SourceStatusItem): string => item.key)
+            }, (item: SourceStatusItem): string =>
+              item.key + '|' + item.status + '|' + item.costMs + '|' + item.message.substring(0, 12))
           }
           .width('100%')
         }
