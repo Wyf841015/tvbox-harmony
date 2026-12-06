@@ -54,7 +54,8 @@ struct SearchPage {
 
   aboutToAppear() {
     const config = getApiConfig();
-    const sources = config.getSearchableSources();
+    // 搜索源栏显示全部可搜索源（home 探测为空的源也可能有搜索结果）
+    const sources = config.getSearchableSources(true);
     this.sourceKeys = sources.map((s: SourceBean) => s.key);
     const nameMap: Map<string, string> = new Map();
     for (const s of sources) { nameMap.set(s.key, s.name.length > 0 ? s.name : s.key); }
@@ -133,7 +134,7 @@ struct SearchPage {
     const kw = this.keyword.trim();
     if (kw.length === 0) return;
     try { this.getUIContext().getFocusController().clearFocus(); } catch (e) {}
-    this.saveSearchHistory(kw);
+    await this.saveSearchHistory(kw);
     if (this.sourceKeys.length === 0) {
       this.errorMsg = '暂无可用的搜索源';
       this.hasSearched = true;
