@@ -10,7 +10,7 @@ use dexvm::vm::object::Native;
 use dexvm::vm::value::JValue;
 use dexvm::vm::Vm;
 
-const UA: &str = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 fn read_str(vm: &Vm, v: JValue) -> String {
     match v {
@@ -193,6 +193,9 @@ fn client_new_call(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 #[cfg(feature = "host-http")]
 fn do_request(vm: &mut Vm, req: JValue) -> (i32, String) {
     let url = map_get(vm, req, "url").map(|v| read_str(vm, v)).unwrap_or_default();
+    if std::env::var("DEXVM_TRACE_HTTP").is_ok() {
+        eprintln!("[http] url={:?}", url);
+    }
     if url.is_empty() { return (0, String::new()); }
     let method = map_get(vm, req, "method").map(|v| read_str(vm, v)).unwrap_or_else(|| "GET".into());
     let u = if url.starts_with("http") { url } else { format!("https://{}", url) };
@@ -214,6 +217,9 @@ fn do_request(vm: &mut Vm, req: JValue) -> (i32, String) {
         Ok(mut resp) => {
             let code = resp.status().as_u16() as i32;
             let text = resp.body_mut().read_to_string().unwrap_or_default();
+            if std::env::var("DEXVM_TRACE_HTTP").is_ok() {
+                eprintln!("[http] {} {} -> {} body={}B", method, u, code, text.len());
+            }
             (code, text)
         }
         Err(e) => {

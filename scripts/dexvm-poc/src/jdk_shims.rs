@@ -871,6 +871,302 @@ macro_rules! e {
     };
 }
 
+
+// ---------------- java.lang.String / StringReader 补充实现 ----------------
+// dexvm 内核的 String 只有 <init>()V / length / charAt；
+// payload 实际会用到 String(int[],int,int)、String(char[]) 和一批常用只读方法。
+// StringReader 也缺 skip/close/mark/reset 和 read(char[],int,int)。
+fn str_arg(vm: &Vm, v: JValue) -> String { read_str(vm, v) }
+
+fn str_init_cp(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let off = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let cnt = match args.get(3) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let mut out = String::new();
+    if let Some(JValue::Obj(aid)) = args.get(1).copied() {
+        if let Some(Native::Array(dexvm::vm::object::ArrayData::Int(v))) =
+            vm.arena.objects.get(aid as usize).and_then(|o| o.native.as_ref()) {
+            for &cp in v.iter().skip(off).take(cnt) {
+                if let Some(c) = char::from_u32(cp as u32) { out.push(c); }
+            }
+        }
+    }
+    if let Some(JValue::Obj(oid)) = args.first().copied() {
+        if let Some(o) = vm.arena.objects.get_mut(oid as usize) { o.native = Some(Native::Str(out)); }
+    }
+    Ok(JValue::Null)
+}
+
+fn str_init_chars(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let off = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let cnt: Option<usize> = match args.get(3) { Some(JValue::Int(i)) => Some((*i).max(0) as usize), _ => None };
+    let mut out = String::new();
+    if let Some(JValue::Obj(aid)) = args.get(1).copied() {
+        if let Some(Native::Array(dexvm::vm::object::ArrayData::Char(v))) =
+            vm.arena.objects.get(aid as usize).and_then(|o| o.native.as_ref()) {
+            let take_n = cnt.unwrap_or(v.len());
+            for &c in v.iter().skip(off).take(take_n) {
+                out.push(char::from_u32(c as u32).unwrap_or('\u{fffd}'));
+            }
+        }
+    }
+    if let Some(JValue::Obj(oid)) = args.first().copied() {
+        if let Some(o) = vm.arena.objects.get_mut(oid as usize) { o.native = Some(Native::Str(out)); }
+    }
+    Ok(JValue::Null)
+}
+
+fn str_to_char_array(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let data: Vec<u16> = s.chars().map(|c| c as u32 as u16).collect();
+    let cid = vm.ensure_class_by_desc("Ljava/lang/String;").unwrap_or(0);
+    Ok(JValue::Obj(vm.arena.alloc(cid, Vec::new(),
+        Some(Native::Array(dexvm::vm::object::ArrayData::Char(data))))))
+}
+
+fn str_substring(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let chars: Vec<char> = s.chars().collect();
+    let b = match args.get(1) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let e = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => chars.len() };
+    let out: String = chars.iter().skip(b).take(e.saturating_sub(b)).collect();
+    Ok(vm.alloc_string(&out))
+}
+
+fn str_index_of(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let sub = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let from = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let chars: Vec<char> = s.chars().collect();
+    if from > chars.len() { return Ok(JValue::Int(-1)); }
+    let tail: String = chars[from..].iter().collect();
+    match tail.find(&sub as &str) {
+        Some(pos) => Ok(JValue::Int((from + tail[..pos].chars().count()) as i32)),
+        None => Ok(JValue::Int(-1)),
+    }
+}
+
+fn str_contains(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let sub = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if s.contains(&sub as &str) { 1 } else { 0 }))
+}
+
+fn str_starts_with(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let p = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if s.starts_with(&p as &str) { 1 } else { 0 }))
+}
+
+fn str_ends_with(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let p = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if s.ends_with(&p as &str) { 1 } else { 0 }))
+}
+
+fn str_trim(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let t = s.trim().to_string();
+    Ok(vm.alloc_string(&t))
+}
+
+fn str_replace(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let a = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let b = str_arg(vm, args.get(2).copied().unwrap_or(JValue::Null));
+    let out = if a.chars().count() == 1 && b.chars().count() == 1 {
+        let ca = a.chars().next().unwrap();
+        let cb = b.chars().next().unwrap();
+        s.chars().map(|c| if c == ca { cb } else { c }).collect::<String>()
+    } else { s.replace(&a as &str, &b as &str) };
+    Ok(vm.alloc_string(&out))
+}
+
+fn str_split(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let sep = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let parts: Vec<String> = if sep.is_empty() {
+        s.chars().map(|c| c.to_string()).collect()
+    } else { s.split(&sep as &str).map(|x| x.to_string()).collect() };
+    let cid = vm.ensure_class_by_desc("Ljava/lang/String;").unwrap_or(0);
+    let vals: Vec<JValue> = parts.iter().map(|p| vm.alloc_string(p)).collect();
+    Ok(JValue::Obj(vm.arena.alloc(cid, Vec::new(),
+        Some(Native::Array(dexvm::vm::object::ArrayData::Obj(vals))))))
+}
+
+fn str_concat(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let t = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let out = format!("{}{}", s, t);
+    Ok(vm.alloc_string(&out))
+}
+
+fn str_is_empty(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if s.is_empty() { 1 } else { 0 }))
+}
+
+fn str_value_of_obj(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let v = args.first().copied().unwrap_or(JValue::Null);
+    let out = match v {
+        JValue::Null => "null".to_string(),
+        JValue::Int(i) => i.to_string(),
+        JValue::Long(l) => l.to_string(),
+        JValue::Float(f) => f.to_string(),
+        JValue::Double(d) => d.to_string(),
+        other => read_str(vm, other),
+    };
+    Ok(vm.alloc_string(&out))
+}
+
+fn sr_skip2(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let n = match args.get(1) { Some(JValue::Long(v)) => (*v).max(0) as usize, _ => 0 };
+    let Some(rem) = sr_payload_mut(vm, this) else { return Ok(JValue::Long(0)); };
+    let total = rem.chars().count();
+    let take = n.min(total);
+    *rem = rem.chars().skip(take).collect();
+    Ok(JValue::Long(take as i64))
+}
+
+fn sr_read_buf3(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    sr_read_buf(vm, args)
+}
+
+fn sr_read_buf2(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let len = match args.get(1).copied() {
+        Some(JValue::Obj(id)) => vm.arena.objects.get(id as usize)
+            .and_then(|o| o.native.as_ref())
+            .map(|n| match n {
+                Native::Array(dexvm::vm::object::ArrayData::Char(v)) => v.len(),
+                _ => 0,
+            }).unwrap_or(0),
+        _ => 0,
+    };
+    let a2 = [args[0], args[1], JValue::Int(0), JValue::Int(len as i32)];
+    sr_read_buf(vm, &a2)
+}
+
+fn void_ret_ignore(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Null) }
+
+
+fn str_region_matches(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // regionMatches(boolean ignoreCase, int toffset, String other, int ooffset, int len)
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let ignore = matches!(args.get(1), Some(JValue::Int(v)) if *v != 0);
+    let toff = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let other = str_arg(vm, args.get(3).copied().unwrap_or(JValue::Null));
+    let ooff = match args.get(4) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let len = match args.get(5) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let a: Vec<char> = s.chars().skip(toff).take(len).collect();
+    let b: Vec<char> = other.chars().skip(ooff).take(len).collect();
+    if a.len() != len || b.len() != len { return Ok(JValue::Int(0)); }
+    let eq = if ignore {
+        a.iter().zip(b.iter()).all(|(x, y)| x.to_lowercase().eq(y.to_lowercase()))
+    } else { a == b };
+    if std::env::var("DEXVM_TRACE_RM").is_ok() {
+        eprintln!("[rm] self={:?} toff={} other={:?} ooff={} len={} ignore={} -> {}",
+            s.chars().take(30).collect::<String>(), toff,
+            other.chars().take(30).collect::<String>(), ooff, len, ignore, eq);
+    }
+    Ok(JValue::Int(if eq { 1 } else { 0 }))
+}
+
+fn str_equals(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let a = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let b = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if a == b { 1 } else { 0 }))
+}
+
+fn str_equals_ignore_case(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let a = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let b = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(if a.to_lowercase() == b.to_lowercase() { 1 } else { 0 }))
+}
+
+fn str_compare_to(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let a = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let b = str_arg(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Int(match a.cmp(&b) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }))
+}
+
+fn str_hash_code(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // Java String.hashCode: s[0]*31^(n-1) + ... + s[n-1]
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let mut h: i32 = 0;
+    for c in s.chars() { h = h.wrapping_mul(31).wrapping_add(c as u32 as i32); }
+    Ok(JValue::Int(h))
+}
+
+fn str_char_at(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let i = match args.get(1) { Some(JValue::Int(v)) => (*v).max(0) as usize, _ => 0 };
+    let c = s.chars().nth(i).unwrap_or('\0');
+    Ok(JValue::Int(c as u32 as i32))
+}
+
+fn str_to_lower(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let t = s.to_lowercase();
+    Ok(vm.alloc_string(&t))
+}
+
+fn str_to_upper(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let t = s.to_uppercase();
+    Ok(vm.alloc_string(&t))
+}
+
+
+fn str_region_matches4(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // regionMatches(int toffset, String other, int ooffset, int len)  —— 无 ignoreCase
+    let s = str_arg(vm, args.first().copied().unwrap_or(JValue::Null));
+    let toff = match args.get(1) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let other = str_arg(vm, args.get(2).copied().unwrap_or(JValue::Null));
+    let ooff = match args.get(3) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let len = match args.get(4) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let a: Vec<char> = s.chars().skip(toff).take(len).collect();
+    let b: Vec<char> = other.chars().skip(ooff).take(len).collect();
+    if a.len() != len || b.len() != len { return Ok(JValue::Int(0)); }
+    Ok(JValue::Int(if a == b { 1 } else { 0 }))
+}
+
+
+/// Character.isDigit(char)
+fn char_is_digit(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let c = match args.get(1).copied().unwrap_or(JValue::Int(0)) {
+        JValue::Int(i) => char::from_u32(i as u32).unwrap_or('\0'),
+        _ => '\0',
+    };
+    Ok(JValue::Int(c.is_ascii_digit() as i32))
+}
+
+/// Character.isLetterOrDigit(char) —— jsoup 的 TokenQueue.matchesWord() 靠它
+/// 判断"这是不是一个标签名"。之前误注册成 char_is_whitespace，
+/// 导致 isLetterOrDigit('d') 返回 false，所有 CSS 标签选择器都解析失败。
+fn char_is_letter_or_digit(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let c = match args.get(1).copied().unwrap_or(JValue::Int(0)) {
+        JValue::Int(i) => char::from_u32(i as u32).unwrap_or('\0'),
+        _ => '\0',
+    };
+    let r = c.is_alphanumeric();
+    if std::env::var("DEXVM_TRACE_CHAR").is_ok() {
+        eprintln!("[char] isLetterOrDigit({:?} = {}) -> {}", c, c as u32, r);
+    }
+    Ok(JValue::Int(r as i32))
+}
+
+fn char_is_letter(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let c = match args.get(1).copied().unwrap_or(JValue::Int(0)) {
+        JValue::Int(i) => char::from_u32(i as u32).unwrap_or('\0'),
+        _ => '\0',
+    };
+    Ok(JValue::Int(c.is_alphabetic() as i32))
+}
+
 pub static JDK_SHIMS: &[NativeEntry] = &[
     // java.util.BitSet
     e!("Ljava/util/BitSet;", "<init>", "()V", true, bitset_init),
@@ -966,6 +1262,34 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     // spider 常传 "UTF-8"，直接宽松解成 UTF-8
     e!("Ljava/lang/String;", "<init>", "([BLjava/lang/String;)V", true, str_init_bytes_charset),
     e!("Ljava/lang/String;", "<init>", "([B)V", true, str_init_bytes),
+    e!("Ljava/lang/String;", "<init>", "([III)V", true, str_init_cp),
+    e!("Ljava/lang/String;", "<init>", "([C)V", true, str_init_chars),
+    e!("Ljava/lang/String;", "<init>", "([CII)V", true, str_init_chars),
+    e!("Ljava/lang/String;", "toCharArray", "()[C", true, str_to_char_array),
+    e!("Ljava/lang/String;", "substring", "(I)Ljava/lang/String;", true, str_substring),
+    e!("Ljava/lang/String;", "substring", "(II)Ljava/lang/String;", true, str_substring),
+    e!("Ljava/lang/String;", "indexOf", "(Ljava/lang/String;)I", true, str_index_of),
+    e!("Ljava/lang/String;", "indexOf", "(Ljava/lang/String;I)I", true, str_index_of),
+    e!("Ljava/lang/String;", "contains", "(Ljava/lang/CharSequence;)Z", true, str_contains),
+    e!("Ljava/lang/String;", "startsWith", "(Ljava/lang/String;)Z", true, str_starts_with),
+    e!("Ljava/lang/String;", "endsWith", "(Ljava/lang/String;)Z", true, str_ends_with),
+    e!("Ljava/lang/String;", "trim", "()Ljava/lang/String;", true, str_trim),
+    e!("Ljava/lang/String;", "replace", "(CC)Ljava/lang/String;", true, str_replace),
+    e!("Ljava/lang/String;", "replace", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;", true, str_replace),
+    e!("Ljava/lang/String;", "split", "(Ljava/lang/String;)[Ljava/lang/String;", true, str_split),
+    e!("Ljava/lang/String;", "concat", "(Ljava/lang/String;)Ljava/lang/String;", true, str_concat),
+    e!("Ljava/lang/String;", "isEmpty", "()Z", true, str_is_empty),
+    e!("Ljava/lang/String;", "regionMatches", "(ZILjava/lang/String;II)Z", true, str_region_matches),
+    e!("Ljava/lang/String;", "regionMatches", "(ILjava/lang/String;II)Z", true, str_region_matches4),
+    e!("Ljava/lang/String;", "equals", "(Ljava/lang/Object;)Z", true, str_equals),
+    e!("Ljava/lang/String;", "equalsIgnoreCase", "(Ljava/lang/String;)Z", true, str_equals_ignore_case),
+    e!("Ljava/lang/String;", "compareTo", "(Ljava/lang/String;)I", true, str_compare_to),
+    e!("Ljava/lang/String;", "hashCode", "()I", true, str_hash_code),
+    e!("Ljava/lang/String;", "charAt", "(I)C", true, str_char_at),
+    e!("Ljava/lang/String;", "toLowerCase", "()Ljava/lang/String;", true, str_to_lower),
+    e!("Ljava/lang/String;", "toUpperCase", "()Ljava/lang/String;", true, str_to_upper),
+    e!("Ljava/lang/String;", "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", true, str_value_of_obj),
+    e!("Ljava/lang/String;", "valueOf", "(I)Ljava/lang/String;", true, str_value_of_obj),
     e!("Ljava/lang/String;", "<init>", "([BLjava/nio/charset/Charset;)V", true, str_init_bytes),
     // javax.net.ssl.SSLSocket
     e!("Ljavax/net/ssl/SSLSocket;", "getSession", "()Ljavax/net/ssl/SSLSession;", true, null_ret),
@@ -1015,8 +1339,9 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljavax/net/ssl/HttpsURLConnection;", "getHostnameVerifier", "()Ljavax/net/ssl/HostnameVerifier;", true, null_ret),
     e!("Ljavax/net/ssl/HttpsURLConnection;", "setDefaultHostnameVerifier", "(Ljavax/net/ssl/HostnameVerifier;)V", false, void_ret2),
     e!("Ljavax/net/ssl/HttpsURLConnection;", "setDefaultSSLSocketFactory", "(Ljavax/net/ssl/SSLSocketFactory;)V", false, void_ret2),
-    e!("Ljava/lang/Character;", "isDigit", "(C)Z", false, char_is_whitespace),
-    e!("Ljava/lang/Character;", "isLetterOrDigit", "(C)Z", false, char_is_whitespace),
+    e!("Ljava/lang/Character;", "isDigit", "(C)Z", false, char_is_digit),
+    e!("Ljava/lang/Character;", "isLetterOrDigit", "(C)Z", false, char_is_letter_or_digit),
+    e!("Ljava/lang/Character;", "isLetter", "(C)Z", false, char_is_letter),
     // java.lang.reflect.Method
     e!("Ljava/lang/reflect/Method;", "invoke", "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", true, method_invoke),
     e!("Ljava/lang/reflect/Method;", "getName", "()Ljava/lang/String;", true, method_name),
@@ -1034,7 +1359,12 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/io/StringReader;", "markSupported", "()Z", true, one_ret),
     e!("Ljava/io/StringReader;", "ready", "()Z", true, one_ret),
     e!("Ljava/io/StringReader;", "read", "()I", true, sr_read),
-    e!("Ljava/io/StringReader;", "read", "([C)I", true, sr_read_buf),
+    e!("Ljava/io/StringReader;", "read", "([C)I", true, sr_read_buf2),
+    e!("Ljava/io/StringReader;", "read", "([CII)I", true, sr_read_buf3),
+    e!("Ljava/io/StringReader;", "skip", "(J)J", true, sr_skip2),
+    e!("Ljava/io/StringReader;", "close", "()V", true, void_ret_ignore),
+    e!("Ljava/io/StringReader;", "mark", "(I)V", true, void_ret_ignore),
+    e!("Ljava/io/StringReader;", "reset", "()V", true, void_ret_ignore),
     e!("Ljava/io/StringReader;", "read", "([CII)I", true, sr_read_buf),
     e!("Ljava/io/StringReader;", "close", "()V", true, void_ret2),
     // CatVod 内部：SpiderDebug
