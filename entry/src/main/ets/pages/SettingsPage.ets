@@ -846,10 +846,12 @@ struct SettingsPage {
         }
         this.showConfigUrlDialog = false;
         this.showHistoryDialog = false;
-        promptAction.showToast({ message: '配置加载成功' } as ToastOptions);
+        promptAction.showToast({ message: '配置加载成功，正在检测可用源' } as ToastOptions);
+        // 加载配置后弹出全源检测界面，自动检测并记录正确的源（不再直接返回首页）
         setTimeout((): void => {
-          router.back({ url: 'pages/HomePage' });
-        }, 500);
+          this.openStatus();
+          this.scanAllSources();
+        }, 300);
       } else {
         promptAction.showToast({ message: '配置加载失败' } as ToastOptions);
       }
@@ -1241,6 +1243,11 @@ struct SettingsPage {
     const keys: string[] = getApiConfig().getSourceKeys();
     const CONCURRENCY: number = 12;
     let cursor: number = 0;
+    const workers: Promise<void>[] = [];
+    const count: number = Math.min(CONCURRENCY, keys.length);
+    // 记录正确的源：成功的 key 与失败的 key 分开统计
+    const okKeys: string[] = [];
+    const badKeys: string[] = [];
     const worker = async (): Promise<void> => {
       while (true) {
         const i: number = cursor++;
@@ -1253,15 +1260,32 @@ struct SettingsPage {
           // getSpider()/getSource() 在 try 外抛错时 SourceViewModel 不会记录，这里补上
           recordFail(key, 'home', formatError(e as Object), t0, 0);
         }
+        // 根据诊断记录判断该源是否解析出数据：有 home 成功记录即视为可用源
+        const recs: ParseRecord[] = getSourceRecords(key, 8);
+        let hasOk: boolean = false;
+        for (const r of recs) {
+          if (r.ok && r.method === 'home') { hasOk = true; break; }
+        }
+        if (hasOk) { okKeys.push(key); } else { badKeys.push(key); }
         this.statusDone++;
         this.refreshOneStatus(key);
       }
     };
-    const workers: Promise<void>[] = [];
-    const count: number = Math.min(CONCURRENCY, keys.length);
     for (let i: number = 0; i < count; i++) { workers.push(worker()); }
     await Promise.all(workers);
     this.statusBusy = false;
+    // 写入检测结果：失败的源标记为"空源"（开启空源过滤后自动隐藏），
+    // 首个成功的源设为首页，保证加载配置后直接看到可用内容。
+    const cfg = getApiConfig();
+    // 只有检测出至少一个可用源时才写入空源集合，避免检测异常时把全部源都隐藏导致首页无内容
+    if (okKeys.length > 0) {
+      await cfg.setEmptySourceKeys(badKeys);
+      await cfg.setHomeSource(okKeys[0]);
+      this.currentSourceKey = okKeys[0];
+    }
+    promptAction.showToast({
+      message: '检测完成：可用 ' + okKeys.length + ' / 失败 ' + badKeys.length
+    } as ToastOptions);
   }
 
   /** 对当前源跑一遍 home → category → detail → search，结果自动写入诊断记录 */
