@@ -14,9 +14,11 @@ const DOMAIN_IMG: number = 0x00A2;
 const TAG_IMG: string = 'NetImg';
 
 const MAX_CACHE: number = 300;
-const MAX_CONCURRENCY: number = 16;
+const MAX_CONCURRENCY: number = 6;
 const pixelCache: Map<string, image.PixelMap> = new Map();
 const inflight: Map<string, Promise<image.PixelMap | null>> = new Map();
+// 同一 URL 只让第一个失败的组件尝试原生 Image 兜底，避免重复请求慢 CDN
+const nativeFailed: Set<string> = new Set();
 
 class Semaphore {
   private running: number = 0;
@@ -133,7 +135,13 @@ export struct NetworkImage {
     const pm: image.PixelMap | null = await promise;
     if (raw !== this.imageUrl) return;
     if (pm) { this.pixel = pm; hilog.info(DOMAIN_IMG, TAG_IMG, 'loaded ok inflight=%{public}s: %{public}s', String(fromInflight), url); }
-    else { this.useNativeImage = true; hilog.warn(DOMAIN_IMG, TAG_IMG, 'fetch null native fallback: %{public}s', url); }
+    else {
+      if (!nativeFailed.has(raw)) {
+        nativeFailed.add(raw);
+        this.useNativeImage = true;
+      }
+      hilog.warn(DOMAIN_IMG, TAG_IMG, 'fetch null native fallback: %{public}s', url);
+    }
   }
 
   private async doFetchWithSem(raw: string, url: string): Promise<image.PixelMap | null> {
@@ -153,8 +161,8 @@ export struct NetworkImage {
         method: http.RequestMethod.GET,
         header: header,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        connectTimeout: 8000,
-        readTimeout: 8000,
+        connectTimeout: 25000,
+        readTimeout: 25000,
         usingCache: true
       });
       if ((resp.responseCode === 200 || resp.responseCode === 206) && resp.result instanceof ArrayBuffer) {
@@ -267,8 +275,8 @@ async function fetchPixelMap(raw: string, url: string): Promise<image.PixelMap |
         method: http.RequestMethod.GET,
         header: header,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        connectTimeout: 8000,
-        readTimeout: 8000,
+        connectTimeout: 25000,
+        readTimeout: 25000,
         usingCache: true
       });
       if ((resp.responseCode === 200 || resp.responseCode === 206) && resp.result instanceof ArrayBuffer) {
