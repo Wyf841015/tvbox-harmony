@@ -24,6 +24,11 @@ export function setPreferencesContext(ctx: common.UIAbilityContext): void {
   injectedContext = ctx;
 }
 
+/** 供非 UI 模块（如 ApiConfig）拿 filesDir 用 */
+export function getInjectedContext(): common.UIAbilityContext | null {
+  return injectedContext;
+}
+
 export class PreferencesUtil {
   static async put(key: string, value: string): Promise<void> {
     const store = await getStore();

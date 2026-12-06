@@ -42,6 +42,14 @@ let runtimeRulesJson: string = '';
  * 站点换域名/改版后，重新跑一遍 GuardAutoRule.generate 再调这里即可，
  * 不需要重新打包。
  */
+/** 按 api 名判断是否已有规则（内置或运行时） */
+export function hasGuardRuleByApi(api: string): boolean {
+  ensureRulesLoaded();
+  const m: Map<string, GuardRule> | null = rulesByApi;
+  if (m === null) return false;
+  return m.has(api);
+}
+
 export function registerRuntimeRules(json: string): number {
   if (!json || json.length === 0) return 0;
   runtimeRulesJson = json;

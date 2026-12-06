@@ -74,6 +74,8 @@ struct SettingsPage {
   @State diagRecords: ParseRecord[] = [];
   @State diagSummary: string = '未检测';
   @State guardRegenBusy: boolean = false;
+  @StorageProp('guardRulePreparing') @Watch('onGuardPreparing') guardRulePreparing: boolean = false;
+  @State guardPrepareMsg: string = '';
   @State guardRegenMsg: string = '';
   @State diagBusy: boolean = false;
   @State cspEntry: string = '';
@@ -1233,6 +1235,12 @@ struct SettingsPage {
 
   /** 并发扫描：8 个 worker 共享游标，每完成一个立即刷新该行 */
   /** 重新生成 csp_*Guard 规则并注册到运行时表 */
+  onGuardPreparing(): void {
+    this.guardPrepareMsg = this.guardRulePreparing
+      ? (AppStorage.get<string>('guardRulePrepareMsg') ?? '正在解析 Guard 规则…')
+      : '';
+  }
+
   private async regenGuardRules(): Promise<void> {
     if (this.guardRegenBusy) return;
     this.guardRegenBusy = true;
@@ -1447,7 +1455,7 @@ struct SettingsPage {
           .width('100%')
 
         Row({ space: 8 }) {
-          Button(this.diagBusy ? '检测中…' : '检测当前源')
+          Button(this.guardRulePreparing ? '准备规则…' : (this.diagBusy ? '检测中…' : '检测当前源'))
             .fontSize(DS.smallFont(this.bp))
             .onClick((): void => { this.runDiag(); })
           Button('清空记录')
