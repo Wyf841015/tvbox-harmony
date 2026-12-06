@@ -18,6 +18,7 @@ import { JsSpider } from './JsSpider';
 import { T4Spider } from './T4Spider';
 import { T2Spider } from './T2Spider';
 import { CspSpider } from './CspSpider';
+import { XbpqSpider } from './XbpqSpider';
 
 const PREF_KEY_CONFIG_URL = 'config_url';
 const PREF_KEY_CURRENT_SOURCE = 'current_source_key';
@@ -730,7 +731,7 @@ export class ApiConfig {
       const isJs: boolean = api.endsWith('.js') || api.includes('.js?');
       const isHttp: boolean = api.startsWith('http://') || api.startsWith('https://');
       // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
-      const isCsp: boolean = api.startsWith('csp_') && bean.jar.length > 0;
+      const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || api.startsWith('csp_XBPQ');
       if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); return; }
       let hasContent: boolean = false;
       try {
@@ -831,6 +832,16 @@ export class ApiConfig {
         t4sp.init(bean);
         this.spiders.set(key, t4sp);
         return t4sp;
+      }
+      // csp_XBPQ 规则源（无 JAR）：ext 是明文中文规则 JSON，用规则引擎解析
+      if (bean.api.startsWith('csp_XBPQ')) {
+        let xsp = this.spiders.get(key);
+        if (!xsp) {
+          xsp = new XbpqSpider();
+          xsp.init(bean);
+          this.spiders.set(key, xsp);
+        }
+        return xsp;
       }
       // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 QuickJsEngine 执行。
       // 真正的 Java 字节码 spider 无 JVM 可用，不支持。
