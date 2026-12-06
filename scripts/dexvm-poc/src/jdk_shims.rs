@@ -50,6 +50,14 @@ fn this_ret(_vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 
 
 
+fn biginteger_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Ljava/math/BigInteger;", Native::Map(Vec::new())))
+}
+
+fn qbsdk_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Lcom/tencent/smtt/sdk/QbSdk;", Native::Map(Vec::new())))
+}
+
 fn clock_long(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
@@ -674,6 +682,10 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/lang/Class;", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", false, null_ret),
     e!("Ljava/lang/Class;", "isInstance", "(Ljava/lang/Object;)Z", true, zero_ret),
     // android.os.SystemClock / java.lang.Runnable
+    e!("Ljava/math/BigInteger;", "<init>", "(I[B)V", true, biginteger_ctor),
+    e!("Ljava/math/BigInteger;", "<init>", "([B)V", true, biginteger_ctor),
+    e!("Lcom/tencent/smtt/sdk/QbSdk;", "<init>", "()V", true, qbsdk_ctor),
+    e!("Landroid/os/SystemClock;", "sleep", "(J)V", false, void_ret2),
     e!("Landroid/os/SystemClock;", "elapsedRealtime", "()J", false, clock_long),
     e!("Landroid/os/SystemClock;", "uptimeMillis", "()J", false, clock_long),
     e!("Landroid/os/SystemClock;", "currentThreadTimeMillis", "()J", false, clock_long),
