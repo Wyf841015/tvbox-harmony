@@ -1,0 +1,7 @@
+[package]
+name = "dexvm-poc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dexvm = { version = "0.2", default-features = false, features = ["java"] }
