@@ -95,11 +95,32 @@ Lcom/github/catvod/js/Function;      Lcom/github/catvod/Runtime;
 
 注意真实包名是 `com.github.catvod.*`，不是早前推测的 `com.github.tvbox.osc.*`。
 
+## 第 4 步：宿主 shim 补全（已通过）
+
+用 `src/bin/apilist.rs` 从 DEX method_ids 自动生成 **145 个 NativeEntry**
+（`src/catvod_shims.rs`），覆盖 `com.github.catvod.*` + gson + org.json +
+okhttp + smbj + sardine + fongmi/quickjs 等全部外部类引用，
+方法主体按返回类型给默认值，先让类解析/实例化通过。
+
+`cargo run --bin probe -- fixtures/classes.dex` 实测 15 个 spider：
+
+```
+OK   Demo / AList / WebDAV / Samba / Local / MQiTV / Push / Proxy  (10 个)
+FAIL Market / a / b / c / d / e / f  (5 个)
+```
+
+失败原因均为 Android UI 回调接口（`Landroid/os/Handler;`、`Runnable`、
+`DialogInterface$OnDismissListener`、`View$OnClickListener` 等），
+这些 spider 本身依赖 TVBox 客户端 UI，鸿蒙侧无对应运行时。
+
+shim 已注册进 C ABI 库（`lib.rs` 的 `dexvm_load` 自动 `register_natives`），
+OHOS so 重编并进 HAP，`hvigor assembleHap` BUILD SUCCESSFUL。
+
 ## 下一步（未做）
 
-- 第 4 步：用 `dexvm::Context::register_natives` 注册上述 13 类 shim，
-  HTTP 走宿主 callback（复用现有 native HTTP）
-- 第 5 步：真实 csp_ 源验证 home/category/detail/play
+- 第 5 步：把 shim 的 noop 换成真实实现（HTTP 走宿主 callback、
+  gson/org.json 走 JSON 解析、Crypto 接 md5/sha256），
+  然后用真实 csp_ 源验证 home/category/detail/play
 
 注意：6.8 MB 对 HAP 包体是明显增量（当前整个 HAP 约 6 MB）；
 全 feature（jsoup/okhttp/tachiyomi）会更大，且需要 `fontconfig` 等系统库。
