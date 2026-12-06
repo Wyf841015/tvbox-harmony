@@ -2,10 +2,10 @@
  * CspSpider - type 3 的 csp_ 源（jar 容器内放 JS spider）
  *
  * TVBox 配置里 api = "csp_类名"、jar = jar 包地址（http(s) 或本地路径）。
- * jar 在这里只当 zip 容器用：解出里面的 .js 源码后交给 JsEngine（ArkWeb V8）执行。
+ * jar 在这里只当 zip 容器用：解出里面的 .js 源码后交给 native QuickJS 执行。
  * 不需要 JVM —— 因此 csp_ 类源可以支持；真正的 Java 字节码 spider 无法支持。
  *
- * 解压产物落在应用沙箱 cacheDir，按源 key 隔离；同名 jar 不重复下载。
+ * 解压产物落在应用沙箱 filesDir（持久化，不被系统清理），按源 key 隔离；同名 jar 不重复下载。
  */
 import { fileIo } from '@kit.CoreFileKit';
 import zlib from '@ohos.zlib';
@@ -14,6 +14,8 @@ import { http } from '@kit.NetworkKit';
 import { JsSpider } from './JsSpider';
 import { SourceBean } from '../model/SourceBean';
 import { formatError } from '../utils/HttpUtil';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { recordFail } from './ParseDiagnostic';
 
 export class CspSpider extends JsSpider {
   /** 只在成功后标记，网络失败允许重试；最多尝试 3 次避免反复下载 */
@@ -46,9 +48,9 @@ export class CspSpider extends JsSpider {
     }
     let cacheDir: string = '';
     try {
-      cacheDir = (getContext() as common.UIAbilityContext).cacheDir;
+      cacheDir = (getContext() as common.UIAbilityContext).filesDir;
     } catch (e) {
-      console.error('[CspSpider] 取 cacheDir 失败: ' + formatError(e as Object));
+      console.error('[CspSpider] 取 filesDir 失败: ' + formatError(e as Object));
       return '';
     }
     const safeKey: string = this.safeName(this.siteKey);
@@ -105,29 +107,55 @@ export class CspSpider extends JsSpider {
     }
   }
 
-  /** 递归找 .js：优先与 csp_ 后的类名同名，其次含 spider，最后取第一个 */
+  /**
+   * 递归找 .js：① 手动指定入口（PreferencesUtil csp_entry_<key>）
+   * ② 文件名与 csp_ 类名完全相同 ③ 文件名含类名 ④ 含 spider ⑤ 第一个。
+   * 匹配不到精确项时打印全部候选，便于从日志里定位入口该填什么。
+   */
   private async readSpiderJs(outDir: string, api: string): Promise<string> {
     const names: string[] = fileIo.listFileSync(outDir, { recursion: true });
     const jsFiles: string[] = [];
     for (const n of names) {
-      if (n.toLowerCase().endsWith('.js')) {
-        jsFiles.push(n);
-      }
+      if (n.toLowerCase().endsWith('.js')) { jsFiles.push(n); }
     }
     if (jsFiles.length === 0) {
+      recordFail(this.siteKey, 'csp_extract', 'jar 内无 .js 文件', Date.now(), 0);
       return '';
     }
+
+    const safeKey: string = this.safeName(this.siteKey);
+    const manual: string = PreferencesUtil.getSync('csp_entry_' + safeKey, '');
     const wanted: string = api.startsWith('csp_') ? api.substring(4).toLowerCase() : '';
-    let pick: string = jsFiles[0];
-    for (const f of jsFiles) {
-      const lower: string = f.toLowerCase();
-      if (wanted.length > 0 && lower.indexOf(wanted) >= 0) {
-        pick = f;
-        break;
+    let pick: string = '';
+
+    if (manual.length > 0) {
+      for (const f of jsFiles) {
+        if (f.toLowerCase().indexOf(manual.toLowerCase()) >= 0) { pick = f; break; }
       }
-      if (lower.indexOf('spider') >= 0) {
-        pick = f;
+    }
+    if (pick.length === 0 && wanted.length > 0) {
+      for (const f of jsFiles) {
+        const base: string = f.substring(f.lastIndexOf('/') + 1).toLowerCase();
+        const stem: string = base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
+        if (stem === wanted) { pick = f; break; }
       }
+    }
+    if (pick.length === 0 && wanted.length > 0) {
+      for (const f of jsFiles) {
+        if (f.toLowerCase().indexOf(wanted) >= 0) { pick = f; break; }
+      }
+    }
+    if (pick.length === 0) {
+      for (const f of jsFiles) {
+        if (f.toLowerCase().indexOf('spider') >= 0) { pick = f; break; }
+      }
+    }
+    if (pick.length === 0) { pick = jsFiles[0]; }
+
+    if (pick === jsFiles[0] && manual.length === 0 && wanted.length > 0) {
+      console.warn('[CspSpider] 入口 JS 未精确匹配，使用首个候选。wanted=' + wanted +
+        ' 候选=' + JSON.stringify(jsFiles));
+      recordFail(this.siteKey, 'csp_extract', '入口 JS 未精确匹配，使用首个候选', Date.now(), 0);
     }
     const fullPath: string = outDir + '/' + pick.replace(/^\/+/, '');
     return fileIo.readTextSync(fullPath);

@@ -63,6 +63,8 @@ struct SettingsPage {
   @State diagRecords: ParseRecord[] = [];
   @State diagSummary: string = '未检测';
   @State diagBusy: boolean = false;
+  @State cspEntry: string = '';
+  @State isCspSource: boolean = false;
   @State configUrl: string = '';
   @State failedConfigUrls: string[] = [];
   @State topSafe: number = 0;
@@ -1116,6 +1118,17 @@ struct SettingsPage {
     }
   }
 
+  private safeCspKey(key: string): string {
+    let out: string = '';
+    for (let i: number = 0; i < key.length; i++) {
+      const c: string = key.charAt(i);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c === '_' || c === '-') { out += c; }
+      else { out += '_'; }
+    }
+    return out;
+  }
+
   private refreshDiag(): void {
     this.diagRecords = getSourceRecords(this.diagSourceKey, 30);
     this.diagSummary = summarize(this.diagSourceKey);
@@ -1124,6 +1137,8 @@ struct SettingsPage {
   private openDiag(): void {
     const bean = getApiConfig().getHomeSource();
     this.diagSourceKey = bean !== null ? bean.key : '';
+    this.isCspSource = bean !== null && bean.api.startsWith('csp_');
+    this.cspEntry = PreferencesUtil.getSync('csp_entry_' + this.safeCspKey(this.diagSourceKey), '');
     this.refreshDiag();
     this.showDiagDialog = true;
   }
@@ -1182,6 +1197,22 @@ struct SettingsPage {
             .onClick((): void => { clearRecords(this.diagSourceKey); this.refreshDiag(); })
         }
         .width('100%')
+
+        if (this.isCspSource) {
+          TextInput({ placeholder: 'csp_ 入口 JS 文件名（留空自动匹配）', text: this.cspEntry })
+            .fontSize(DS.smallFont(this.bp))
+            .width('100%')
+            .onChange((v: string): void => { this.cspEntry = v; })
+          Button('保存入口 JS')
+            .fontSize(DS.smallFont(this.bp))
+            .width('100%')
+            .backgroundColor($r('app.color.comp_background_chip'))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .onClick((): void => {
+              PreferencesUtil.put('csp_entry_' + this.safeCspKey(this.diagSourceKey), this.cspEntry);
+              promptAction.showToast({ message: '入口设置已保存，下次加载生效' });
+            })
+        }
 
         Scroll() {
           Column({ space: 6 }) {
