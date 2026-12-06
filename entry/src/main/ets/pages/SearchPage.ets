@@ -134,14 +134,15 @@ struct SearchPage {
     const kw = this.keyword.trim();
     if (kw.length === 0) return;
     try { this.getUIContext().getFocusController().clearFocus(); } catch (e) {}
-    await this.saveSearchHistory(kw);
     if (this.sourceKeys.length === 0) {
+      this.saveSearchHistory(kw).then((): void => {}).catch((): void => {});
       this.errorMsg = '暂无可用的搜索源';
       this.hasSearched = true;
       this.searchResults = [];
       this.hitCounts = new Map();
       return;
     }
+    // 先给 UI 反馈（点击立即有响应），历史写入异步进行，不阻塞搜索
     this.getUIContext()?.animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
       this.loading = true;
       this.hasSearched = true;
@@ -149,6 +150,7 @@ struct SearchPage {
       this.hitCounts = new Map();
       this.selectedSourceKey = ALL_SOURCE_KEY;
     });
+    this.saveSearchHistory(kw).then((): void => {}).catch((): void => {});
     this.errorMsg = '';
     const gen: number = ++this.searchGen;
     const kwLower: string = kw.toLowerCase();
