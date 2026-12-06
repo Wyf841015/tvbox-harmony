@@ -8,6 +8,8 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 
 mod android_shims;
+mod jdk_shims;
+mod okhttp_shims;
 mod catvod_shims;
 mod gson_shims;
 mod net_shims;
@@ -50,10 +52,13 @@ pub unsafe extern "C" fn dexvm_load(ptr: *const u8, len: usize) -> u64 {
                 catvod_shims::CATVOD_SHIMS,
                 gson_shims::JSON_SHIMS,
                 net_shims::NET_SHIMS,
+            jdk_shims::JDK_SHIMS,
+            okhttp_shims::OKHTTP_SHIMS,
             ]);
             // shim 类补继承链（JsonObject/JsonArray/JsonPrimitive → JsonElement），
             // 否则 check-cast 到 JsonElement 会失败
-            gson_shims::setup_inheritance(ctx.vm());
+            jdk_shims::preload_classes(ctx.vm());
+        gson_shims::setup_inheritance(ctx.vm());
             // 解析 field 级 @SerializedName，供 gson 反射序列化替换 key
             if let Ok(df) = dexvm::dex::DexFile::parse(data) {
                 dex_annots::install(dex_annots::parse(&df));

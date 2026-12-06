@@ -1,5 +1,9 @@
 //! 端到端：homeContent → categoryContent → searchContent → detailContent
 //! 用 homeContent 返回的真实 type_id 驱动后续调用。
+#[path = "../okhttp_shims.rs"]
+mod okhttp_shims;
+#[path = "../jdk_shims.rs"]
+mod jdk_shims;
 #[path = "../android_shims.rs"]
 mod android_shims;
 #[path = "../catvod_shims.rs"]
@@ -90,8 +94,11 @@ fn main() {
         catvod_shims::CATVOD_SHIMS,
         gson_shims::JSON_SHIMS,
         net_shims::NET_SHIMS,
+            jdk_shims::JDK_SHIMS,
+            okhttp_shims::OKHTTP_SHIMS,
     ]).expect("shims");
-    gson_shims::setup_inheritance(ctx.vm());
+    jdk_shims::preload_classes(ctx.vm());
+        gson_shims::setup_inheritance(ctx.vm());
 
     // 用 invoke_on：它不跑 GC，参数对象不会在两次调用之间被回收
     // （Context::call 开头会 gc()，传对象参数时 oid 会被复用成别的类型）
