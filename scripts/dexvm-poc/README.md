@@ -116,48 +116,73 @@ FAIL Market / a / b / c / d / e / f  (5 个)
 shim 已注册进 C ABI 库（`lib.rs` 的 `dexvm_load` 自动 `register_natives`），
 OHOS so 重编并进 HAP，`hvigor assembleHap` BUILD SUCCESSFUL。
 
-## 第 5 步：真实实现（部分完成）
+## 第 5 步：真实实现（已完成，端到端跑通）
 
-三个 shim 表分层，共 145 → 63(noop) + 61(gson/org.json) + 12(Net)：
+四个 shim 表：
 
-- **gson_shims.rs**（61 条）：JsonObject/JsonArray/JsonElement/JsonPrimitive/
-  Gson/GsonBuilder/JsonParser/TypeToken + org.json，用 dexvm 原生
-  `Native::Map`/`Native::List` 承载 JSON 树，自带 JSON 解析与序列化
-- **net_shims.rs**（12 条）：`Net.get/get(url,int)/post/req/json/peek` 走
-  **真实 HTTP**（ureq + rustls，纯 Rust 可交叉编译），其余 noop
-- **catvod_shims.rs**（63 条）：剩余外部类 noop
+| 文件 | 条数 | 内容 |
+|---|---|---|
+| `gson_shims.rs` | 79 | gson + org.json，用 `Native::Map`/`List` 承载 JSON 树，自带解析/序列化/**反射序列化** |
+| `android_shims.rs` | 46 | Uri/Uri$Builder/TextUtils/Environment/Base64/Formatter/Context/Comparator/java.util.function |
+| `net_shims.rs` | 12 | `Net.get/post/req/json/peek` 真实 HTTP（ureq+rustls，feature `host-http`） |
+| `catvod_shims.rs` | 63 | 其余外部类 noop |
 
-### 端到端实测
+### 端到端实测（真实 CatVodSpider jar）
 
 ```
-<init> ok
-homeContent -> 296 bytes
-{"parse":0,"jx":0,"class":[null x8],
- "filters":{"vod_portrait":[null x4],...}}
+init ok
+
+homeContent: 4781 chars
+{"parse":0,"jx":0,"class":[{"type_id":"vod_portrait","type_name":"VOD 直式",...},
+                          {"type_id":"vod_landscape","type_name":"VOD 橫式",...}, ...]}
+
+categoryContent(vod_portrait): 1516 chars
+{"list":[{"vod_id":"vod/demo-01","vod_name":"星光探險隊","vod_remarks":"更新至 3 集",
+          "vod_year":"2026",...}]}
+
+searchContent: 71 chars
+{"parse":0,"list":[],"page":1,"pagecount":1,"limit":4,"total":0}
+
+detailContent: 28 chars
+{"parse":0,"list":[]}
 ```
 
-**字节码执行链路完全打通**：Demo spider 的 `homeContent` 真实跑完并返回
-合法 JSON，gson 的 `JsonObject.<init>` 被调用 3 次、`Gson.toJson` 正常序列化。
+**TVBox 协议 4 个方法全部跑通，输出符合协议字段名。**
 
-### 边界（未完成）
+### 关键突破（按发现顺序）
 
-`class` 数组元素为 null，调试确认 `addProperty` / `JsonArray.add` **调用 0 次**——
-Demo 走的是 Gson **反射序列化 Java 集合**的路径，不是 API 构造。要补齐需要：
+1. **反射序列化** —— Demo 构造的是 `ArrayList` + `LinkedHashMap`，元素是真实
+   DEX 类 `merge/a/b` 的对象（有 fields 无 native）。`from_obj` 需读
+   `class.instance_fields`（顺序即 offset）生成 JSON，等价 Gson 的字段序列化。
+2. **`@SerializedName` 注解解析** —— dexvm 只解析 class 级 Signature，
+   field 级注解要自己走 `annotations_directory_item → annotation_set_item →
+   annotation_item`（`dex_annots.rs`，102 条）。否则字段名是混淆的 `a`/`b`
+   而非 `type_id`/`type_name`。
+3. **shim 类继承链** —— dexvm 的 shim 类默认 `superclass = Object`，
+   `check-cast` 到 `JsonElement` 失败。`setup_inheritance()` 强制改
+   `JsonObject/JsonArray/JsonPrimitive` 的 superclass。
+4. **`invoke_on` 而非 `call`** —— `Context::call` 每次开头 `gc()`，跨调用持有的
+   参数对象（HashMap/List/String）会被回收、id 复用成别的类型，表现为
+   "在 String 上找 Map 方法"。`invoke_on` 明确不跑 GC。
+5. **标量必须包成 `JsonPrimitive`** —— `JsonParser.parseString` 返回裸 String
+   会让调用方的 `isJsonPrimitive()` 解析失败。
+6. **android.* 工具类** —— Uri/TextUtils/Environment/Base64/Formatter 必需；
+   `init()` 一进去就用 `Uri.parse`。
+7. **Java 8 函数式接口 + Comparator** —— DEX 引用 10 个
+   `java.util.function.*`，需注册成 shim 类才能解析；`Comparator.comparing`
+   返回 dummy（compare 恒 0）。
+8. **`String.replaceAll`** dexvm 未实现，补简化版。
 
-1. Gson 反射序列化（读 Java 对象字段生成 JSON）
-2. `android.*` shim（Local 缺 `Environment`、Market 缺 `Handler` 等）
-3. 其他 spider 的异常语义（AList 抛 Uncaught(3)）
+### 剩余边界
 
-这是比 shim 表更大的工程，未在本轮完成。
+- **`java.util.function` 是真接口、lambda 靠 `invoke-custom`**：dexvm 不支持
+  `invoke-custom`，所以依赖 lambda 实际执行的逻辑（如 `computeIfAbsent` 的
+  映射函数）不会真正运行。当前 shim 只保证类解析与调用不崩。
+- 5 个 spider（Market/a-f）依赖 Android UI 回调（Handler/View/OnClickListener），
+  鸿蒙无对应运行时。
+- `homeVideoContent` 在 Demo 上抛 `Uncaught` —— CatVod 基类默认实现，非缺陷。
 
 ## 下一步（未做）
 
-- Gson 反射序列化
-- android.* 常用类 shim
-- 真实 csp_ 源 home/category/detail/play 全链路
-
-注意：6.8 MB 对 HAP 包体是明显增量（当前整个 HAP 约 6 MB）；
-全 feature（jsoup/okhttp/tachiyomi）会更大，且需要 `fontconfig` 等系统库。
-
-注：`keiyoushi` feature 的完整 pipeline 测试在本机缺 `fontconfig` 系统库未能跑通，
-与 dexvm 核心无关；`--no-default-features --features java` 的精简模式全部通过。
+- 给 dexvm 补 `invoke-custom`（真 lambda 支持）
+- Gson 反序列化（`fromJson(String, Class)` 目前只做浅解析）

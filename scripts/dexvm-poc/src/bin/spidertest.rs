@@ -1,18 +1,29 @@
+#[path = "../android_shims.rs"]
+mod android_shims;
 #[path = "../catvod_shims.rs"]
 mod catvod_shims;
 #[path = "../gson_shims.rs"]
 mod gson_shims;
 #[path = "../net_shims.rs"]
 mod net_shims;
+#[path = "../dex_annots.rs"]
+mod dex_annots;
 
 use dexvm::vm::value::JValue;
 use dexvm::{Context, SandboxOptions};
 
 fn main() {
     let data = std::fs::read("fixtures/classes.dex").expect("read dex");
+    if let Ok(df) = dexvm::dex::DexFile::parse(&data) {
+        let m = dex_annots::parse(&df);
+        println!("@SerializedName 注解: {} 条", m.len());
+        dex_annots::install(m);
+    }
     let mut ctx = Context::new_with(&data, SandboxOptions::allow_all()).expect("ctx");
-    ctx.register_natives(&[catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS])
+    ctx.register_natives(&[android_shims::ANDROID_SHIMS,
+        android_shims::ANDROID_SHIMS, catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS])
         .expect("shims");
+    gson_shims::setup_inheritance(ctx.vm());
 
     let cls = std::env::args().nth(1).map(|s| s.to_string())
         .unwrap_or_else(|| "Lcom/github/catvod/spider/Demo;".to_string());

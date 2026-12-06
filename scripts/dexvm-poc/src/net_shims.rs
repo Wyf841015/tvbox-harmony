@@ -28,8 +28,16 @@ fn fetch_get(url: &str) -> String {
     } else {
         format!("https://{}", url)
     };
+    if std::env::var("DEXVM_DEBUG_NET").is_ok() { eprintln!("[net] GET {}", u); }
     match ureq::get(&u).header("User-Agent", UA).call() {
-        Ok(mut resp) => resp.body_mut().read_to_string().unwrap_or_default(),
+        Ok(mut resp) => {
+            let st = resp.status();
+            let body = resp.body_mut().read_to_string().unwrap_or_default();
+            if std::env::var("DEXVM_DEBUG_NET").is_ok() {
+                eprintln!("[net]   -> {} {} bytes", st, body.len());
+            }
+            body
+        }
         Err(e) => {
             eprintln!("[net] GET {} failed: {}", u, e);
             String::new()

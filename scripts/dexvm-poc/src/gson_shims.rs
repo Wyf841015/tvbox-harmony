@@ -6,9 +6,10 @@
 //!
 //! 不依赖外部 crate：JSON 解析与序列化都在本文件内实现。
 use dexvm::vm::native::{NativeEntry, NatErr};
-use dexvm::vm::object::Native;
+use dexvm::vm::object::{IterKind, Native};
 use dexvm::vm::value::JValue;
 use dexvm::vm::Vm;
+use crate::dex_annots;
 
 // ---------------- JSON 值 ----------------
 
@@ -238,11 +239,19 @@ fn read_long(vm: &Vm, v: JValue) -> i64 {
 fn to_obj(vm: &mut Vm, v: &J) -> JValue {
     match v {
         J::Null => JValue::Null,
-        J::Bool(b) => JValue::Int(if *b { 1 } else { 0 }),
+        // 标量统一包成 JsonPrimitive（payload 存实际值），
+        // 否则调用方在裸 String 上调 isJsonPrimitive() 会解析失败
+        J::Bool(b) => alloc_prim(vm, Native::BoolBox(*b)),
         J::Num(n) => {
-            if let Ok(i) = n.parse::<i32>() { JValue::Int(i) } else { vm.alloc_string(n) }
+            if let Ok(i) = n.parse::<i32>() {
+                alloc_prim(vm, Native::IntBox(i))
+            } else if let Ok(l) = n.parse::<i64>() {
+                alloc_prim(vm, Native::LongBox(l))
+            } else {
+                alloc_prim(vm, Native::Str(n.clone()))
+            }
         }
-        J::Str(s) => vm.alloc_string(s),
+        J::Str(s) => alloc_prim(vm, Native::Str(s.clone())),
         J::Arr(a) => {
             let items: Vec<JValue> = a.iter().map(|x| to_obj(vm, x)).collect();
             let cid = match vm.ensure_class_by_desc("Lcom/google/gson/JsonArray;") { Ok(c) => c, Err(_) => return JValue::Null };
@@ -271,26 +280,136 @@ fn to_obj(vm: &mut Vm, v: &J) -> JValue {
 }
 
 /// 从 dexvm 对象还原 J 树
+///
+/// 三类对象：
+/// 1. shim 对象（有 native payload）→ 按 payload 类型还原
+/// 2. 真实 DEX 对象（无 native，有 fields）→ 反射读字段（Gson 行为）
+/// 3. 数组 → 逐元素
 fn from_obj(vm: &Vm, v: JValue) -> J {
     match v {
         JValue::Null => J::Null,
         JValue::Int(i) => J::Num(i.to_string()),
-        JValue::Obj(id) => match vm.arena.objects.get(id as usize).and_then(|o| o.native.as_ref()) {
-            Some(Native::Str(s)) => J::Str(s.clone()),
-            Some(Native::StringBuilder(s)) => J::Str(s.clone()),
-            Some(Native::IntBox(i)) => J::Num(i.to_string()),
-            Some(Native::LongBox(i)) => J::Num(i.to_string()),
-            Some(Native::BoolBox(b)) => J::Bool(*b),
-            Some(Native::List(items)) => J::Arr(items.iter().map(|x| from_obj(vm, *x)).collect()),
-            Some(Native::Map(entries)) => J::Obj(entries.iter()
-                .map(|(k, val)| (read_str(vm, *k), from_obj(vm, *val))).collect()),
-            _ => J::Null,
-        },
+        JValue::Obj(id) => {
+            let native_kind = vm.arena.objects.get(id as usize).and_then(|o| o.native.as_ref());
+            match native_kind {
+                Some(Native::Str(s)) => J::Str(s.clone()),
+                Some(Native::StringBuilder(s)) => J::Str(s.clone()),
+                Some(Native::IntBox(i)) => J::Num(i.to_string()),
+                Some(Native::LongBox(i)) => J::Num(i.to_string()),
+                Some(Native::BoolBox(b)) => J::Bool(*b),
+                Some(Native::List(items)) => {
+                    let items = items.clone();
+                    J::Arr(items.iter().map(|x| from_obj(vm, *x)).collect())
+                }
+                Some(Native::Map(entries)) => {
+                    let entries = entries.clone();
+                    J::Obj(entries.iter()
+                        .map(|(k, val)| (read_str(vm, *k), from_obj(vm, *val))).collect())
+                }
+                _ => reflect(vm, id),
+            }
+        }
         _ => J::Null,
     }
 }
 
+/// 反射读字段（等价 Gson 的字段序列化）
+fn reflect(vm: &Vm, id: u32) -> J {
+    let Some(obj) = vm.arena.objects.get(id as usize) else { return J::Null };
+    let Some(cls) = vm.classes.get(obj.class as usize) else { return J::Null };
+    // 数组类
+    if let Some((_d, elem)) = cls.array_elem {
+        let _ = elem;
+        let items = obj.fields.clone();
+        return J::Arr(items.iter().map(|x| from_obj(vm, *x)).collect());
+    }
+    let fields = obj.fields.clone();
+    let cls_desc = vm.str_of(cls.descriptor).to_string();
+    let defs: Vec<(String, u32)> = cls.instance_fields.iter()
+        .map(|(name_idx, _ty, _acc)| (vm.str_of(*name_idx).to_string(), *name_idx))
+        .collect();
+    if defs.is_empty() { return J::Null; }
+    let mut out: Vec<(String, J)> = Vec::new();
+    for (i, (fname, _)) in defs.iter().enumerate() {
+        if let Some(fv) = fields.get(i).copied() {
+            // transient / synthetic 跳过
+            if fname.starts_with('$') { continue; }
+            // @SerializedName 优先
+            let key = crate::dex_annots::serialized_name(&cls_desc, fname)
+                .unwrap_or_else(|| fname.clone());
+            out.push((key, from_obj(vm, fv)));
+        }
+    }
+    J::Obj(out)
+}
+
 fn ok_null() -> Result<JValue, NatErr> { Ok(JValue::Null) }
+
+/// 给 shim 类补继承链：JsonObject/JsonArray/JsonPrimitive → JsonElement
+///
+/// dexvm 的 shim 类默认没有 superclass，导致 check-cast 到 JsonElement 失败，
+/// 且方法解析不会走父类。注册完 shim 后调用一次。
+pub fn setup_inheritance(vm: &mut Vm) {
+    let elem = match vm.ensure_class_by_desc("Lcom/google/gson/JsonElement;") {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    for sub in [
+        "Lcom/google/gson/JsonObject;",
+        "Lcom/google/gson/JsonArray;",
+        "Lcom/google/gson/JsonPrimitive;",
+    ] {
+        if let Ok(c) = vm.ensure_class_by_desc(sub) {
+            if let Some(cls) = vm.classes.get_mut(c as usize) {
+                // 默认 superclass 是 java.lang.Object，需强制改为 JsonElement
+                cls.superclass = Some(elem);
+            }
+        }
+    }
+}
+
+/// 造任意类的实例并设 payload
+fn alloc_with(vm: &mut Vm, desc: &str, n: Native) -> JValue {
+    match vm.ensure_class_by_desc(desc) {
+        Ok(cid) => match vm.alloc_instance(cid) {
+            Ok(oid) => {
+                if let Some(o) = vm.arena.objects.get_mut(oid as usize) { o.native = Some(n); }
+                JValue::Obj(oid)
+            }
+            Err(_) => JValue::Null,
+        },
+        Err(_) => JValue::Null,
+    }
+}
+
+/// JsonArray.iterator() —— 复用 dexvm 的 IterKind::List
+fn json_array_iterator(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let list = match args.first().copied() {
+        Some(JValue::Obj(id)) => id,
+        _ => return Ok(JValue::Null),
+    };
+    // 确保 payload 是 List
+    if let Some(o) = vm.arena.objects.get_mut(list as usize) {
+        if !matches!(o.native, Some(Native::List(_))) {
+            o.native = Some(Native::List(Vec::new()));
+        }
+    }
+    Ok(alloc_with(vm, "Ljava/util/Iterator;", Native::Iter(IterKind::List { list, idx: 0 })))
+}
+
+/// 造一个 JsonPrimitive 实例，payload 存实际值
+fn alloc_prim(vm: &mut Vm, n: Native) -> JValue {
+    match vm.ensure_class_by_desc("Lcom/google/gson/JsonPrimitive;") {
+        Ok(cid) => match vm.alloc_instance(cid) {
+            Ok(oid) => {
+                if let Some(o) = vm.arena.objects.get_mut(oid as usize) { o.native = Some(n); }
+                JValue::Obj(oid)
+            }
+            Err(_) => JValue::Null,
+        },
+        Err(_) => JValue::Null,
+    }
+}
 
 // ---------------- gson ----------------
 
@@ -626,6 +745,7 @@ pub static JSON_SHIMS: &[NativeEntry] = &[
     e!("Lcom/google/gson/JsonArray;", "get", "(I)Lcom/google/gson/JsonElement;", true, json_array_get),
     e!("Lcom/google/gson/JsonArray;", "size", "()I", true, json_array_size),
     e!("Lcom/google/gson/JsonArray;", "isEmpty", "()Z", true, json_array_is_empty),
+    e!("Lcom/google/gson/JsonArray;", "iterator", "()Ljava/util/Iterator;", true, json_array_iterator),
     e!("Lcom/google/gson/JsonArray;", "toString", "()Ljava/lang/String;", true, to_json_str),
     // gson: JsonElement / JsonPrimitive
     e!("Lcom/google/gson/JsonElement;", "getAsString", "()Ljava/lang/String;", true, elem_get_as_string),
@@ -662,4 +782,25 @@ pub static JSON_SHIMS: &[NativeEntry] = &[
     e!("Lorg/json/JSONObject;", "toString", "()Ljava/lang/String;", true, to_json_str),
     e!("Lorg/json/JSONArray;", "getJSONObject", "(I)Lorg/json/JSONObject;", true, json_array_get),
     e!("Lorg/json/JSONArray;", "toString", "()Ljava/lang/String;", true, to_json_str),
+    // JsonObject/JsonArray/JsonPrimitive 上补 JsonElement 的无参方法
+    // （shim 类没有真实继承链，方法解析不会走父类，需逐类注册）
+    e!("Lcom/google/gson/JsonObject;", "getAsJsonObject", "()Lcom/google/gson/JsonObject;", true, type_token_passthrough),
+    e!("Lcom/google/gson/JsonObject;", "getAsJsonArray", "()Lcom/google/gson/JsonArray;", true, type_token_passthrough),
+    e!("Lcom/google/gson/JsonObject;", "getAsJsonPrimitive", "()Lcom/google/gson/JsonPrimitive;", true, type_token_passthrough),
+    e!("Lcom/google/gson/JsonObject;", "getAsString", "()Ljava/lang/String;", true, elem_get_as_string),
+    e!("Lcom/google/gson/JsonObject;", "getAsInt", "()I", true, elem_get_as_int),
+    e!("Lcom/google/gson/JsonObject;", "getAsLong", "()J", true, elem_get_as_long),
+    e!("Lcom/google/gson/JsonObject;", "getAsBoolean", "()Z", true, elem_get_as_bool),
+    e!("Lcom/google/gson/JsonObject;", "isJsonObject", "()Z", true, elem_is_json_object),
+    e!("Lcom/google/gson/JsonObject;", "isJsonArray", "()Z", true, elem_is_json_array),
+    e!("Lcom/google/gson/JsonObject;", "isJsonNull", "()Z", true, elem_is_json_null),
+    e!("Lcom/google/gson/JsonArray;", "getAsJsonArray", "()Lcom/google/gson/JsonArray;", true, type_token_passthrough),
+    e!("Lcom/google/gson/JsonArray;", "getAsJsonObject", "()Lcom/google/gson/JsonObject;", true, type_token_passthrough),
+    e!("Lcom/google/gson/JsonArray;", "getAsString", "()Ljava/lang/String;", true, elem_get_as_string),
+    e!("Lcom/google/gson/JsonArray;", "isJsonArray", "()Z", true, elem_is_json_array),
+    e!("Lcom/google/gson/JsonArray;", "isJsonObject", "()Z", true, elem_is_json_object),
+    e!("Lcom/google/gson/JsonPrimitive;", "getAsString", "()Ljava/lang/String;", true, elem_get_as_string),
+    e!("Lcom/google/gson/JsonPrimitive;", "getAsInt", "()I", true, elem_get_as_int),
+    e!("Lcom/google/gson/JsonPrimitive;", "getAsBoolean", "()Z", true, elem_get_as_bool),
+    e!("Lcom/google/gson/JsonPrimitive;", "isJsonPrimitive", "()Z", true, elem_is_json_primitive),
 ];

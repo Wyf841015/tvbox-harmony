@@ -7,9 +7,11 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 
+mod android_shims;
 mod catvod_shims;
 mod gson_shims;
 mod net_shims;
+mod dex_annots;
 
 static mut CTXS: Option<HashMap<u64, Context>> = None;
 static mut NEXT_HANDLE: u64 = 1;
@@ -43,7 +45,19 @@ pub unsafe extern "C" fn dexvm_load(ptr: *const u8, len: usize) -> u64 {
     let data = std::slice::from_raw_parts(ptr, len);
     match Context::new_with(data, SandboxOptions::allow_all()) {
         Ok(mut ctx) => {
-            let _ = ctx.register_natives(&[catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS]);
+            let _ = ctx.register_natives(&[
+                android_shims::ANDROID_SHIMS,
+                catvod_shims::CATVOD_SHIMS,
+                gson_shims::JSON_SHIMS,
+                net_shims::NET_SHIMS,
+            ]);
+            // shim 类补继承链（JsonObject/JsonArray/JsonPrimitive → JsonElement），
+            // 否则 check-cast 到 JsonElement 会失败
+            gson_shims::setup_inheritance(ctx.vm());
+            // 解析 field 级 @SerializedName，供 gson 反射序列化替换 key
+            if let Ok(df) = dexvm::dex::DexFile::parse(data) {
+                dex_annots::install(dex_annots::parse(&df));
+            }
             let h = NEXT_HANDLE;
             NEXT_HANDLE += 1;
             CTXS.get_or_insert_with(HashMap::new).insert(h, ctx);
