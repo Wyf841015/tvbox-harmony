@@ -366,6 +366,15 @@ export function sanitizeSiteCode(code: string): string {
   return out;
 }
 
+/** qjs.eval 返回值带外层引号（JSON 字符串化），先解包再判断 ok/error */
+function unwrapQjsResult(res: string): string {
+  let s: string = res;
+  if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+    try { s = JSON.parse(s) as string; } catch (e) { /* 保留原值 */ }
+  }
+  return s;
+}
+
 /** 加载引擎（每个站点独立 QuickJS 上下文） */
 export function loadEngine(key: string, engineCode: string): boolean {
   ensureBridgeRegistered();
@@ -387,9 +396,10 @@ export function loadEngine(key: string, engineCode: string): boolean {
     // drpy.min.js（老版引擎）不定义 getRule，硬引用会 ReferenceError 让整个引擎加载失败
     '\nreturn {drpy:drpy,init:init,getRule:(typeof getRule!=="undefined"?getRule:function(){return "";})};\n})();';
   const res: string = qjs.eval(h, code);
-  if (res.indexOf('{"error"') >= 0 || res.length === 0) {
+  const decoded: string = unwrapQjsResult(res);
+  if (decoded.indexOf('{"error"') >= 0 || decoded.length === 0) {
     qjs.destroy(h);
-    console.error('[DrpyEngine] 引擎加载失败: ' + res.substring(0, 200));
+    console.error('[DrpyEngine] 引擎加载失败: ' + decoded.substring(0, 200));
     return false;
   }
   engines.set(key, h);
@@ -409,11 +419,12 @@ export function initSite(key: string, siteCode: string): DrpyCallResult {
     'try { E.init(' + JSON.stringify(fixedCode) + ');' +
     ' JSON.stringify({ok:1,title:E.getRule("title")||"",host:E.getRule("host")||""}); }' +
     ' catch (e) { JSON.stringify({ok:0,error:String(e)}); }');
-  if (res.indexOf('{"ok":1') >= 0) {
+  const decoded: string = unwrapQjsResult(res);
+  if (decoded.indexOf('{"ok":1') >= 0) {
     r.success = true;
-    r.data = res;
+    r.data = decoded;
   } else {
-    r.error = res;
+    r.error = decoded;
   }
   return r;
 }
@@ -441,11 +452,12 @@ export function call(key: string, method: string, args: Object[]): DrpyCallResul
     'try { var __r = E.drpy.' + method + '.apply(E.drpy, ' + argsJson + ');' +
     ' JSON.stringify({ok:1,v: __r === undefined ? null : __r}); }' +
     ' catch (e) { JSON.stringify({ok:0,error:String(e)}); }');
-  if (res.indexOf('{"ok":1') >= 0) {
+  const decoded: string = unwrapQjsResult(res);
+  if (decoded.indexOf('{"ok":1') >= 0) {
     r.success = true;
-    r.data = res;
+    r.data = decoded;
   } else {
-    r.error = res;
+    r.error = decoded;
   }
   return r;
 }
