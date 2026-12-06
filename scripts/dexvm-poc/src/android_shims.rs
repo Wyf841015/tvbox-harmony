@@ -38,7 +38,7 @@ fn alloc_with(vm: &mut Vm, desc: &str, n: Native) -> JValue {
 // ---------------- Uri ----------------
 
 fn uri_parse(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     Ok(alloc_with(vm, "Landroid/net/Uri;", Native::Str(s)))
 }
 
@@ -118,7 +118,7 @@ fn uri_get_user_info(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 }
 
 fn uri_encode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -130,7 +130,7 @@ fn uri_encode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 }
 
 fn uri_decode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let b: Vec<u8> = s.bytes().collect();
     let mut out: Vec<u8> = Vec::new();
     let mut i = 0;
@@ -165,15 +165,16 @@ fn builder_self(_vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 // ---------------- TextUtils / Environment / Base64 / Formatter ----------------
 
 fn text_is_empty(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     Ok(JValue::Int(if s.is_empty() { 1 } else { 0 }))
 }
 
 fn text_join(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     // join(delimiter, Iterable/array)
-    let delim = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    // static native: args[0] 占位，args[1]=delimiter，args[2]=iterable
+    let delim = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let mut parts: Vec<String> = Vec::new();
-    if let Some(v) = args.get(1).copied() {
+    if let Some(v) = args.get(2).copied() {
         if let JValue::Obj(id) = v {
             if let Some(o) = vm.arena.objects.get(id as usize) {
                 match &o.native {
@@ -198,7 +199,7 @@ fn env_external_dir(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
 }
 
 fn env_external_public(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let sub = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let sub = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let p = if sub.is_empty() {
         EXTERNAL_STORAGE.to_string()
     } else {
@@ -208,7 +209,7 @@ fn env_external_public(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 }
 
 fn base64_decode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let bytes = b64_decode(&s);
     let items: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
     Ok(alloc_with(vm, "[B", Native::Array(ArrayData::Byte(items))))
@@ -216,7 +217,7 @@ fn base64_decode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 
 fn base64_encode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     let mut bytes: Vec<u8> = Vec::new();
-    if let Some(JValue::Obj(id)) = args.first().copied() {
+    if let Some(JValue::Obj(id)) = args.get(1).copied() {
         if let Some(o) = vm.arena.objects.get(id as usize) {
             if let Some(Native::Array(ArrayData::Byte(items))) = &o.native {
                 for it in items { bytes.push(*it as u8); }
@@ -268,7 +269,7 @@ fn mk_cmp(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
 
 /// 原样返回第一个参数（用于 Function.apply / identity 等）
 fn passthrough_arg(_vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    Ok(args.first().copied().unwrap_or(JValue::Null))
+    Ok(args.get(1).copied().unwrap_or(JValue::Null))
 }
 
 // ---- base64 手写（避免新依赖）----

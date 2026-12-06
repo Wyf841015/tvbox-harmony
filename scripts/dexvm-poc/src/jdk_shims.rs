@@ -48,10 +48,108 @@ fn this_ret(_vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(args.first().copied().unwrap_or(JValue::Null))
 }
 
+
+
+fn clock_long(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    Ok(JValue::Long(ms))
+}
+
+fn runnable_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Ljava/lang/Runnable;", Native::Map(Vec::new())))
+}
+
+fn runnable_run(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Null) }
+
+// ---------------- android.util.LruCache ----------------
+fn lru_entries(vm: &Vm, args: &[JValue]) -> Vec<(JValue, JValue)> {
+    match args.first().copied() {
+        Some(JValue::Obj(id)) => vm.arena.objects.get(id as usize)
+            .and_then(|o| o.native.as_ref())
+            .and_then(|n| if let Native::Map(e) = n { Some(e.clone()) } else { None })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn lru_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Landroid/util/LruCache;", Native::Map(Vec::new())))
+}
+
+fn lru_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let key = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    for (k, v) in lru_entries(vm, args) {
+        if read_str(vm, k) == key { return Ok(v); }
+    }
+    Ok(JValue::Null)
+}
+
+fn lru_put(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let key = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    let val = args.get(2).copied().unwrap_or(JValue::Null);
+    if let Some(JValue::Obj(id)) = args.first().copied() {
+        // 先在不可变借用期把 key 全转成 String，避免与后面的 mutable 借用冲突
+        let keys: Vec<String> = match vm.arena.objects.get(id as usize).and_then(|o| o.native.as_ref()) {
+            Some(Native::Map(es)) => es.iter().map(|(k, _)| read_str(vm, *k)).collect(),
+            _ => Vec::new(),
+        };
+        let key_j = vm.alloc_string(&key);
+        if let Some(o) = vm.arena.objects.get_mut(id as usize) {
+            if let Some(Native::Map(es)) = o.native.as_mut() {
+                if let Some(pos) = keys.iter().position(|s| s == &key) {
+                    let old = es[pos].1;
+                    es[pos].1 = val;
+                    return Ok(old);
+                }
+                es.push((key_j, val));
+            }
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn lru_remove(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let key = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    if let Some(JValue::Obj(id)) = args.first().copied() {
+        let keys: Vec<String> = match vm.arena.objects.get(id as usize).and_then(|o| o.native.as_ref()) {
+            Some(Native::Map(es)) => es.iter().map(|(k, _)| read_str(vm, *k)).collect(),
+            _ => Vec::new(),
+        };
+        if let Some(pos) = keys.iter().position(|s| s == &key) {
+            if let Some(o) = vm.arena.objects.get_mut(id as usize) {
+                if let Some(Native::Map(es)) = o.native.as_mut() {
+                    if pos < es.len() { return Ok(es.remove(pos).1); }
+                }
+            }
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn lru_size(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(JValue::Int(lru_entries(vm, args).len() as i32))
+}
+
+fn lru_clear(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    if let Some(JValue::Obj(id)) = args.first().copied() {
+        if let Some(o) = vm.arena.objects.get_mut(id as usize) {
+            if let Some(Native::Map(es)) = o.native.as_mut() { es.clear(); }
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn lru_eviction_count(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
+fn lru_hit_count(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
+fn lru_miss_count(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
+fn lru_max_size(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(1000)) }
+
 // ---------------- java.net 编解码 ----------------
 
 fn url_encode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    // static native: args[0] 是占位，args[1] 才是 Java 第一个参数
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -64,7 +162,7 @@ fn url_encode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 }
 
 fn url_decode(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
-    let s = read_str(vm, args.first().copied().unwrap_or(JValue::Null));
+    let s = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
     let b: Vec<u8> = s.bytes().collect();
     let mut out: Vec<u8> = Vec::new();
     let mut i = 0;
@@ -575,6 +673,23 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/lang/Class;", "getDeclaredMethods", "()[Ljava/lang/reflect/Method;", true, empty_array_obj),
     e!("Ljava/lang/Class;", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", false, null_ret),
     e!("Ljava/lang/Class;", "isInstance", "(Ljava/lang/Object;)Z", true, zero_ret),
+    // android.os.SystemClock / java.lang.Runnable
+    e!("Landroid/os/SystemClock;", "elapsedRealtime", "()J", false, clock_long),
+    e!("Landroid/os/SystemClock;", "uptimeMillis", "()J", false, clock_long),
+    e!("Landroid/os/SystemClock;", "currentThreadTimeMillis", "()J", false, clock_long),
+    e!("Ljava/lang/Runnable;", "<init>", "()V", true, runnable_ctor),
+    e!("Ljava/lang/Runnable;", "run", "()V", true, runnable_run),
+    // android.util.LruCache
+    e!("Landroid/util/LruCache;", "<init>", "(I)V", true, lru_ctor),
+    e!("Landroid/util/LruCache;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", true, lru_get),
+    e!("Landroid/util/LruCache;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true, lru_put),
+    e!("Landroid/util/LruCache;", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;", true, lru_remove),
+    e!("Landroid/util/LruCache;", "size", "()I", true, lru_size),
+    e!("Landroid/util/LruCache;", "clear", "()V", true, lru_clear),
+    e!("Landroid/util/LruCache;", "evictionCount", "()I", true, lru_eviction_count),
+    e!("Landroid/util/LruCache;", "hitCount", "()I", true, lru_hit_count),
+    e!("Landroid/util/LruCache;", "missCount", "()I", true, lru_miss_count),
+    e!("Landroid/util/LruCache;", "maxSize", "()I", true, lru_max_size),
     // java.net.URLEncoder / URLDecoder
     e!("Ljava/net/URLEncoder;", "encode", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", false, url_encode),
     e!("Ljava/net/URLEncoder;", "encode", "(Ljava/lang/String;)Ljava/lang/String;", false, url_encode),
