@@ -326,6 +326,7 @@ fn baos_init_size(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
 
 /// ByteArrayOutputStream.writeTo(OutputStream) —— 暂无真实现，no-op
 fn void_ret2(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Null) }
+fn long_zero_ret(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Long(0)) }
 
 // ---------------- CatVod 内部类 / Android 反射 ----------------
 
@@ -538,6 +539,332 @@ pub fn preload_classes(vm: &mut Vm) {
     }
 }
 
+
+// ---------------- java.util.BitSet ----------------
+// payload 里 spider 用它做已抓取集合；dexvm 无内置，用全局表 + LongBox(id) 承载。
+use std::sync::{Mutex, OnceLock};
+static BITSETS: OnceLock<Mutex<std::collections::HashMap<u64, Vec<u64>>>> = OnceLock::new();
+static NEXT_BITSET_ID: OnceLock<Mutex<u64>> = OnceLock::new();
+
+fn bitsets() -> &'static Mutex<std::collections::HashMap<u64, Vec<u64>>> {
+    BITSETS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+fn next_bitset_id() -> u64 {
+    let m = NEXT_BITSET_ID.get_or_init(|| Mutex::new(1));
+    let mut g = m.lock().unwrap();
+    let id = *g;
+    *g += 1;
+    id
+}
+fn bitset_id(vm: &Vm, v: JValue) -> Option<u64> {
+    if let JValue::Obj(id) = v {
+        if let Some(o) = vm.arena.objects.get(id as usize) {
+            if let Some(Native::LongBox(n)) = o.native.as_ref() {
+                return Some(*n as u64);
+            }
+        }
+    }
+    None
+}
+
+fn bitset_init(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = next_bitset_id();
+    bitsets().lock().unwrap().insert(id, Vec::new());
+    if let Some(JValue::Obj(oid)) = args.first().copied() {
+        if let Some(o) = vm.arena.objects.get_mut(oid as usize) {
+            o.native = Some(Native::LongBox(id as i64));
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn bitset_set(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = match bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)) { Some(i) => i, None => return Ok(JValue::Null) };
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => return Ok(JValue::Null) };
+    let mut g = bitsets().lock().unwrap();
+    if let Some(words) = g.get_mut(&id) {
+        let w = idx / 64;
+        if words.len() <= w { words.resize(w + 1, 0); }
+        words[w] |= 1u64 << (idx % 64);
+    }
+    Ok(JValue::Null)
+}
+
+fn bitset_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = match bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)) { Some(i) => i, None => return Ok(JValue::Int(0)) };
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => return Ok(JValue::Int(0)) };
+    let g = bitsets().lock().unwrap();
+    let hit = g.get(&id).map(|w| {
+        let wi = idx / 64;
+        wi < w.len() && (w[wi] >> (idx % 64)) & 1 == 1
+    }).unwrap_or(false);
+    Ok(JValue::Int(hit as i32))
+}
+
+fn bitset_length(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = match bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)) { Some(i) => i, None => return Ok(JValue::Int(0)) };
+    let g = bitsets().lock().unwrap();
+    let mut len = 0usize;
+    if let Some(words) = g.get(&id) {
+        for (wi, w) in words.iter().enumerate() {
+            if *w != 0 { len = wi * 64 + (64 - w.leading_zeros() as usize); }
+        }
+    }
+    Ok(JValue::Int(len as i32))
+}
+
+
+// ---------------- java.util.concurrent.atomic.*Array / Reference ----------------
+// okhttp 内部用它们做连接池计数；用全局表 + LongBox(id) 承载。
+static ARRAYS_I: OnceLock<Mutex<std::collections::HashMap<u64, Vec<i32>>>> = OnceLock::new();
+static ARRAYS_J: OnceLock<Mutex<std::collections::HashMap<u64, Vec<i64>>>> = OnceLock::new();
+static REFS: OnceLock<Mutex<std::collections::HashMap<u64, JValue>>> = OnceLock::new();
+static NEXT_AID: OnceLock<Mutex<u64>> = OnceLock::new();
+
+fn arrays_i() -> &'static Mutex<std::collections::HashMap<u64, Vec<i32>>> { ARRAYS_I.get_or_init(|| Mutex::new(std::collections::HashMap::new())) }
+fn arrays_j() -> &'static Mutex<std::collections::HashMap<u64, Vec<i64>>> { ARRAYS_J.get_or_init(|| Mutex::new(std::collections::HashMap::new())) }
+fn refs() -> &'static Mutex<std::collections::HashMap<u64, JValue>> { REFS.get_or_init(|| Mutex::new(std::collections::HashMap::new())) }
+fn next_aid() -> u64 {
+    let m = NEXT_AID.get_or_init(|| Mutex::new(1_000_000));
+    let mut g = m.lock().unwrap();
+    let id = *g; *g += 1; id
+}
+fn set_native_id(vm: &mut Vm, v: JValue, id: u64) {
+    if let JValue::Obj(oid) = v {
+        if let Some(o) = vm.arena.objects.get_mut(oid as usize) { o.native = Some(Native::LongBox(id as i64)); }
+    }
+}
+
+fn ia_init(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let n = match args.get(1) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let id = next_aid();
+    arrays_i().lock().unwrap().insert(id, vec![0; n]);
+    set_native_id(vm, args.first().copied().unwrap_or(JValue::Null), id);
+    Ok(JValue::Null)
+}
+fn ia_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => 0 };
+    let g = arrays_i().lock().unwrap();
+    Ok(JValue::Int(g.get(&id).and_then(|v| v.get(idx).copied()).unwrap_or(0)))
+}
+fn ia_set(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => return Ok(JValue::Null) };
+    let val = match args.get(2) { Some(JValue::Int(i)) => *i, _ => 0 };
+    let mut g = arrays_i().lock().unwrap();
+    if let Some(v) = g.get_mut(&id) { if idx < v.len() { v[idx] = val; } }
+    Ok(JValue::Null)
+}
+fn ia_len(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let g = arrays_i().lock().unwrap();
+    Ok(JValue::Int(g.get(&id).map(|v| v.len()).unwrap_or(0) as i32))
+}
+
+fn la_init(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let n = match args.get(1) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let id = next_aid();
+    arrays_j().lock().unwrap().insert(id, vec![0; n]);
+    set_native_id(vm, args.first().copied().unwrap_or(JValue::Null), id);
+    Ok(JValue::Null)
+}
+fn la_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => 0 };
+    let g = arrays_j().lock().unwrap();
+    Ok(JValue::Long(g.get(&id).and_then(|v| v.get(idx).copied()).unwrap_or(0)))
+}
+fn la_set(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let idx = match args.get(1) { Some(JValue::Int(i)) => *i as usize, _ => return Ok(JValue::Null) };
+    let val = match args.get(2) { Some(JValue::Long(v)) => *v, Some(JValue::Int(v)) => *v as i64, _ => 0 };
+    let mut g = arrays_j().lock().unwrap();
+    if let Some(v) = g.get_mut(&id) { if idx < v.len() { v[idx] = val; } }
+    Ok(JValue::Null)
+}
+fn la_len(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let g = arrays_j().lock().unwrap();
+    Ok(JValue::Int(g.get(&id).map(|v| v.len()).unwrap_or(0) as i32))
+}
+
+fn ref_init(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let init = args.get(1).copied().unwrap_or(JValue::Null);
+    let id = next_aid();
+    refs().lock().unwrap().insert(id, init);
+    set_native_id(vm, args.first().copied().unwrap_or(JValue::Null), id);
+    Ok(JValue::Null)
+}
+fn ref_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let g = refs().lock().unwrap();
+    Ok(g.get(&id).copied().unwrap_or(JValue::Null))
+}
+fn ref_set(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let v = args.get(1).copied().unwrap_or(JValue::Null);
+    refs().lock().unwrap().insert(id, v);
+    Ok(JValue::Null)
+}
+fn ref_get_and_set(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let nv = args.get(1).copied().unwrap_or(JValue::Null);
+    let mut g = refs().lock().unwrap();
+    let old = g.get(&id).copied().unwrap_or(JValue::Null);
+    g.insert(id, nv);
+    Ok(old)
+}
+fn ref_cas(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let id = bitset_id(vm, args.first().copied().unwrap_or(JValue::Null)).unwrap_or(0);
+    let expect = args.get(1).copied().unwrap_or(JValue::Null);
+    let nv = args.get(2).copied().unwrap_or(JValue::Null);
+    let mut g = refs().lock().unwrap();
+    let cur = g.get(&id).copied().unwrap_or(JValue::Null);
+    let same = match (cur, expect) {
+        (JValue::Null, JValue::Null) => true,
+        (JValue::Obj(a), JValue::Obj(b)) => a == b,
+        (JValue::Int(a), JValue::Int(b)) => a == b,
+        (JValue::Long(a), JValue::Long(b)) => a == b,
+        _ => false,
+    };
+    if same { g.insert(id, nv); Ok(JValue::Int(1)) } else { Ok(JValue::Int(0)) }
+}
+
+
+// ---------------- java.util.concurrent.TimeUnit ----------------
+// payload 的混淆工具类在 <clinit> 里就 sget-object TimeUnit.SECONDS + toMillis，
+// 缺了会让整个类初始化抛异常。单位用编号存在 IntBox：0=ns 1=us 2=ms 3=s 4=min 5=h 6=d
+const UNIT_NS: [i64; 7] = [1, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000];
+
+fn tu_unit(vm: &Vm, v: JValue) -> i64 {
+    if let JValue::Obj(id) = v {
+        if let Some(o) = vm.arena.objects.get(id as usize) {
+            if let Some(Native::IntBox(i)) = o.native.as_ref() {
+                if *i >= 0 && (*i as usize) < UNIT_NS.len() { return UNIT_NS[*i as usize]; }
+            }
+        }
+    }
+    UNIT_NS[3] // 默认按秒
+}
+fn as_long(v: JValue) -> i64 {
+    match v { JValue::Long(l) => l, JValue::Int(i) => i as i64, _ => 0 }
+}
+fn tu_to_nanos(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let u = tu_unit(vm, args.first().copied().unwrap_or(JValue::Null));
+    let n = as_long(args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Long(n.saturating_mul(u)))
+}
+fn tu_to_millis(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let u = tu_unit(vm, args.first().copied().unwrap_or(JValue::Null));
+    let n = as_long(args.get(1).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Long(n.saturating_mul(u) / 1_000_000))
+}
+fn tu_convert(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let from = tu_unit(vm, args.first().copied().unwrap_or(JValue::Null));
+    let n = as_long(args.get(1).copied().unwrap_or(JValue::Null));
+    let to = tu_unit(vm, args.get(2).copied().unwrap_or(JValue::Null));
+    Ok(JValue::Long(if to == 0 { n.saturating_mul(from) } else { n.saturating_mul(from) / to }))
+}
+
+
+// ---------------- java.io.StringReader 真实现 ----------------
+// payload 的 HTML 实体解码器（merge.x3.l）靠它逐字符读取；
+// 原来 <init> 用 void_ret2 不保存内容、read() 恒返回 0，会抛
+// "Unexpected count of entities loaded"。
+// 状态：native 里存「剩余内容」，每次 read 消费一个字符。
+fn sr_payload_mut<'a>(vm: &'a mut Vm, v: JValue) -> Option<&'a mut String> {
+    if let JValue::Obj(id) = v {
+        if let Some(o) = vm.arena.objects.get_mut(id as usize) {
+            if let Some(Native::StringBuilder(s)) = o.native.as_mut() {
+                return Some(s);
+            }
+        }
+    }
+    None
+}
+
+fn sr_init(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let text = read_str(vm, args.get(1).copied().unwrap_or(JValue::Null));
+    if let JValue::Obj(oid) = args.first().copied().unwrap_or(JValue::Null) {
+        if let Some(o) = vm.arena.objects.get_mut(oid as usize) {
+            o.native = Some(Native::StringBuilder(text));
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn sr_read(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let Some(rem) = sr_payload_mut(vm, this) else { return Ok(JValue::Int(-1)); };
+    let mut it = rem.chars();
+    match it.next() {
+        Some(c) => {
+            *rem = it.collect();
+            Ok(JValue::Int(c as i32))
+        }
+        None => Ok(JValue::Int(-1)),
+    }
+}
+
+fn sr_read_buf(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // read(char[] buf, int off, int len) -> 实际读到的字符数
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let off = match args.get(2) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let len = match args.get(3) { Some(JValue::Int(i)) => (*i).max(0) as usize, _ => 0 };
+    let Some(rem) = sr_payload_mut(vm, this) else { return Ok(JValue::Int(-1)); };
+    let take: String = rem.chars().take(len).collect();
+    if take.is_empty() { return Ok(JValue::Int(-1)); }
+    let n = take.chars().count();
+    *rem = rem.chars().skip(n).collect();
+    // 写回 char[]：dexvm 用 ArrayData::Char(Vec<u16>) 表示
+    if let Some(JValue::Obj(buf_id)) = args.get(1).copied() {
+        if let Some(Native::Array(arr)) = vm.arena.objects.get(buf_id as usize).and_then(|o| o.native.as_ref()).cloned() {
+            let mut data = arr;
+            if let dexvm::vm::object::ArrayData::Char(v) = &mut data {
+                for (i, c) in take.chars().enumerate() {
+                    let idx = off + i;
+                    if idx < v.len() { v[idx] = c as u16; }
+                }
+            }
+            if let Some(o) = vm.arena.objects.get_mut(buf_id as usize) { o.native = Some(Native::Array(data)); }
+        }
+    }
+    Ok(JValue::Int(n as i32))
+}
+
+
+// ---------------- java.io.Reader 基类方法走 payload ----------------
+// payload 的混淆 Reader 子类（merge.y3.a）持有 StringReader，却调基类
+// Reader.skip/read；桩实现返回 0 会让它读不到内容，抛
+// "Unexpected count of entities loaded"。
+fn rd_skip(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let n = match args.get(1) { Some(JValue::Long(v)) => *v, Some(JValue::Int(v)) => *v as i64, _ => 0 };
+    if std::env::var("DEXVM_TRACE_IO").is_ok() {
+        let desc = match this { JValue::Obj(id) => vm.class_desc_str(vm.arena.objects[id as usize].class).to_string(), _ => "<not-obj>".into() };
+        let kind = match this { JValue::Obj(id) => match vm.arena.objects[id as usize].native.as_ref() {
+            Some(Native::StringBuilder(_)) => "StringBuilder".to_string(),
+            Some(other) => format!("{:?}", std::mem::discriminant(other)),
+            None => "none".to_string() }, _ => "-".into() };
+        eprintln!("[rd_skip] recv={} payload={} n={}", desc, kind, n);
+    }
+    let Some(rem) = sr_payload_mut(vm, this) else { return Ok(JValue::Long(0)); };
+    let n = n.max(0) as usize;
+    let skipped = rem.chars().take(n).count();
+    *rem = rem.chars().skip(skipped).collect();
+    Ok(JValue::Long(skipped as i64))
+}
+
+fn rd_read(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    // 有 char[] 参数时走带缓冲的版本
+    if args.len() >= 2 {
+        if let Some(JValue::Obj(_)) = args.get(1) { return sr_read_buf(vm, args); }
+    }
+    sr_read(vm, args)
+}
+
 macro_rules! e {
     ($cls:expr, $name:expr, $sig:expr, $inst:expr, $f:expr) => {
         NativeEntry { class: $cls, name: $name, sig: $sig, instance: $inst, f: $f }
@@ -545,6 +872,47 @@ macro_rules! e {
 }
 
 pub static JDK_SHIMS: &[NativeEntry] = &[
+    // java.util.BitSet
+    e!("Ljava/util/BitSet;", "<init>", "()V", true, bitset_init),
+    e!("Ljava/util/BitSet;", "set", "(I)V", true, bitset_set),
+    e!("Ljava/util/BitSet;", "get", "(I)Z", true, bitset_get),
+    e!("Ljava/util/BitSet;", "length", "()I", true, bitset_length),
+    // atomic arrays / reference
+    e!("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "<init>", "(I)V", true, ia_init),
+    e!("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "get", "(I)I", true, ia_get),
+    e!("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "set", "(II)V", true, ia_set),
+    e!("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "length", "()I", true, ia_len),
+    e!("Ljava/util/concurrent/atomic/AtomicLongArray;", "<init>", "(I)V", true, la_init),
+    e!("Ljava/util/concurrent/atomic/AtomicLongArray;", "get", "(I)J", true, la_get),
+    e!("Ljava/util/concurrent/atomic/AtomicLongArray;", "set", "(IJ)V", true, la_set),
+    e!("Ljava/util/concurrent/atomic/AtomicLongArray;", "length", "()I", true, la_len),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "<init>", "()V", true, ref_init),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "<init>", "(Ljava/lang/Object;)V", true, ref_init),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "get", "()Ljava/lang/Object;", true, ref_get),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "set", "(Ljava/lang/Object;)V", true, ref_set),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "getAndSet", "(Ljava/lang/Object;)Ljava/lang/Object;", true, ref_get_and_set),
+    e!("Ljava/util/concurrent/atomic/AtomicReference;", "compareAndSet", "(Ljava/lang/Object;Ljava/lang/Object;)Z", true, ref_cas),
+    // java.io.Reader 基类：payload 里的混淆 Reader 子类会调基类方法，
+    // 缺了会被 auto_stub 成空类返回 null，触发 OkHttp "Must be true" 断言。
+    e!("Ljava/io/Reader;", "markSupported", "()Z", true, one_ret),
+    e!("Ljava/io/Reader;", "ready", "()Z", true, one_ret),
+    e!("Ljava/io/Reader;", "read", "()I", true, rd_read),
+    e!("Ljava/io/Reader;", "read", "([C)I", true, rd_read),
+    e!("Ljava/io/Reader;", "read", "([CII)I", true, rd_read),
+    e!("Ljava/io/Reader;", "close", "()V", true, void_ret2),
+    e!("Ljava/io/Reader;", "skip", "(J)J", true, rd_skip),
+    // InputStream 同理
+    e!("Ljava/io/InputStream;", "markSupported", "()Z", true, one_ret),
+    e!("Ljava/io/InputStream;", "available", "()I", true, zero_ret),
+    e!("Ljava/io/InputStream;", "read", "()I", true, zero_ret),
+    e!("Ljava/io/InputStream;", "read", "([B)I", true, zero_ret),
+    e!("Ljava/io/InputStream;", "read", "([BII)I", true, zero_ret),
+    e!("Ljava/io/InputStream;", "close", "()V", true, void_ret2),
+    e!("Ljava/io/InputStream;", "skip", "(J)J", true, long_zero_ret),
+    // java.util.concurrent.TimeUnit
+    e!("Ljava/util/concurrent/TimeUnit;", "toNanos", "(J)J", true, tu_to_nanos),
+    e!("Ljava/util/concurrent/TimeUnit;", "toMillis", "(J)J", true, tu_to_millis),
+    e!("Ljava/util/concurrent/TimeUnit;", "convert", "(JLjava/util/concurrent/TimeUnit;)J", true, tu_convert),
     // java.io.File
     e!("Ljava/io/File;", "<init>", "(Ljava/lang/String;)V", true, file_init),
     e!("Ljava/io/File;", "<init>", "(Ljava/io/File;Ljava/lang/String;)V", true, file_init),
@@ -662,10 +1030,12 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/io/FileInputStream;", "<init>", "(Ljava/io/File;)V", true, void_ret2),
     e!("Ljava/io/FileInputStream;", "<init>", "(Ljava/lang/String;)V", true, void_ret2),
     e!("Ljava/io/FileInputStream;", "close", "()V", true, void_ret2),
-    e!("Ljava/io/StringReader;", "<init>", "(Ljava/lang/String;)V", true, void_ret2),
-    e!("Ljava/io/StringReader;", "markSupported", "()Z", true, zero_ret),
+    e!("Ljava/io/StringReader;", "<init>", "(Ljava/lang/String;)V", true, sr_init),
+    e!("Ljava/io/StringReader;", "markSupported", "()Z", true, one_ret),
     e!("Ljava/io/StringReader;", "ready", "()Z", true, one_ret),
-    e!("Ljava/io/StringReader;", "read", "()I", true, zero_ret),
+    e!("Ljava/io/StringReader;", "read", "()I", true, sr_read),
+    e!("Ljava/io/StringReader;", "read", "([C)I", true, sr_read_buf),
+    e!("Ljava/io/StringReader;", "read", "([CII)I", true, sr_read_buf),
     e!("Ljava/io/StringReader;", "close", "()V", true, void_ret2),
     // CatVod 内部：SpiderDebug
     e!("Lcom/github/catvod/crawler/SpiderDebug;", "log", "(Ljava/lang/String;)V", false, debug_log),
