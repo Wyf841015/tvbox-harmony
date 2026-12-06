@@ -281,15 +281,74 @@ function isSelectorLike(s: string): boolean {
   return true;
 }
 
+
+/**
+ * 从任意字符串里提取"站点根"，不是站点则返回空串。
+ *
+ * payload 的字符串表里混着大量非站点内容，早期直接"http 开头就收"导致
+ * 把 API 端点、图片地址、正则当成站点去探测，全部失败：
+ *   https://m.cloud.189.cn/v2/getUserBriefInfo.action  ← 天翼云 API
+ *   https://doh.pub/dns-query                          ← DNS over HTTPS
+ *   https://xxx.cdn.bcebos.com/.../a.jpg               ← 一张图片
+ *   https://pan\.quark\.cn/s/[a-z]+                    ← 正则表达式
+ */
+function normalizeSite(s: string): string {
+  if (s.length < 12 || s.length > 200) return '';
+  if (!s.startsWith('http://') && !s.startsWith('https://')) return '';
+  // 正则元字符 → 这是规则模板不是 URL
+  const regexMeta: string[] = ['\\', '[', ']', '(', ')', '{', '}', '*', '+'];
+  for (const m of regexMeta) {
+    if (s.indexOf(m) >= 0) return '';
+  }
+  // 静态资源
+  const low: string = s.toLowerCase();
+  for (const ext of ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico', '.css', '.js', '.m3u8', '.mp4']) {
+    if (low.indexOf(ext) >= 0) return '';
+  }
+  // 明显是接口而非站点首页
+  const apiMarks: string[] = ['/v2/', '/api/', '.action', 'dns-query', '/fileManager/',
+    '/getUserBriefInfo', 'www.bilibili.com', 'github.com'];
+  for (const m of apiMarks) {
+    if (low.indexOf(m) >= 0) return '';
+  }
+  // 取出 scheme://host
+  const idx: number = s.indexOf('://');
+  if (idx < 0) return '';
+  const rest: string = s.substring(idx + 3);
+  let end: number = rest.length;
+  for (let i = 0; i < rest.length; i++) {
+    const c: string = rest.charAt(i);
+    if (c === '/' || c === '?' || c === '#' || c === ';') {
+      end = i;
+      break;
+    }
+  }
+  const host: string = rest.substring(0, end);
+  if (host.length < 4) return '';
+  // host 必须是 域名或 IP:端口，不能含空格
+  if (host.indexOf(' ') >= 0 || host.indexOf('=') >= 0) return '';
+  // 图片 CDN / 接口子域不是站点首页，探测它们必然失败
+  const hostLow: string = host.toLowerCase();
+  for (const pfx of ['img.', 'cdn.', 'pic.', 'static.', 'assets.', 'res.', 'api.', 'data.', 'file.', 'm.']) {
+    if (hostLow.startsWith(pfx)) return '';
+  }
+  return s.substring(0, idx + 3) + host;
+}
+
 export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
   const out: RuleHints[] = [];
   for (const e of entries) {
     const hosts: string[] = [];
+    const siteCount: Map<string, number> = new Map();
     const tpls: string[] = [];
     const sels: string[] = [];
     for (const s of e.strings) {
-      if (s.startsWith('http://') || s.startsWith('https://')) {
-        if (hosts.indexOf(s) < 0) hosts.push(s);
+      const site: string = normalizeSite(s);
+      if (site.length > 0) {
+        if (hosts.indexOf(site) < 0) hosts.push(site);
+        // 站点根域名在类里会反复出现，计频用于排序
+        const c: number = siteCount.get(site) ?? 0;
+        siteCount.set(site, c + 1);
       } else if (s.indexOf('{') >= 0 && s.indexOf('}') >= 0 && s.indexOf('/') >= 0) {
         if (tpls.indexOf(s) < 0) tpls.push(s);
       } else if (s.indexOf('/') >= 0 && (s.indexOf('vod') >= 0 || s.indexOf('index.php') >= 0 || s.indexOf('api') >= 0)) {
@@ -299,6 +358,15 @@ export function inferRuleHints(entries: DexStringEntry[]): RuleHints[] {
         // 不能因为含空格或逗号就丢掉——它们往往正是字段规则的原文。
         if (sels.indexOf(s) < 0) sels.push(s);
       }
+    }
+    if (hosts.length > 1) {
+      hosts.sort((a: string, b: string): number => {
+        const ca: number = siteCount.get(a) ?? 0;
+        const cb: number = siteCount.get(b) ?? 0;
+        if (ca !== cb) return cb - ca;
+        // 同频次时取更短的（站点根比深层路径更可能）
+        return a.length - b.length;
+      });
     }
     if (hosts.length > 0 || tpls.length > 0 || sels.length > 0) {
       out.push({ cls: e.cls, hosts: hosts, urlTemplates: tpls, selectors: sels });

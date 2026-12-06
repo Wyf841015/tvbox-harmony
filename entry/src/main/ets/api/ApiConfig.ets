@@ -20,6 +20,9 @@ import { T2Spider } from './T2Spider';
 import { CspSpider } from './CspSpider';
 import { XbpqSpider } from './XbpqSpider';
 import { GuardRuleSpider, hasGuardRule } from './GuardRuleSpider';
+import { regenerateAllGuardRules, loadPersistedRules, hasRuntimeRuleFor, AutoBatchResult } from './GuardAutoRule';
+import { getInjectedContext } from '../utils/PreferencesUtil';
+import { common } from '@kit.AbilityKit';
 
 const PREF_KEY_CONFIG_URL = 'config_url';
 const PREF_KEY_CURRENT_SOURCE = 'current_source_key';
@@ -706,13 +709,67 @@ export class ApiConfig {
   }
 
   /** 后台并发探测所有源是否有资源，标记空源。切换配置后自动调用。 */
+  /**
+   * 确保所有 csp_*Guard 源都有可用规则。
+   *
+   * csp_*Guard 的 jar 里只有 .dex 没有 .js，没有规则时会落到 CspSpider 解 jar 找 JS，
+   * 必然返回空 → 被误判成空源。而规则生成（下载 jar + 解密 + 抽 DEX + 探测站点）
+   * 需要几十秒，远超检测超时。所以在检测开始前先补齐规则。
+   *
+   * @returns 是否本次新生成过规则
+   */
+  async ensureGuardRules(filesDir: string): Promise<boolean> {
+    // 冷启动读回上次生成的规则
+    loadPersistedRules(filesDir);
+
+    const all: SourceBean[] = this.getSources();
+    const missing: SourceBean[] = [];
+    for (const b of all) {
+      if (!b.api.startsWith('csp_')) continue;
+      if (b.jar.length === 0) continue;
+      // csp_XBPQ 是明文规则源，不需要 jar 解析
+      if (b.api.startsWith('csp_XBPQ')) continue;
+      if (hasGuardRule(b)) continue;
+      missing.push(b);
+    }
+    if (missing.length === 0) return false;
+
+    hilog.info(0x0001, 'YSC', 'ensureGuardRules: 缺规则的 Guard 源 %{public}d 个', missing.length);
+    // 这一步要下载 jar + 解压 + 解密 + 抽 DEX + 探测站点，几十秒级，
+    // 必须给 UI 明确进度，否则用户会以为检测卡死了。
+    AppStorage.setOrCreate('guardRulePreparing', true);
+    AppStorage.setOrCreate('guardRulePrepareMsg', `正在解析 ${missing.length} 个 Guard 源…`);
+    try {
+      const r: AutoBatchResult = await regenerateAllGuardRules(missing, filesDir + '/guard_auto', filesDir);
+      hilog.info(0x0001, 'YSC', 'ensureGuardRules: 生成 %{public}d 条, 失败 %{public}d 项',
+        r.generated, r.failed.length);
+      return r.generated > 0;
+    } finally {
+      AppStorage.setOrCreate('guardRulePreparing', false);
+      AppStorage.setOrCreate('guardRulePrepareMsg', '');
+    }
+  }
+
   async probeEmptySources(perSourceTimeoutMs: number = 8000, concurrency: number = 4): Promise<void> {
     const alreadyProbing: boolean | undefined = AppStorage.get<boolean>('emptyProbing');
     if (alreadyProbing === true) return;
     const allKeys: string[] = this.sourceKeyList.slice();
     if (allKeys.length === 0) return;
+
+    // 阶段 0：csp_*Guard 源在没有规则时必然返回空（jar 里只有 .dex，CspSpider 找不到 JS），
+    // 必须先补齐规则再检测，否则一加源就被误判成空源。
+    try {
+      const ctx: common.UIAbilityContext | null = getInjectedContext();
+      if (ctx !== null) {
+        await this.ensureGuardRules(ctx.filesDir);
+      }
+    } catch (_e) {
+      // 规则补齐失败不阻断检测，宁可按空源处理也不要卡死
+    }
+
     const effectiveConcurrency: number = allKeys.length > 200 ? 2 : concurrency;
     const emptyKeys: string[] = [];
+    const pendingRuleKeys: string[] = [];
     let idx: number = 0;
     let done: number = 0;
     AppStorage.setOrCreate('emptyProbing', true);
@@ -728,6 +785,8 @@ export class ApiConfig {
       // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
       const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || api.startsWith('csp_XBPQ');
       if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); return; }
+      // Guard 源：jar 里是 .dex，没有规则时必然解析失败，失败不能判成空源
+      const isGuard: boolean = api.startsWith('csp_') && bean.jar.length > 0 && !api.startsWith('csp_XBPQ');
       let hasContent: boolean = false;
       try {
         const spider = this.getSpider(key);
@@ -741,14 +800,29 @@ export class ApiConfig {
           }
           return t.indexOf('<video') > 0 || t.indexOf('<class') > 0 || t.indexOf('<list') > 0;
         })();
+        // csp_*Guard 首次要走域名探测 + 真实站点抓取，比普通 HTTP 源慢得多；
+        // 用固定 8s 会把它误判成空源。
+        const effTimeout: number = isGuard ? (perSourceTimeoutMs * 5) : perSourceTimeoutMs;
         const timeoutPromise: Promise<boolean> = new Promise<boolean>((_resolve, reject) => {
-          setTimeout((): void => { reject(new Error('probe-timeout')); }, perSourceTimeoutMs);
+          setTimeout((): void => { reject(new Error('probe-timeout')); }, effTimeout);
         });
         hasContent = await Promise.race([probePromise, timeoutPromise]);
       } catch (_e) {
         hasContent = false;
       }
-      if (!hasContent) emptyKeys.push(key);
+      if (!hasContent) {
+        // csp_*Guard 的失败绝大多数不是"源是空的"，而是规则还没生成好
+        // （jar 里只有 .dex，没规则时 CspSpider 解不出 JS 必然返回空）。
+        // 这类源不能判成空源，否则用户一加源就看到"失败"并被隐藏，
+        // 而实际上规则生成后是能用的。
+        const needsRule: boolean = isGuard && !hasGuardRule(bean);
+        if (needsRule) {
+          pendingRuleKeys.push(key);
+        } else {
+          emptyKeys.push(key);
+        }
+      }
+
       done = done + 1;
       AppStorage.setOrCreate('emptyProbeDone', done);
       AppStorage.setOrCreate('emptyProbeFound', emptyKeys.length);
@@ -767,7 +841,12 @@ export class ApiConfig {
     try {
       await Promise.all(workers);
       await this.setEmptySourceKeys(emptyKeys);
-      hilog.info(0x0001, 'YSC', 'probeEmptySources: total=%{public}d empty=%{public}d', allKeys.length, emptyKeys.length);
+      AppStorage.setOrCreate('guardPendingRuleCount', pendingRuleKeys.length);
+      hilog.info(0x0001, 'YSC', 'probeEmptySources: total=%{public}d empty=%{public}d guardPending=%{public}d',
+        allKeys.length, emptyKeys.length, pendingRuleKeys.length);
+      if (pendingRuleKeys.length > 0) {
+        hilog.info(0x0001, 'YSC', 'guard 源缺规则(未判空源): %{public}s', pendingRuleKeys.slice(0, 8).join(','));
+      }
     } finally {
       AppStorage.setOrCreate('emptyProbing', false);
       AppStorage.setOrCreate('emptyProbeShowResult', true);

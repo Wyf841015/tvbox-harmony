@@ -32,7 +32,7 @@ import {
   GuardRule, GuardField, GuardListRule, GuardHomeRule, GuardDetailRule, GuardPlayRule,
   emptyField, makeField
 } from './GuardRule';
-import { registerRuntimeRules } from './GuardRuleSpider';
+import { registerRuntimeRules, hasGuardRuleByApi } from './GuardRuleSpider';
 import { SourceBean } from '../model/SourceBean';
 
 /** 自动生成结果 */
@@ -369,7 +369,8 @@ export interface AutoBatchResult {
  *
  * 站点换域名/改版后，用户在设置里点一下"重新生成规则"即可，无需重新打包。
  */
-export async function regenerateAllGuardRules(sources: SourceBean[], workDir: string): Promise<AutoBatchResult> {
+export async function regenerateAllGuardRules(sources: SourceBean[], workDir: string,
+  filesDir: string = ''): Promise<AutoBatchResult> {
   const out: AutoBatchResult = { ok: false, generated: 0, failed: [], log: [] };
   const jars: string[] = [];
   for (const b of sources) {
@@ -399,9 +400,69 @@ export async function regenerateAllGuardRules(sources: SourceBean[], workDir: st
   }
 
   if (allRules.length > 0) {
-    const n = registerRuntimeRules(JSON.stringify(allRules));
+    const json = JSON.stringify(allRules);
+    const n = registerRuntimeRules(json);
     out.log.push(`已注册运行时规则 ${n} 条（内置规则优先，同名不覆盖）`);
+    // 落盘：下次冷启动直接读回，不必重新下载 jar + 解 DEX
+    if (filesDir.length > 0 && persistRules(filesDir, json)) {
+      out.log.push('规则已持久化');
+    }
     out.ok = true;
   }
   return out;
+}
+
+/** 运行时规则的持久化文件名（放在 App filesDir 下） */
+const RUNTIME_RULES_FILE: string = 'guard_runtime_rules.json';
+
+/**
+ * 启动时把上次生成的规则读回来并注册。
+ * 避免每次冷启动都要重新下载 jar + 解 DEX。
+ */
+export function loadPersistedRules(filesDir: string): number {
+  try {
+    const path = filesDir + '/' + RUNTIME_RULES_FILE;
+    if (!fs.accessSync(path)) return 0;
+    const st = fs.statSync(path);
+    if (!st || st.size <= 0) return 0;
+    const buf = new ArrayBuffer(st.size);
+    const f = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    let json = '';
+    try {
+      fs.readSync(f.fd, buf);
+    } finally {
+      fs.closeSync(f);
+    }
+    json = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buf));
+    if (json.length === 0) return 0;
+    return registerRuntimeRules(json);
+  } catch (_e) {
+    return 0;
+  }
+}
+
+/** 把运行时规则落盘 */
+export function persistRules(filesDir: string, json: string): boolean {
+  if (!json || json.length === 0) return false;
+  try {
+    const path = filesDir + '/' + RUNTIME_RULES_FILE;
+    const f = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(f.fd, json);
+    } finally {
+      fs.closeSync(f);
+    }
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+/** 已生成规则是否覆盖了某个源（用于判断"还需不需要生成"） */
+export function hasRuntimeRuleFor(api: string): boolean {
+  try {
+    return hasGuardRuleByApi(api);
+  } catch (_e) {
+    return false;
+  }
 }
