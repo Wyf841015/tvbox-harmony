@@ -18,6 +18,16 @@ import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords } from '../api/ParseDiagnostic';
+interface SourceStatusItem {
+  key: string;
+  name: string;
+  api: string;
+  status: string;
+  kind: string;
+  message: string;
+  costMs: number;
+}
+
 interface ToastOptions {
   message: string;
   duration?: number;
@@ -65,6 +75,11 @@ struct SettingsPage {
   @State diagBusy: boolean = false;
   @State cspEntry: string = '';
   @State isCspSource: boolean = false;
+  @State showStatusDialog: boolean = false;
+  @State statusItems: SourceStatusItem[] = [];
+  @State statusBusy: boolean = false;
+  @State statusOnlyFail: boolean = false;
+  @State statusDone: number = 0;
   @State configUrl: string = '';
   @State failedConfigUrls: string[] = [];
   @State topSafe: number = 0;
@@ -1143,6 +1158,59 @@ struct SettingsPage {
     this.showDiagDialog = true;
   }
 
+  /** 汇总每个源最近一次解析结果（走全量 keys，不受源过滤/空源过滤影响） */
+  private refreshSourceStatus(): void {
+    const keys: string[] = getApiConfig().getSourceKeys();
+    const items: SourceStatusItem[] = [];
+    for (const key of keys) {
+      const bean: SourceBean | null = getApiConfig().getSource(key);
+      if (bean === null) continue;
+      const recs: ParseRecord[] = getSourceRecords(key, 1);
+      const last: ParseRecord | null = recs.length > 0 ? recs[0] : null;
+      if (this.statusOnlyFail && last !== null && last.ok) continue;
+      let apiKind: string = 'http';
+      if (bean.api.startsWith('csp_')) {
+        apiKind = 'csp/java';
+      } else if (bean.api.endsWith('.js') || bean.api.includes('.js?')) {
+        apiKind = 'js';
+      }
+      items.push({
+        key: key,
+        name: bean.name.length > 0 ? bean.name : key,
+        api: apiKind,
+        status: last === null ? '未检测' : (last.ok ? '成功' : '失败'),
+        kind: last === null ? '' : (last.ok ? '' : kindLabel(last.kind)),
+        message: last === null ? '' : last.message,
+        costMs: last === null ? 0 : last.costMs
+      });
+    }
+    this.statusItems = items;
+  }
+
+  private openStatus(): void {
+    this.refreshSourceStatus();
+    this.showStatusDialog = true;
+  }
+
+  /** 对所有源跑 homeContent，结果写入 ParseDiagnostic（失败原因也会记录） */
+  private async scanAllSources(): Promise<void> {
+    if (this.statusBusy) { return; }
+    this.statusBusy = true;
+    this.statusDone = 0;
+    const keys: string[] = getApiConfig().getSourceKeys();
+    for (const key of keys) {
+      try {
+        await SourceViewModel.getHomeContent(key);
+      } catch (e) {
+        // SourceViewModel 内部已 recordFail
+      }
+      this.statusDone++;
+      if (this.statusDone % 10 === 0) { this.refreshSourceStatus(); }
+    }
+    this.statusBusy = false;
+    this.refreshSourceStatus();
+  }
+
   /** 对当前源跑一遍 home → category → detail → search，结果自动写入诊断记录 */
   private async runDiag(): Promise<void> {
     if (this.diagSourceKey.length === 0 || this.diagBusy) { return; }
@@ -1170,6 +1238,94 @@ struct SettingsPage {
     }
     this.diagBusy = false;
     this.refreshDiag();
+  }
+
+  @Builder
+  SourceStatusDialog() {
+    Stack() {
+      this.DialogMask((): void => { this.showStatusDialog = false; })
+      Column({ space: 10 }) {
+        Text('全源解析状态')
+          .fontSize(18)
+          .fontColor(Palette.textPrimary(this.isDark))
+          .fontWeight(FontWeight.Bold)
+        Text(this.statusBusy
+          ? '检测中 ' + this.statusDone + ' / ' + this.statusItems.length
+          : '共 ' + this.statusItems.length + ' 个源' + (this.statusOnlyFail ? '（仅失败）' : ''))
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+
+        Row({ space: 8 }) {
+          Button(this.statusBusy ? '检测中…' : '检测全部源')
+            .fontSize(DS.smallFont(this.bp))
+            .enabled(!this.statusBusy)
+            .onClick((): void => { this.scanAllSources(); })
+          Button(this.statusOnlyFail ? '显示全部' : '仅看失败')
+            .fontSize(DS.smallFont(this.bp))
+            .backgroundColor($r('app.color.comp_background_chip'))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .onClick((): void => { this.statusOnlyFail = !this.statusOnlyFail; this.refreshSourceStatus(); })
+          Button('关闭')
+            .fontSize(DS.smallFont(this.bp))
+            .backgroundColor($r('app.color.comp_background_chip'))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .onClick((): void => { this.showStatusDialog = false; })
+        }
+        .width('100%')
+
+        Scroll() {
+          Column({ space: 5 }) {
+            ForEach(this.statusItems, (item: SourceStatusItem) => {
+              Column({ space: 3 }) {
+                Row({ space: 8 }) {
+                  Text(item.name)
+                    .fontSize(DS.smallFont(this.bp))
+                    .fontColor(Palette.textPrimary(this.isDark))
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('[' + item.api + ']')
+                    .fontSize(11)
+                    .fontColor(Palette.textTertiary(this.isDark))
+                  Text(item.status)
+                    .fontSize(DS.smallFont(this.bp))
+                    .fontColor(item.status === '成功' ? $r('app.color.success')
+                      : item.status === '失败' ? $r('app.color.warning') : Palette.textTertiary(this.isDark))
+                  Text(item.costMs > 0 ? item.costMs + 'ms' : '')
+                    .fontSize(11)
+                    .fontColor(Palette.textTertiary(this.isDark))
+                }
+                .width('100%')
+                if (item.message.length > 0) {
+                  Text(item.kind + ': ' + item.message)
+                    .fontSize(11)
+                    .fontColor(Palette.textSecondary(this.isDark))
+                    .width('100%')
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+              }
+              .width('100%')
+              .padding(8)
+              .borderRadius(8)
+              .backgroundColor(Palette.surface(this.isDark))
+              .onClick((): void => {
+                this.showStatusDialog = false;
+                this.diagSourceKey = item.key;
+                this.openDiag();
+              })
+            }, (item: SourceStatusItem): string => item.key)
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .height(420)
+      }
+      .padding(18)
+      .width('92%')
+      .borderRadius(16)
+      .backgroundColor(Palette.bg(this.isDark))
+    }
   }
 
   @Builder
@@ -1573,6 +1729,8 @@ struct SettingsPage {
               this.RowDivider()
               this.SettingRow({ label: '源状态', subtitle: '查看各源解析成功/失败记录', value: '', isPill: false, action: (): void => { this.openDiag(); } })
               this.RowDivider()
+              this.SettingRow({ label: '全源状态', subtitle: '列出每个源的解析结果与错误', value: '进入', isPill: false, action: (): void => { this.openStatus(); } })
+              this.RowDivider()
               this.SettingRow({ label: '源检测', subtitle: '跑一遍 home/category/detail/search', value: '开始', isPill: false, action: (): void => { this.openDiag(); this.runDiag(); } })
             }
             .backgroundColor(Palette.surface(this.isDark))
@@ -1607,6 +1765,9 @@ struct SettingsPage {
       // ========== 源状态/检测对话框 ==========
       if (this.showDiagDialog) {
         this.DiagDialog()
+      }
+      if (this.showStatusDialog) {
+        this.SourceStatusDialog()
       }
 
       // ========== 配置地址对话框 ==========
