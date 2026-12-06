@@ -935,9 +935,11 @@ export class ApiConfig {
     await PreferencesUtil.put(PREF_KEY_DEFAULT_PARSE, name);
   }
 
-  getSearchableSources(): SourceBean[] {
+  getSearchableSources(includeEmpty: boolean = false): SourceBean[] {
     const filterOn: boolean = this.isFilterNonVideo();
-    const hideEmpty: boolean = this.isHideEmptySources();
+    // 搜索页传 includeEmpty=true：home 探测为空不代表该源搜不到（很多源 home 无数据但 search 可用），
+    // 搜索源栏应显示全部可搜索源，不受空源过滤裁剪。
+    const hideEmpty: boolean = !includeEmpty && this.isHideEmptySources();
     if (hideEmpty) this.ensureEmptyKeysLoaded();
     if (this.searchSourceBeanList.length === 0) {
       for (const key of this.sourceKeyList) {
