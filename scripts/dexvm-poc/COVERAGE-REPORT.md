@@ -24,16 +24,20 @@
 
 ## 三、逐类实测结果
 
-测试样本：70 个类（4 个 jar 中与配置类名匹配、且 DEX 内真实存在的全部类；custom_spider 采用逐类独立进程，避免单源卡死拖累全局）
+测试样本：120 个类（4 个 jar 中与配置类名匹配、且 DEX 内真实存在的全部类；custom_spider 与 pg.jar 采用逐类独立进程，避免单源卡死拖累全局）
 
 | 方法 | 通过 | 通过率 |
 |---|---|---|
-| `init(Context, String)` | 45/70 (64%) | |
-| `homeContent(Z)` | 40/70 | |
-| `categoryContent(...)` | 33/70 | |
-| `searchContent(...)` | 32/70 | |
-| `detailContent(List)` | 33/70 | |
-| **返回实质数据（home > 50B）** | **14 个源** | — |
+| `init(Context, String)` | 98/120 (82%) | 含 pg.jar 73 类 |
+| `homeContent(Z)` | 63/120 | |
+| `categoryContent(...)` | 61/120 | |
+| `searchContent(...)` | 48/120 | |
+| `detailContent(List)` | 34/120 | |
+| **返回实质数据（home > 50B）** | **约 22 个源** | — |
+
+pg.jar 单独统计（73 类，逐类独立进程）：init 64 / home 31 / cat 35 / search 23 / detail 8。
+pg.jar 原先因 `URLEncoder.encode(String)` 单参数版参数越界 panic（rc=101）完全不可用，
+修复 static shim 参数索引后已纳入统计。
 
 ### 有实质 homeContent 数据的源
 
@@ -72,6 +76,10 @@
 | 10 | `java.io.File.separator` 静态字段 | `setup_statics` 注入（注意 `setup_statics` 定义在 gson_shims.rs，改错文件会静默失效） | **5 处 separator 报错清零** |
 | 11 | `StringReader.markSupported` / `String(byte[], charset)` | 补构造与 Reader 方法 | 深层链路 |
 | 12 | `String.contains` 等方法 / `URLEncoder` / `Character.isWhitespace` | 逐个补 | 零散 |
+| 13 | **static shim 参数索引错误（9 处）** | static native 的 `args[0]` 是占位、`args[1]` 才是第一参数；9 个 shim 误用 `args.first()` 返回空串 | 修复后 pg.jar 不再 panic |
+| 14 | `Spider.safeDns()` / `LruCache` / `LinkedList` / `LinkedHashMap` / `SystemClock` / `Runnable` / `BigInteger` / `QbSdk` / `SQLiteOpenHelper` | 补基类方法与标准类 | pg.jar init 56→64，cat 32→35，search 18→23 |
+
+**外部资源排查**：站点 ext 共引用 5 种资源文件（`./lib/token.json` 118 次、`./conf/alist.json`、`./conf/live.json`、`./lib/wogg.json`、`./lib/wog.json`）。已下载 `token.json`（76 项映射），但引用它的 52 个类属于 pg.jar，与此前测试集交集为 0；其余 4 个 URL 均已 404 失效。两个参考 APK（影视仓 3.3.8、OK猫影视 2.2.9）都**不含** `conf/*.json` 或 csp spider jar——影视仓有完整 drpy JS 库（已提取到项目 rawfile），OK猫无 `csp_` 架构且配置加密。
 
 ## 五、结论：能否满足解析要求
 

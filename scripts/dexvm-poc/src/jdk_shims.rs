@@ -54,6 +54,12 @@ fn biginteger_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(alloc_with(vm, "Ljava/math/BigInteger;", Native::Map(Vec::new())))
 }
 
+fn sqlite_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Landroid/database/sqlite/SQLiteOpenHelper;", Native::Map(Vec::new())))
+}
+
+fn qbsdk_is_inited(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
+
 fn qbsdk_ctor(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(alloc_with(vm, "Lcom/tencent/smtt/sdk/QbSdk;", Native::Map(Vec::new())))
 }
@@ -684,6 +690,10 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     // android.os.SystemClock / java.lang.Runnable
     e!("Ljava/math/BigInteger;", "<init>", "(I[B)V", true, biginteger_ctor),
     e!("Ljava/math/BigInteger;", "<init>", "([B)V", true, biginteger_ctor),
+    e!("Lcom/tencent/smtt/sdk/QbSdk;", "isTbsCoreInited", "()Z", false, qbsdk_is_inited),
+    e!("Landroid/database/sqlite/SQLiteOpenHelper;", "<init>", "(Landroid/content/Context;Ljava/lang/String;Landroid/database/sqlite/SQLiteDatabase$CursorFactory;I)V", true, sqlite_ctor),
+    e!("Landroid/database/sqlite/SQLiteOpenHelper;", "getReadableDatabase", "()Landroid/database/sqlite/SQLiteDatabase;", true, null_ret),
+    e!("Landroid/database/sqlite/SQLiteOpenHelper;", "getWritableDatabase", "()Landroid/database/sqlite/SQLiteDatabase;", true, null_ret),
     e!("Lcom/tencent/smtt/sdk/QbSdk;", "<init>", "()V", true, qbsdk_ctor),
     e!("Landroid/os/SystemClock;", "sleep", "(J)V", false, void_ret2),
     e!("Landroid/os/SystemClock;", "elapsedRealtime", "()J", false, clock_long),

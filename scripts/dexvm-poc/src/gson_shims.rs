@@ -416,6 +416,8 @@ pub fn setup_inheritance(vm: &mut Vm) {
     // 补上接口声明才能通过 check-cast
     for (sub, iface) in [
         ("Lcom/google/gson/JsonArray;", "Ljava/util/List;"),
+        ("Ljava/util/LinkedList;", "Ljava/util/List;"),
+        ("Ljava/util/LinkedHashMap;", "Ljava/util/Map;"),
         ("Lcom/google/gson/JsonArray;", "Ljava/lang/Iterable;"),
         ("Lcom/google/gson/JsonObject;", "Ljava/util/Map;"),
     ] {
@@ -845,6 +847,17 @@ macro_rules! e {
 }
 
 pub static JSON_SHIMS: &[NativeEntry] = &[
+    // java.util.LinkedList —— 复用 JsonArray 的 List payload 实现
+    e!("Ljava/util/LinkedList;", "<init>", "()V", true, json_array_init),
+    e!("Ljava/util/LinkedList;", "add", "(Ljava/lang/Object;)Z", true, json_array_add),
+    e!("Ljava/util/LinkedList;", "add", "(ILjava/lang/Object;)V", true, json_array_add),
+    e!("Ljava/util/LinkedList;", "get", "(I)Ljava/lang/Object;", true, json_array_get),
+    e!("Ljava/util/LinkedList;", "size", "()I", true, json_array_size),
+    e!("Ljava/util/LinkedList;", "isEmpty", "()Z", true, json_array_is_empty),
+    e!("Ljava/util/LinkedList;", "iterator", "()Ljava/util/Iterator;", true, json_array_iterator),
+    e!("Ljava/util/LinkedList;", "clear", "()V", true, json_array_init),
+    // java.util.LinkedHashMap —— 复用 JsonObject 的 Map payload
+    e!("Ljava/util/LinkedHashMap;", "<init>", "()V", true, json_object_init),
     // gson: Gson / GsonBuilder
     e!("Lcom/google/gson/Gson;", "<init>", "()V", true, json_object_init),
     e!("Lcom/google/gson/Gson;", "toJson", "(Ljava/lang/Object;)Ljava/lang/String;", true, to_json_str),
