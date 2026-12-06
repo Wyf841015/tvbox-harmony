@@ -1,7 +1,8 @@
-/oh_modules/
+**/oh_modules/
 /.idea/
 /build/
 /entry/build/
+/entry/.cxx/
 /.hvigor/
 *.log
 .DS_Store
