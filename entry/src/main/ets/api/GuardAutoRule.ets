@@ -191,12 +191,58 @@ function isSiteSpider(clsDesc: string): boolean {
   return black.indexOf(n) < 0;
 }
 
+
+/** 常见反爬拦截页特征 */
+function looksBlocked(html: string): boolean {
+  if (html.length < 500) return true;
+  const marks: string[] = ['Just a moment', 'cf-browser-verification', 'Attention Required',
+    'Enable JavaScript and cookies', '访问验证', '人机验证', '安全验证',
+    '403 Forbidden', '404 Not Found', 'Access denied'];
+  for (const m of marks) {
+    if (html.indexOf(m) >= 0) return true;
+  }
+  return false;
+}
+
+/** 探测用的 UA 候选，按"最像普通浏览器"到"最像脚本"排列 */
+const PROBE_UAS: string[] = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+];
+
 export class GuardAutoRule {
   private workDir: string;
 
   constructor(workDir: string) {
     this.workDir = workDir;
     ensureDir(workDir);
+  }
+
+  /**
+   * 抓站点首页，带反爬处理：
+   * 依次换 UA、换 Referer（有的站点要求 Referer 是自己），
+   * 命中拦截页就换下一个，都失败则返回最后一次的内容（可能是空）。
+   */
+  private async fetchPage(site: string): Promise<string> {
+    let last: string = '';
+    for (let ui = 0; ui < PROBE_UAS.length; ui++) {
+      const hdr = new Map<string, string>();
+      hdr.set('User-Agent', PROBE_UAS[ui]);
+      hdr.set('Accept', 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8');
+      hdr.set('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8');
+      // 有的站点校验 Referer，用自身域名最稳
+      hdr.set('Referer', site + '/');
+      try {
+        const bytes = await httpGetBytes(site, hdr);
+        const html = new util.TextDecoder('utf-8').decodeToString(bytes);
+        if (html.length > 500 && !looksBlocked(html)) return html;
+        last = html;
+      } catch (_e) {
+        // 换下一个 UA 再试
+      }
+    }
+    return last;
   }
 
   /**
@@ -291,16 +337,10 @@ export class GuardAutoRule {
       if (site === undefined) continue;
       const name = shortName(h.cls);
 
-      let html = '';
-      try {
-        const htmlBytes = await httpGetBytes(site);
-        html = new util.TextDecoder('utf-8').decodeToString(htmlBytes);
-      } catch (e) {
-        res.failed.push(`${name}(${site}): 抓取失败 ${String(e)}`);
-        continue;
-      }
+      // 反爬：不同站点挑剔不同的 UA/Referer。逐个试，拿到像样 HTML 就停。
+      const html: string = await this.fetchPage(site);
       if (html.length < 200) {
-        res.failed.push(`${name}(${site}): 页面过短 ${html.length}`);
+        res.failed.push(`${name}(${site}): 抓取失败或被拦截(${html.length}B)`);
         continue;
       }
 
