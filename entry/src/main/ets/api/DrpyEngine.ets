@@ -161,11 +161,22 @@ var NODERSA = {
     encrypt: function(){ return ''; }, decrypt: function(){ return ''; } }; }
 };
 var OcrApi = { classification: function(){ return ''; } };
-var request = function(url, opts) { return __napiHttp(String(url), JSON.stringify(opts || {})); };
+var request = function(url, opts) {
+  var r = req(url, opts);
+  return r.content;
+};
 // 关键：引擎内部自己定义 function request()，它会覆盖上面的同名变量；
 // 引擎的 request 最终调用宿主必须提供的全局 req(url, obj) -> {content, headers}。
 // 少了 req，drpy 的所有 HTTP 都拿不到数据（表现为 category 返回"无数据"占位）。
 var req = function(url, obj) {
+  // __napiHttpFull 返回 {code, headers, content}：带响应头才能做 cookie 回写
+  if (typeof __napiHttpFull === 'function') {
+    var raw = __napiHttpFull(String(url), JSON.stringify(obj || {}));
+    try {
+      var r = JSON.parse(raw);
+      return { content: r.content || '', headers: r.headers || {}, code: r.code || 0 };
+    } catch (e) {}
+  }
   var body = __napiHttp(String(url), JSON.stringify(obj || {}));
   return { content: body, headers: {}, code: 200 };
 };
@@ -218,6 +229,38 @@ export function preprocessEngine(esmCode: string): string {
   return s;
 }
 
+/**
+ * 站点规则脚本预处理：修 js: 规则块里的 var 声明冲突。
+ *
+ * drpy 引擎在 categoryParse / homeParse 等函数里用 eval(规则代码) 直接执行
+ * rule.一级 / rule.推荐 等 js: 字段 —— 这些代码跑在引擎函数作用域内，而
+ * 引擎自己已经 `let d=[]` / `let url=...`。规则里再写 `var d = []` 就是
+ * var 与同作用域 let 同名，JS 规范下直接 SyntaxError（QuickJS 报
+ * "redeclaration of 'd'"，V8 报 "Identifier 'd' has already been declared"）。
+ *
+ * 实测 cilixiong.js 的 推荐/一级 两个 js: 字段都写了 var d，导致整个
+ * category 挂掉。去掉 var 变成对引擎变量的赋值即可正常工作。
+ */
+export function sanitizeSiteCode(code: string): string {
+  const fixVars = (body: string): string => {
+    return body.replace(/\bvar\s+(d|url|p|input|MY_CATE|MY_PAGE|MY_FL|TYPE|desc)\b/g, '$1');
+  };
+  // js: 规则一般写在模板字符串里：`js: ... ` —— 反引号在 js: 之前
+  let out: string = code.replace(/`([\s\S]*?)`/g, (m: string, body: string): string => {
+    if (body.indexOf('js:') < 0) return m;
+    return '`' + fixVars(body) + '`';
+  });
+  out = out.replace(/"((?:[^"\\]|\\.)*)"/g, (m: string, body: string): string => {
+    if (body.indexOf('js:') < 0) return m;
+    return '"' + fixVars(body) + '"';
+  });
+  out = out.replace(/'((?:[^'\\]|\\.)*)'/g, (m: string, body: string): string => {
+    if (body.indexOf('js:') < 0) return m;
+    return "'" + fixVars(body) + "'";
+  });
+  return out;
+}
+
 /** 加载引擎（每个站点独立 QuickJS 上下文） */
 export function loadEngine(key: string, engineCode: string): boolean {
   ensureBridgeRegistered();
@@ -255,8 +298,9 @@ export function initSite(key: string, siteCode: string): DrpyCallResult {
     r.error = 'engine not loaded';
     return r;
   }
+  const fixedCode: string = sanitizeSiteCode(siteCode);
   const res: string = qjs.eval(h,
-    'try { E.init(' + JSON.stringify(siteCode) + ');' +
+    'try { E.init(' + JSON.stringify(fixedCode) + ');' +
     ' JSON.stringify({ok:1,title:E.getRule("title")||"",host:E.getRule("host")||""}); }' +
     ' catch (e) { JSON.stringify({ok:0,error:String(e)}); }');
   if (res.indexOf('{"ok":1') >= 0) {

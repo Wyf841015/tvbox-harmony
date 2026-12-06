@@ -45,6 +45,22 @@ function preprocessEngine(esmCode) {
   return s;
 }
 
+// ───────────── 1b. 站点规则预处理：修 js: 规则块的 var 声明冲突 ─────────────
+// 引擎在 categoryParse 里用 eval(规则代码) 执行 rule.一级 等 js: 字段，
+// 而 categoryParse 自己已经 `let d=[]` / `let url=...`。规则里再写 `var d = []`
+// 就是 var 与同作用域 let 同名 → SyntaxError（QuickJS: redeclaration of 'd'）。
+function sanitizeSiteCode(code) {
+  const fixVars = (body) =>
+    body.replace(/\bvar\s+(d|url|p|input|MY_CATE|MY_PAGE|MY_FL|TYPE|desc)\b/g, '$1');
+  let out = code.replace(/`([\s\S]*?)`/g, (m, body) =>
+    body.indexOf('js:') < 0 ? m : '`' + fixVars(body) + '`');
+  out = out.replace(/"((?:[^"\\]|\\.)*)"/g, (m, body) =>
+    body.indexOf('js:') < 0 ? m : '"' + fixVars(body) + '"');
+  out = out.replace(/'((?:[^'\\]|\\.)*)'/g, (m, body) =>
+    body.indexOf('js:') < 0 ? m : "'" + fixVars(body) + "'");
+  return out;
+}
+
 // ───────────── 2. JSON 路径选择器（cheerio.jp 的真实语义）─────────────
 function jpSelect(expr, data) {
   if (data === null || data === undefined) return '';
@@ -291,7 +307,7 @@ const E = factory(
 console.log('引擎加载: ' + typeof E.init);
 
 // ───────────── 7. init 站点 + 调接口 ─────────────
-const siteCode = fs.readFileSync(sitePath, 'utf8');
+const siteCode = sanitizeSiteCode(fs.readFileSync(sitePath, 'utf8'));
 E.init(siteCode);
 console.log('INIT title=' + E.getRule('title') + ' host=' + E.getRule('host'));
 
