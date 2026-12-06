@@ -14,16 +14,35 @@ export interface HttpResult {
   ok: boolean;
   status: number;
   url: string;
+  createdAt: number;
 }
 
 let httpRequestId: number = 0;
 const httpResults: Map<number, HttpResult> = new Map();
+const MAX_CONCURRENT_HTTP: number = 16;
+const HTTP_RESULT_TTL_MS: number = 60000;
+let activeHttpCount: number = 0;
+
+/** 清理已完成但从未被读取的结果（JS 脚本异常退出时不留泄漏） */
+function sweepExpiredResults(): void {
+  const now: number = Date.now();
+  for (const entry of httpResults) {
+    const id: number = entry[0];
+    const r: HttpResult = entry[1];
+    if (now - r.createdAt > HTTP_RESULT_TTL_MS) { httpResults.delete(id); }
+  }
+}
 
 /** Async HTTP - returns reqId, JS polls getHttpResult */
 export function nativeHttpAsync(url: string, optionsJson: string): number {
   const reqId = ++httpRequestId;
-    console.info('[JsBridge] nativeHttpAsync reqId=' + reqId + ' url=' + url);
-  const result: HttpResult = { content: '', headers: {}, ok: false, status: 0, url: url };
+  if (activeHttpCount >= MAX_CONCURRENT_HTTP) {
+    httpResults.set(reqId, { content: '并发请求超限', headers: {}, ok: false, status: 429, url: url, createdAt: Date.now() });
+    return reqId;
+  }
+  activeHttpCount++;
+  console.info('[JsBridge] nativeHttpAsync reqId=' + reqId + ' url=' + url);
+  const result: HttpResult = { content: '', headers: {}, ok: false, status: 0, url: url, createdAt: Date.now() };
   try {
     const options: Record<string, Object> = optionsJson.length > 0
       ? JSON.parse(optionsJson) as Record<string, Object>
@@ -77,14 +96,18 @@ export function nativeHttpAsync(url: string, optionsJson: string): number {
         const hdrRecord = respHeaders as Record<string, Object>;
         for (const k of Object.keys(hdrRecord)) { result.headers[k] = String(hdrRecord[k]); }
       }
+      result.createdAt = Date.now();
+      activeHttpCount--;
       httpResults.set(reqId, result);
     }).catch((err: Object) => {
       httpRequest.destroy();
+      activeHttpCount--;
       result.ok = false; result.status = 500; result.content = String(err);
       console.error('[JsBridge] HTTP error reqId=' + reqId + ' url=' + url + ' err=' + String(err));
       httpResults.set(reqId, result);
     });
   } catch (e) {
+    activeHttpCount--;
     result.ok = false; result.status = 500; result.content = String(e);
     httpResults.set(reqId, result);
   }
@@ -92,6 +115,7 @@ export function nativeHttpAsync(url: string, optionsJson: string): number {
 }
 
 export function isHttpDone(reqId: number): boolean {
+  sweepExpiredResults();
   const done = httpResults.has(reqId);
   if (done) { console.info('[JsBridge] isHttpDone reqId=' + reqId + ' = true'); }
   return done;
@@ -100,7 +124,7 @@ export function isHttpDone(reqId: number): boolean {
 export function getHttpResult(reqId: number): string {
   const result = httpResults.get(reqId);
   if (!result) {
-    const pending: HttpResult = { content: '', headers: {}, ok: false, status: 0, url: '' };
+    const pending: HttpResult = { content: '', headers: {}, ok: false, status: 0, url: '', createdAt: Date.now() };
     return JSON.stringify(pending);
   }
   httpResults.delete(reqId);

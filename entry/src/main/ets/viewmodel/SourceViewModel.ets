@@ -11,6 +11,7 @@ import { formatError } from '../utils/HttpUtil';
 import { PanConfig } from '../utils/PanConfig';
 import { detectPanByFlag } from '../util/PanDetector';
 import { syncCredentialToBackend } from '../util/BackendSync';
+import { recordOk, recordFail } from '../api/ParseDiagnostic';
 
 export class SourceViewModel {
 
@@ -20,7 +21,19 @@ export class SourceViewModel {
     const bean = config.getSource(sourceKey);
     if (!bean) throw new Error('源不存在');
 
-    const content = await spider.homeContent(true);
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      const content = await spider.homeContent(true);
+    } catch (e) {
+      recordFail(sourceKey, 'home', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'home', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'home', t0);
+    }
     let result: HomeResult;
 
     // JS sources (type=3 or api ends with .js) always return JSON
@@ -45,7 +58,19 @@ export class SourceViewModel {
     const needRec: boolean = isJsSource || bean.type === 3 || !homeHasPic;
     if (needRec && (result.list.videoList.length <= 1 || !homeHasPic)) {
       try {
-        const recContent = await spider.homeVideoContent();
+        const t0: number = Date.now();
+    let recContent: string = '';
+    try {
+      const recContent = await spider.homeVideoContent();
+    } catch (e) {
+      recordFail(sourceKey, 'homeVideo', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (recContent.trim().length === 0) {
+      recordFail(sourceKey, 'homeVideo', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'homeVideo', t0);
+    }
         if (recContent.length > 0) {
           const isXmlSource: boolean = bean.type === 0 && !isJsSource;
           const recResult = isXmlSource ? parseXmlCategory(recContent) : parseJsonCategory(recContent);
@@ -92,7 +117,19 @@ export class SourceViewModel {
     const bean = config.getSource(sourceKey);
     if (!bean) throw new Error('源不存在');
 
-    const content = await spider.categoryContent(tid, page, extend);
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      const content = await spider.categoryContent(tid, page, extend);
+    } catch (e) {
+      recordFail(sourceKey, 'category', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'category', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'category', t0);
+    }
     let result: AbsXml;
 
     const isJsSourceCat: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
@@ -115,7 +152,19 @@ export class SourceViewModel {
     const bean = config.getSource(sourceKey);
     if (!bean) throw new Error('源不存在');
 
-    const content = await spider.detailContent(ids);
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      const content = await spider.detailContent(ids);
+    } catch (e) {
+      recordFail(sourceKey, 'detail', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'detail', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'detail', t0);
+    }
     let info: VodInfo | null;
 
     const isJsSourceDet: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
@@ -142,7 +191,19 @@ export class SourceViewModel {
     const bean = config.getSource(sourceKey);
     if (!bean) throw new Error('源不存在');
 
-    const content = await spider.searchContent(keyword, quick, page);
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      const content = await spider.searchContent(keyword, quick, page);
+    } catch (e) {
+      recordFail(sourceKey, 'search', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'search', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'search', t0);
+    }
     let result: AbsXml;
 
     const isJsSourceSch: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
@@ -245,7 +306,15 @@ export class SourceViewModel {
     await SourceViewModel.ensurePanCredential(flag);
     const config = getApiConfig();
     const spider = config.getSpider(sourceKey);
-    return await spider.playerContent(flag, id);
+    const t0: number = Date.now();
+    try {
+      const info = await spider.playerContent(flag, id);
+      recordOk(sourceKey, 'play', t0);
+      return info;
+    } catch (e) {
+      recordFail(sourceKey, 'play', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
   }
 
   private static pendingPlayPromise: Promise<PlayInfo | null> | null = null;
