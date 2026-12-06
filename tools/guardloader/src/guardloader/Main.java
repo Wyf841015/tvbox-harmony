@@ -114,8 +114,39 @@ public class Main {
             log("  native: " + m.getName());
         logTree(ROOT, 0);
 
-        // 3) 调 getLoader
+        // 3) 调 getLoader（同时后台轮询抓取 so 写出的解密 DEX，它写完会被删掉）
         Object loader = null;
+        File sharedbDir = new File(ROOT, "code_cache/sharedb");
+        final boolean[] keepDumping = {true};
+        final File dumpDir = new File("/data/local/tmp/guarddump");
+        dumpDir.mkdirs();
+        Thread dumper = new Thread(new Runnable() {
+            @Override public void run() {
+                while (keepDumping[0]) {
+                    try {
+                        File[] kids = sharedbDir.listFiles();
+                        if (kids != null) {
+                            for (File k : kids) {
+                                if (k.isFile() && k.length() > 0) {
+                                    File dst = new File(dumpDir, k.getName());
+                                    if (!dst.exists() || dst.length() != k.length()) {
+                                        byte[] data = readAll(k);
+                                        if (data != null && data.length > 0) {
+                                            writeAll(dst, data);
+                                            log("DUMPED " + k.getName() + " -> " + dst + "  " + data.length + "B  head=" + hex(data, 8));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignore) {}
+                    try { Thread.sleep(2); } catch (Throwable ignore) {}
+                }
+            }
+        });
+        dumper.setDaemon(true);
+        dumper.start();
+
         try {
             Method gl = dexNative.getDeclaredMethod("getLoader", Object.class);
             gl.setAccessible(true);
@@ -127,7 +158,9 @@ public class Main {
             while (c != null) { log("  cause: " + c); c = c.getCause(); }
             t.printStackTrace(System.out);
         }
-        log("--- tree after getLoader ---");
+        keepDumping[0] = false;
+        log("--- dump 收尾 ---");
+        logTree(dumpDir, 0);
         logTree(ROOT, 0);
 
         // 4) 试 getSpider 并调用它的方法拿真实数据
@@ -190,6 +223,40 @@ public class Main {
         } catch (Throwable t) {
             log("  " + name + " FAILED: " + root(t));
         }
+    }
+
+    static byte[] readAll(File f) {
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            try {
+                long len = f.length();
+                if (len <= 0 || len > 64L * 1024 * 1024) return null;
+                byte[] buf = new byte[(int) len];
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) break;
+                    off += n;
+                }
+                if (off == buf.length) return buf;
+                byte[] out = new byte[off];
+                System.arraycopy(buf, 0, out, 0, off);
+                return out;
+            } finally { in.close(); }
+        } catch (Throwable t) { return null; }
+    }
+
+    static void writeAll(File f, byte[] data) {
+        try {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try { out.write(data); } finally { out.close(); }
+        } catch (Throwable ignore) {}
+    }
+
+    static String hex(byte[] b, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(n, b.length); i++) sb.append(String.format("%02x", b[i]));
+        return sb.toString();
     }
 
     static void logTree(File f, int d) {
