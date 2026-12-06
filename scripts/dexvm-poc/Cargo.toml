@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 dexvm = { version = "0.2", default-features = false, features = ["java"], path = "vendor/dexvm" }
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+scraper = "0.19"
 
 [lib]
 name = "dexvm_bridge"

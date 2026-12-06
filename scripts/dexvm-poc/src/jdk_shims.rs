@@ -1167,7 +1167,138 @@ fn char_is_letter(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(JValue::Int(c.is_alphabetic() as i32))
 }
 
+
+/// TreeMap：WexAiJuXiaFan 用 new TreeMap(Map) 做深拷贝。
+/// Native::Map 的条目类型是 (JValue, JValue)，key 也必须是 JValue（字符串对象）。
+fn treemap_init_empty(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(o) = vm.arena.objects.get_mut(i as usize) {
+            o.native = Some(Native::Map(Vec::new()));
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn treemap_init_map(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let src = args.get(1).copied().unwrap_or(JValue::Null);
+    let entries: Vec<(JValue, JValue)> = match src {
+        JValue::Obj(id) => match vm.arena.objects.get(id as usize).and_then(|o| o.native.as_ref()) {
+            Some(Native::Map(e)) => e.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    if let JValue::Obj(i) = this {
+        if let Some(o) = vm.arena.objects.get_mut(i as usize) {
+            o.native = Some(Native::Map(entries));
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn treemap_put(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let k = args.get(1).copied().unwrap_or(JValue::Null);
+    let v = args.get(2).copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(o) = vm.arena.objects.get_mut(i as usize) {
+            if let Some(Native::Map(e)) = o.native.as_mut() {
+                let mut found = false;
+                for (k2, v2) in e.iter_mut() {
+                    if *k2 == k { *v2 = v; found = true; break; }
+                }
+                if !found { e.push((k, v)); }
+            }
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn treemap_get(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    let k = args.get(1).copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            for (k2, v2) in e {
+                if *k2 == k { return Ok(*v2); }
+            }
+        }
+    }
+    Ok(JValue::Null)
+}
+
+fn treemap_size(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let this = args.first().copied().unwrap_or(JValue::Null);
+    if let JValue::Obj(i) = this {
+        if let Some(Native::Map(e)) = vm.arena.objects.get(i as usize).and_then(|o| o.native.as_ref()) {
+            return Ok(JValue::Int(e.len() as i32));
+        }
+    }
+    Ok(JValue::Int(0))
+}
+
+/// KeyFactory.getInstance(String) —— WexAiYiYs 用它做签名/解密。
+/// 返回一个非 null 的占位对象，让后续 generatePublic 之类的调用能走到（返回 null）。
+fn keyfactory_get_instance(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let cid = vm.ensure_class_by_desc("Ljava/security/KeyFactory;").unwrap_or(0);
+    Ok(JValue::Obj(vm.arena.alloc(cid, Vec::new(), Some(Native::Map(Vec::new())))))
+}
+
+
+/// Gson 的 TypeToken 无参构造器会做：
+///   Type sup = getClass().getGenericSuperclass();
+///   if (!(sup instanceof ParameterizedType)) throw "Must only create direct subclasses of TypeToken";
+/// dexvm 没有泛型擦除信息，Class shim 只能给出 null。这里造一个 ParameterizedType
+/// stub，让校验通过，并把 getActualTypeArguments()[0] 给成 Object.class
+/// （spider 拿到的都是 Map/List 这种，按 Object 反序列化后续还能用）。
+fn class_generic_superclass(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let ptid = vm
+        .ensure_class_by_desc("Ljava/lang/reflect/ParameterizedType;")
+        .map_err(NatErr::Fatal)?;
+    let oid = vm.arena.alloc(ptid, Vec::new(), Some(Native::Map(Vec::new())));
+    if std::env::var("DEXVM_TRACE_PT").is_ok() {
+        eprintln!("[pt] getGenericSuperclass -> obj {} class {}", oid, vm.class_desc_str(ptid));
+    }
+    Ok(JValue::Obj(oid))
+}
+
+fn pt_get_raw_type(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let cid = vm
+        .ensure_class_by_desc("Ljava/lang/Object;")
+        .map_err(NatErr::Fatal)?;
+    vm.class_obj(cid).map_err(NatErr::Fatal)
+}
+
+fn pt_get_actual_type_args(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let cid = vm
+        .ensure_class_by_desc("Ljava/lang/Object;")
+        .map_err(NatErr::Fatal)?;
+    let obj = vm.class_obj(cid).map_err(NatErr::Fatal)?;
+    let aid = vm
+        .ensure_class_by_desc("[Ljava/lang/reflect/Type;")
+        .unwrap_or(0);
+    Ok(JValue::Obj(vm.arena.alloc(
+        aid,
+        Vec::new(),
+        Some(Native::Array(dexvm::vm::object::ArrayData::Obj(vec![obj]))),
+    )))
+}
+
 pub static JDK_SHIMS: &[NativeEntry] = &[
+    e!("Ljava/lang/reflect/ParameterizedType;", "getRawType", "()Ljava/lang/reflect/Type;", true, pt_get_raw_type),
+    e!("Ljava/lang/reflect/ParameterizedType;", "getActualTypeArguments", "()[Ljava/lang/reflect/Type;", true, pt_get_actual_type_args),
+    e!("Ljava/lang/reflect/ParameterizedType;", "getOwnerType", "()Ljava/lang/reflect/Type;", true, null_ret),
+
+
+    e!("Ljava/util/TreeMap;", "<init>", "()V", true, treemap_init_empty),
+    e!("Ljava/util/TreeMap;", "<init>", "(Ljava/util/Map;)V", true, treemap_init_map),
+    e!("Ljava/util/TreeMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true, treemap_put),
+    e!("Ljava/util/TreeMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", true, treemap_get),
+    e!("Ljava/util/TreeMap;", "size", "()I", true, treemap_size),
+    e!("Ljava/security/KeyFactory;", "getInstance", "(Ljava/lang/String;)Ljava/security/KeyFactory;", false, keyfactory_get_instance),
+
     // java.util.BitSet
     e!("Ljava/util/BitSet;", "<init>", "()V", true, bitset_init),
     e!("Ljava/util/BitSet;", "set", "(I)V", true, bitset_set),
@@ -1425,7 +1556,7 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljava/util/concurrent/TimeUnit;", "valueOf", "(Ljava/lang/String;)Ljava/util/concurrent/TimeUnit;", false, null_ret),
     // java.lang.Class 反射补充
     e!("Ljava/lang/Class;", "getType", "()Ljava/lang/reflect/Type;", true, this_ret),
-    e!("Ljava/lang/Class;", "getGenericSuperclass", "()Ljava/lang/reflect/Type;", true, null_ret),
+    e!("Ljava/lang/Class;", "getGenericSuperclass", "()Ljava/lang/reflect/Type;", true, class_generic_superclass),
     e!("Ljava/lang/Class;", "getGenericInterfaces", "()[Ljava/lang/reflect/Type;", true, null_ret),
     e!("Ljava/lang/Class;", "getComponentType", "()Ljava/lang/Class;", true, null_ret),
     e!("Ljava/lang/Class;", "getSimpleName", "()Ljava/lang/String;", true, empty_str),
