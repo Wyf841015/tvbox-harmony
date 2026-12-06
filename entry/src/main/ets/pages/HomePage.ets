@@ -623,6 +623,14 @@ struct HomePage {
     this.loadCategoryContent(this.currentTid, this.currentPage + 1, false);
   }
 
+  /** 底部「主页」：回到默认推荐页并滚到顶部 */
+  goHomeTab(): void {
+    if (this.currentTidIndex !== 0) { this.onCategoryClick(0); }
+    try {
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: { duration: 200, curve: Curve.FastOutSlowIn } });
+    } catch (e) {}
+  }
+
   goSearch() {
     this.animateFilter(false);
     router.pushUrl({ url: 'pages/SearchPage' });
@@ -845,9 +853,9 @@ struct HomePage {
       // 横屏：右侧竖排胶囊，垂直居中常驻
       Column() {
         Column() {
+          this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
           this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
-          this.TabItem('搜索', $r('sys.symbol.magnifyingglass'), (): void => { this.goSearch() })
           this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
           this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
         }
@@ -871,9 +879,9 @@ struct HomePage {
       // 竖屏：底部横排胶囊
       Row() {
         Row() {
+          this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
           this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
-          this.TabItem('搜索', $r('sys.symbol.magnifyingglass'), (): void => { this.goSearch() })
           this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
           this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
         }
