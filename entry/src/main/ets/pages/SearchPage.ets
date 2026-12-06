@@ -32,6 +32,7 @@ struct SearchPage {
   @State hasSearched: boolean = false;
   @State errorMsg: string = '';
   @State sourceKeys: string[] = [];
+  @State visibleSourceKeys: string[] = [];
   @State sourceNames: Map<string, string> = new Map();
   @State hitCounts: Map<string, number> = new Map();
   @State selectedSourceKey: string = ALL_SOURCE_KEY;
@@ -57,6 +58,7 @@ struct SearchPage {
     // 搜索源栏显示全部可搜索源（home 探测为空的源也可能有搜索结果）
     const sources = config.getSearchableSources(true);
     this.sourceKeys = sources.map((s: SourceBean) => s.key);
+    this.visibleSourceKeys = this.sourceKeys.slice();
     const nameMap: Map<string, string> = new Map();
     for (const s of sources) { nameMap.set(s.key, s.name.length > 0 ? s.name : s.key); }
     this.sourceNames = nameMap;
@@ -149,6 +151,7 @@ struct SearchPage {
       this.searchResults = [];
       this.hitCounts = new Map();
       this.selectedSourceKey = ALL_SOURCE_KEY;
+      this.syncVisibleSourceKeys();
     });
     this.saveSearchHistory(kw).then((): void => {}).catch((): void => {});
     this.errorMsg = '';
@@ -168,6 +171,7 @@ struct SearchPage {
         const counts: Map<string, number> = new Map(this.hitCounts);
         pendingCounts.forEach((v: number, k: string): void => { counts.set(k, v); });
         this.hitCounts = counts;
+        this.syncVisibleSourceKeys();
         pendingResults = [];
         pendingCounts = new Map();
       }
@@ -260,6 +264,23 @@ struct SearchPage {
     })
   }
 
+  /** 根据 hasSearched + hitCounts 刷新左侧可见源列表（有结果的源） */
+  private syncVisibleSourceKeys(): void {
+    if (!this.hasSearched) {
+      this.visibleSourceKeys = this.sourceKeys.slice();
+      return;
+    }
+    const out: string[] = [];
+    for (const key of this.sourceKeys) {
+      if ((this.hitCounts.get(key) ?? 0) > 0) out.push(key);
+    }
+    this.visibleSourceKeys = out;
+    // 当前选中的源如果没结果被移除，回到"全部来源"
+    if (this.selectedSourceKey !== ALL_SOURCE_KEY && out.indexOf(this.selectedSourceKey) < 0) {
+      this.selectedSourceKey = ALL_SOURCE_KEY;
+    }
+  }
+
   /** 响应式获取某个源当前的搜索结果数量（key=ALL_SOURCE_KEY 时返回全部）*/
   private cellCount(key: string): number {
     if (key === ALL_SOURCE_KEY) return this.searchResults.length;
@@ -279,7 +300,7 @@ struct SearchPage {
               .padding({ left: 10, top: 6, bottom: 6 })
             List() {
               ListItem() { this.SourceCell('全部来源', ALL_SOURCE_KEY) }
-              ForEach(this.sourceKeys, (key: string) => {
+              ForEach(this.visibleSourceKeys, (key: string) => {
                 ListItem() {
                   this.SourceCell(this.sourceNames.get(key) ?? key, key)
                 }
