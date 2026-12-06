@@ -60,6 +60,11 @@ struct DetailPage {
   private seriesDS: SeriesDataSource = new SeriesDataSource();
   private displayListener: ((id: number) => void) | null = null;
   private foldListener: ((s: display.FoldStatus) => void) | null = null;
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
 
   aboutToAppear() {
     const params = router.getParams() as DetailParams;
@@ -154,6 +159,12 @@ struct DetailPage {
   }
 
   aboutToDisappear() {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     if (this.displayListener) {
       try {
         display.off('change', this.displayListener);
@@ -196,7 +207,8 @@ struct DetailPage {
     // 监听安全区变化：状态栏/导航条高度就绪或横竖屏切换时动态更新，避免顶栏压住状态栏
     try {
       const win: window.Window = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           const th: number = getTopSafeAreaSync(win);
           if (th > 0) { this.topInset = th; }
@@ -204,7 +216,8 @@ struct DetailPage {
           const bh: number = data.area.bottomRect.height;
           if (bh > 0) { this.bottomInset = px2vp(bh) + DS.cornerInset(this.breakpoint); }
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (e) {
     }
   }

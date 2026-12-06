@@ -150,6 +150,11 @@ struct PlayerPage {
   private bgResumeMs: number = 0;
   private pausedForBackground: boolean = false;
   private winInstance: window.Window | null = null;
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
 
   async aboutToAppear() {
     const params = router.getParams() as PlayerParams;
@@ -269,7 +274,8 @@ struct PlayerPage {
           this.onPageShow();
         }
       });
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           const th: number = getTopSafeAreaSync(win);
           if (th > 0) { this.topSafe = th; }
@@ -277,7 +283,8 @@ struct PlayerPage {
           const bh: number = data.area.bottomRect.height;
           if (bh > 0) { this.bottomSafe = px2vp(bh); }
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (_e) {}
   }
 
@@ -351,6 +358,12 @@ struct PlayerPage {
   }
 
   aboutToDisappear() {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     ctx.eventHub.off('app-background');
     ctx.eventHub.off('app-foreground');

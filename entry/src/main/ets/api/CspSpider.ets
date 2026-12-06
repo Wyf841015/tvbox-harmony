@@ -329,4 +329,20 @@ export class CspSpider extends JsSpider {
     }
     return await super.detailContent(ids);
   }
+
+  /**
+   * 释放 dexvm 原生句柄。
+   * dexEngine 持有 Rust 侧 VM 实例（DexVmEngine.loadDex 里创建），
+   * 基类 Spider.destroy() 是空实现，不覆写这里的话每个 csp 源都会漏一个常驻 VM
+   * —— 90+ 个 csp 源 = 90+ 个 VM，切配置也不回收。
+   */
+  destroy(): void {
+    try {
+      this.dexEngine?.destroy();
+    } catch (_e) {
+      // 释放失败不应阻断下一位源
+    }
+    this.dexEngine = null;
+    super.destroy();
+  }
 }

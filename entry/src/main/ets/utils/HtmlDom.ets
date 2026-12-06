@@ -217,7 +217,10 @@ export function parseHtml(html: string): HtmlNode {
       const ce = html.toLowerCase().indexOf(closeTag, i);
       const end = ce < 0 ? n : ce;
       node.text = html.substring(i, end).trim();
-      i = ce < 0 ? n : html.indexOf('>', ce) + 1;
+      // 响应被截断时可能只找到 '</script' 而没有配对的 '>'：
+      // indexOf('>') 返回 -1，+1 后 i 变 0 → 主循环退回起点无限重跑，整个应用卡死。
+      const ge = ce < 0 ? -1 : html.indexOf('>', ce);
+      i = ge < 0 ? n : ge + 1;
       textStart = i;
       continue;
     }

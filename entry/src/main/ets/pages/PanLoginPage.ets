@@ -75,6 +75,23 @@ struct PanLoginPage {
   @State rightSafe: number = 0;
 
   private controller: webview.WebviewController = new webview.WebviewController();
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
+
+  aboutToDisappear(): void {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
+
+  }
+
+
 
   aboutToAppear(): void {
     const p = router.getParams() as RouteParams;
@@ -93,14 +110,16 @@ struct PanLoginPage {
     this.rightSafe = await getRightSafeAreaVp(ctx);
     try {
       const win = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           this.topSafe = getTopSafeAreaSync(win);
         } else if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const bh: number = data.area.bottomRect.height;
           if (bh > 0) this.bottomSafe = px2vp(bh);
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (_e) {}
   }
 

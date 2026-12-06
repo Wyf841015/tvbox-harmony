@@ -168,6 +168,15 @@ struct SettingsPage {
 
 
   @State appVersion: string = '1.0.1';
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+  /** keyboardHeightChange 回调引用，同上：匿名回调无法 off */
+  private kbCb: ((h: number) => void) | null = null;
+  private kbWin: window.Window | null = null;
+
+
 
   aboutToAppear(): void {
     this.bp = getBreakpoint();
@@ -183,6 +192,18 @@ struct SettingsPage {
   }
 
   aboutToDisappear(): void {
+    if (this.kbWin && this.kbCb) {
+      try { this.kbWin.off('keyboardHeightChange', this.kbCb); } catch (_eOffKb) {}
+      this.kbCb = null;
+      this.kbWin = null;
+    }
+
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (e) {}
   }
 
@@ -195,7 +216,8 @@ struct SettingsPage {
     this.rightSafe = await getRightSafeAreaVp(ctx) + DS.cornerInset(this.bp);
     try {
       const win: window.Window = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const h: number = data.area.bottomRect.height;
           if (h > 0) { this.bottomSafe = px2vp(h) + DS.cornerInset(this.bp); }
@@ -215,11 +237,14 @@ struct SettingsPage {
           const kh: number = data.area.bottomRect.height;
           this.keyboardHeight = kh > 0 ? px2vp(kh) : 0;
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
       try {
-        win.on('keyboardHeightChange', (h: number): void => {
+        this.kbWin = win;
+      this.kbCb = (h: number): void => {
           this.keyboardHeight = h > 0 ? px2vp(h) : 0;
-        });
+        };
+      win.on('keyboardHeightChange', this.kbCb);
       } catch (_e) {}
     } catch (e) {
     }

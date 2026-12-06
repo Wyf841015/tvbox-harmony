@@ -126,6 +126,11 @@ struct LivePlayPage {
   private pendingClickTimerId: number = -1;
   private lastDoubleTapTime: number = 0;
   private volumeCb: ((e: audio.VolumeEvent) => void) | null = null;
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
 
   aboutToAppear() {
     this.forceLandscape();
@@ -224,18 +229,26 @@ struct LivePlayPage {
     // 动态监听状态栏安全区：就绪/横竖屏切换时更新，避免控制栏顶栏压住状态栏
     try {
       const win = await window.getLastWindow(ctx);
-      win.on('avoidAreaChange', (data): void => {
+      this.avoidWin = win;
+      this.avoidCb = (data): void => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           this.topSafe = getTopSafeAreaSync(win);
         } else if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const bh: number = data.area.bottomRect.height;
           if (bh > 0) { this.bottomSafe = px2vp(bh); }
         }
-      });
+      };
+      win.on('avoidAreaChange', this.avoidCb);
     } catch (_e) {}
   }
 
   aboutToDisappear() {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
     this.pausedForBackground = false;
     try { audio.getAudioManager().getVolumeManager().off('volumeChange'); } catch (_eVol) {}
     this.restoreAutoRotation();
