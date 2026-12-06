@@ -23,7 +23,7 @@ export class DexVmEngine {
   }
 
   /** 调用静态方法/实例方法，参数用 JSON 数组传递 */
-  call(classDesc: string, method: string, args: Object[] = []): DexVmCallResult {
+  call(classDesc: string, method: string, args: (Object | null)[] = []): DexVmCallResult {
     if (this.handle === 0n) {
       return { ok: false, error: 'dex 未加载' };
     }

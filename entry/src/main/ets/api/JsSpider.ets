@@ -85,13 +85,16 @@ export class JsSpider extends Spider {
     if (this.initialized && DrpyEngine.isLoaded(this.siteKey)) {
       return true;
     }
-    // 优先用 APK 内置的引擎脚本（影视仓 assets/js/lib），网络作兜底
-    let engineCode: string = loadBundledEngine(bundledEngineName(this.siteApi));
-    if (engineCode.length === 0) {
-      try {
-        engineCode = await httpGet(this.siteApi);
-      } catch (e) {
-        console.error('[JsSpider] drpy 引擎拉取失败: ' + String(e));
+    // 回归修复：网络优先，本地 rawfile 只在网络失败时兜底。
+    // 影视仓 APK 里的 drpy2.min.js 版本可能与站点脚本不匹配，优先用会破坏原本能用的源。
+    let engineCode: string = '';
+    try {
+      engineCode = await httpGet(this.siteApi);
+    } catch (e) {
+      console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
+      engineCode = loadBundledEngine(bundledEngineName(this.siteApi));
+      if (engineCode.length === 0) {
+        console.error('[JsSpider] drpy 引擎加载失败（网络+本地均不可用）');
         return false;
       }
     }
