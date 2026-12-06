@@ -17,6 +17,7 @@ import { display } from '@kit.ArkUI';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords } from '../api/ParseDiagnostic';
 interface ToastOptions {
   message: string;
   duration?: number;
@@ -57,6 +58,11 @@ const TAG: string = 'SettingsPage';
 @Component
 struct SettingsPage {
   @State settingsTab: number = 0;  // 0通用 1数据 2赞助 3关于
+  @State showDiagDialog: boolean = false;
+  @State diagSourceKey: string = '';
+  @State diagRecords: ParseRecord[] = [];
+  @State diagSummary: string = '未检测';
+  @State diagBusy: boolean = false;
   @State configUrl: string = '';
   @State failedConfigUrls: string[] = [];
   @State topSafe: number = 0;
@@ -1110,6 +1116,120 @@ struct SettingsPage {
     }
   }
 
+  private refreshDiag(): void {
+    this.diagRecords = getSourceRecords(this.diagSourceKey, 30);
+    this.diagSummary = summarize(this.diagSourceKey);
+  }
+
+  private openDiag(): void {
+    const bean = getApiConfig().getHomeSource();
+    this.diagSourceKey = bean !== null ? bean.key : '';
+    this.refreshDiag();
+    this.showDiagDialog = true;
+  }
+
+  /** 对当前源跑一遍 home → category → detail → search，结果自动写入诊断记录 */
+  private async runDiag(): Promise<void> {
+    if (this.diagSourceKey.length === 0 || this.diagBusy) { return; }
+    this.diagBusy = true;
+    const key: string = this.diagSourceKey;
+    try {
+      const home = await SourceViewModel.getHomeContent(key);
+      let tid: string = '';
+      let vid: string = '';
+      if (home !== null && home.sort !== null && home.sort.sortList.length > 0) {
+        tid = home.sort.sortList[0].id;
+      }
+      if (home !== null && home.list !== null && home.list.videoList.length > 0) {
+        vid = home.list.videoList[0].id;
+      }
+      if (tid.length > 0) {
+        await SourceViewModel.getCategoryContent(key, tid, 1, new Map<string, string>());
+      }
+      if (vid.length > 0) {
+        await SourceViewModel.getDetailContent(key, [vid]);
+      }
+      await SourceViewModel.searchContent(key, '测试', true, 1);
+    } catch (e) {
+      // 异常已由 SourceViewModel 写入诊断记录，这里只结束 busy
+    }
+    this.diagBusy = false;
+    this.refreshDiag();
+  }
+
+  @Builder
+  DiagDialog() {
+    Stack() {
+      this.DialogMask((): void => { this.showDiagDialog = false; })
+      Column({ space: 12 }) {
+        Text('源状态 / 检测')
+          .fontSize(18)
+          .fontColor(Palette.textPrimary(this.isDark))
+          .fontWeight(FontWeight.Bold)
+        Text(this.diagSummary)
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .width('100%')
+
+        Row({ space: 8 }) {
+          Button(this.diagBusy ? '检测中…' : '检测当前源')
+            .fontSize(DS.smallFont(this.bp))
+            .onClick((): void => { this.runDiag(); })
+          Button('清空记录')
+            .fontSize(DS.smallFont(this.bp))
+            .backgroundColor($r('app.color.comp_background_chip'))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .onClick((): void => { clearRecords(this.diagSourceKey); this.refreshDiag(); })
+        }
+        .width('100%')
+
+        Scroll() {
+          Column({ space: 6 }) {
+            ForEach(this.diagRecords, (r: ParseRecord) => {
+              Row({ space: 8 }) {
+                Text(r.method)
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor(Palette.textSecondary(this.isDark))
+                  .width(64)
+                Text(r.ok ? '成功' : kindLabel(r.kind))
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor(r.ok ? $r('app.color.success') : $r('app.color.warning'))
+                  .width(64)
+                Text(r.costMs + 'ms')
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor(Palette.textTertiary(this.isDark))
+                  .width(56)
+                Text(r.message)
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor(Palette.textTertiary(this.isDark))
+                  .layoutWeight(1)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+            }, (r: ParseRecord): string => String(r.at) + '_' + r.method)
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .height(260)
+
+        Button('关闭')
+          .fontSize(DS.smallFont(this.bp))
+          .width('100%')
+          .onClick((): void => { this.showDiagDialog = false; })
+      }
+      .width('88%')
+      .constraintSize({ maxWidth: 520 })
+      .padding(20)
+      .borderRadius(20)
+      .backgroundColor(Palette.surface(this.isDark))
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Center)
+  }
+
   @Builder
   SponsorPanel() {
     Column({ space: 12 }) {
@@ -1419,6 +1539,10 @@ struct SettingsPage {
               this.SettingRow({ label: '网盘配置', subtitle: '阿里 / 夸克 / UC / 115 / 百度 凭证', value: '进入配置', isPill: false, action: (): void => { router.pushUrl({ url: 'pages/PanConfigPage' }); } })
               this.RowDivider()
               this.SettingRow({ label: '解析接口', subtitle: '播放解析线路', value: this.getCurrentParseName(), isPill: false, action: (): void => { this.openParseDialog(); } })
+              this.RowDivider()
+              this.SettingRow({ label: '源状态', subtitle: '查看各源解析成功/失败记录', value: '', isPill: false, action: (): void => { this.openDiag(); } })
+              this.RowDivider()
+              this.SettingRow({ label: '源检测', subtitle: '跑一遍 home/category/detail/search', value: '开始', isPill: false, action: (): void => { this.openDiag(); this.runDiag(); } })
             }
             .backgroundColor(Palette.surface(this.isDark))
             .borderRadius(16)
@@ -1448,6 +1572,11 @@ struct SettingsPage {
       .height('100%')
       .padding({ left: Math.max(this.leftSafe, this.rightSafe), right: Math.max(this.leftSafe, this.rightSafe) })
       .backgroundColor(Palette.bg(this.isDark))
+
+      // ========== 源状态/检测对话框 ==========
+      if (this.showDiagDialog) {
+        this.DiagDialog()
+      }
 
       // ========== 配置地址对话框 ==========
       if (this.showConfigUrlDialog) {
