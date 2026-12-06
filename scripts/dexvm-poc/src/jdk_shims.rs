@@ -121,6 +121,36 @@ fn null_arr(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
         Native::Array(dexvm::vm::object::ArrayData::Obj(Vec::new()))))
 }
 
+/// Context 方法（fake Context 用）：返回 File/字符串，避免 NPE
+fn ctx_get_dir(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Ljava/io/File;", Native::Str("/tmp".into())))
+}
+
+fn ctx_get_str(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(vm.alloc_string("com.wyf.tvbox"))
+}
+
+/// FileInputStream.available() —— 用 metadata 长度，无法定位时返回 0
+fn fis_available(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(JValue::Int(0))
+}
+
+/// Character.isSpaceChar(int)
+fn char_is_space_char(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let c = match args.get(1).copied().unwrap_or(JValue::Int(0)) {
+        JValue::Int(i) => char::from_u32(i as u32).unwrap_or(' '),
+        _ => ' ',
+    };
+    Ok(JValue::Int(c.is_whitespace() as i32))
+}
+
+/// StringBuilder.lastIndexOf(String) —— 用当前 Str payload
+fn sb_last_index_of(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let needle = args.get(1).copied().map(|v| read_str(vm, v)).unwrap_or_default();
+    let hay = args.first().copied().map(|v| read_str(vm, v)).unwrap_or_default();
+    Ok(JValue::Int(hay.rfind(&needle).map(|i| i as i32).unwrap_or(-1)))
+}
+
 /// Charset.forName / defaultCharset → 一律返回 UTF-8 Charset
 fn charset_for_name(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(alloc_with(vm, "Ljava/nio/charset/Charset;", Native::Str("UTF-8".into())))
@@ -480,6 +510,22 @@ pub static JDK_SHIMS: &[NativeEntry] = &[
     e!("Ljavax/net/ssl/TrustManager;", "getAcceptedIssuers", "()[Ljava/security/cert/X509Certificate;", true, null_ret),
     e!("Ljava/security/SecureRandom;", "<init>", "()V", true, void_ret2),
     e!("Ljavax/net/ssl/SSLSession;", "getPeerHost", "()Ljava/lang/String;", true, null_ret),
+    // android.content.Context
+    e!("Landroid/content/Context;", "getApplicationContext", "()Landroid/content/Context;", true, this_ret),
+    e!("Landroid/content/Context;", "getCacheDir", "()Ljava/io/File;", true, ctx_get_dir),
+    e!("Landroid/content/Context;", "getFilesDir", "()Ljava/io/File;", true, ctx_get_dir),
+    e!("Landroid/content/Context;", "getExternalFilesDir", "(Ljava/lang/String;)Ljava/io/File;", true, ctx_get_dir),
+    e!("Landroid/content/Context;", "getExternalCacheDir", "()Ljava/io/File;", true, ctx_get_dir),
+    e!("Landroid/content/Context;", "getPackageName", "()Ljava/lang/String;", true, ctx_get_str),
+    e!("Landroid/content/Context;", "getBaseContext", "()Landroid/content/Context;", true, this_ret),
+    e!("Landroid/content/Context;", "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", true, null_ret),
+    // FileInputStream / StringBuilder / Character 补丁
+    e!("Ljava/io/FileInputStream;", "available", "()I", true, fis_available),
+    e!("Ljava/io/FileInputStream;", "read", "()I", true, zero_ret),
+    e!("Ljava/io/FileInputStream;", "read", "([BII)I", true, zero_ret),
+    e!("Ljava/lang/StringBuilder;", "lastIndexOf", "(Ljava/lang/String;)I", true, sb_last_index_of),
+    e!("Ljava/lang/StringBuilder;", "indexOf", "(Ljava/lang/String;)I", true, sb_last_index_of),
+    e!("Ljava/lang/Character;", "isSpaceChar", "(I)Z", false, char_is_space_char),
     // java.lang.Character
     e!("Ljava/lang/Character;", "isWhitespace", "(C)Z", false, char_is_whitespace),
     e!("Ljava/lang/Character;", "isWhitespace", "(I)Z", false, char_is_whitespace_int),

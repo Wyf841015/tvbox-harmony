@@ -343,6 +343,14 @@ pub static OKHTTP_SHIMS: &[NativeEntry] = &[
     e!("Lokhttp3/Headers;", "value", "(I)Ljava/lang/String;", true, null_ret),
     e!("Lokhttp3/Response;", "message", "()Ljava/lang/String;", true, null_ret),
     e!("Lokhttp3/Response;", "close", "()V", true, null_ret),
+    // FormBody.Builder
+    e!("Lokhttp3/FormBody$Builder;", "<init>", "()V", true, builder_init),
+    e!("Lokhttp3/FormBody$Builder;", "add", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/FormBody$Builder;", true, builder_add_header),
+    e!("Lokhttp3/FormBody$Builder;", "addEncoded", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/FormBody$Builder;", true, builder_add_header),
+    e!("Lokhttp3/FormBody$Builder;", "build", "()Lokhttp3/FormBody;", true, builder_build),
+    e!("Lokhttp3/FormBody;", "toString", "()Ljava/lang/String;", true, null_ret),
+    // MediaType.get
+    e!("Lokhttp3/MediaType;", "get", "(Ljava/lang/String;)Lokhttp3/MediaType;", false, null_ret),
     // Dns / HttpUrl
     e!("Lokhttp3/Dns;", "lookup", "(Ljava/lang/String;)Ljava/util/List;", true, null_ret),
     e!("Lokhttp3/Dns$SYSTEM;", "lookup", "(Ljava/lang/String;)Ljava/util/List;", true, null_ret),
