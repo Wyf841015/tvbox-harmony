@@ -61,6 +61,8 @@ interface SelectRowParam {
 
 const PROJECT_URL: string = 'https://github.com/yuppiesnotzhuhao/TvBoxHarmony';
 const ISSUES_URL: string = PROJECT_URL + '/issues';
+const QQ_GROUP: string = '745565752';
+const MAIL: string = 'wyf1015@qq.com';
 
 const DOMAIN: number = 0x0007;
 const TAG: string = 'SettingsPage';
@@ -69,6 +71,7 @@ const TAG: string = 'SettingsPage';
 @Component
 struct SettingsPage {
   @State settingsTab: number = 0;  // 0通用 1数据 2赞助 3关于
+  @State sponsorTab: number = 0;   // 0支付宝 1微信
   @State showDiagDialog: boolean = false;
   @State diagSourceKey: string = '';
   @State diagRecords: ParseRecord[] = [];
@@ -1649,7 +1652,7 @@ struct SettingsPage {
     Column({ space: 12 }) {
       this.GroupTitle('支持项目')
       Column({ space: 10 }) {
-        Text('鸿视是开源项目，你的每一次 Star 与反馈都是持续维护的动力。')
+        Text('鸿视是开源项目，代码全部公开。如果你觉得有用，除了下面的方式，也欢迎在 QQ 群里提建议和反馈问题。')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textSecondary(this.isDark))
           .width('100%')
@@ -1699,8 +1702,108 @@ struct SettingsPage {
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
       .padding({ top: 16, bottom: 16 })
+
+      /* ───── 赞助方式：支付宝 / 微信 双 Tab 收款码 ───── */
+      this.GroupTitle('赞助作者')
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          this.sponsorTabBtn('支付宝', 0)
+          this.sponsorTabBtn('微信', 1)
+        }
+        .width('100%')
+
+        /* 二维码底必须恒为白：扫码器依赖白底黑码，深色模式下也不能改成深底 */
+        Column() {
+          Image(this.sponsorTab === 0
+            ? $r('app.media.sponsor_alipay')
+            : $r('app.media.sponsor_wechat'))
+            .width(220)
+            .height(220)
+            .objectFit(ImageFit.Contain)
+            .alt('赞助二维码')
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor('#FFFFFF')
+        .borderRadius(12)
+
+        Text(this.sponsorTab === 0
+          ? '支付宝扫一扫 · 长按图片可保存'
+          : '微信扫一扫 · 长按图片可保存')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+      }
+      .width('100%')
+      .padding({ top: 16, bottom: 16, left: 16, right: 16 })
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+
+      /* ───── 反馈渠道：点任意一行复制 ───── */
+      this.GroupTitle('反馈与交流')
+      Column({ space: 8 }) {
+        Text('遇到问题或者有想法，用下面任一种方式都行。点一下即可复制。')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+          .width('100%')
+          .margin({ bottom: 4 })
+
+        this.feedbackRow('QQ 群', QQ_GROUP, $r('sys.symbol.square_and_pencil'))
+        this.feedbackRow('邮箱', MAIL, $r('sys.symbol.star'))
+      }
+      .width('100%')
+      .padding({ top: 16, bottom: 16, left: 16, right: 16 })
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
     }
     .width('100%')
+  }
+
+  @Builder
+  sponsorTabBtn(label: string, idx: number) {
+    Text(label)
+      .fontSize(DS.bodyFont(this.bp))
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.sponsorTab === idx
+        ? $r('app.color.font_on_brand')
+        : Palette.textSecondary(this.isDark))
+      .layoutWeight(1)
+      .height(38)
+      .textAlign(TextAlign.Center)
+      .backgroundColor(this.sponsorTab === idx
+        ? Palette.accent()
+        : Palette.surface(this.isDark))
+      .borderRadius(19)
+      .clickEffect({ level: ClickEffectLevel.LIGHT })
+      .onClick(() => { this.sponsorTab = idx; })
+  }
+
+  @Builder
+  feedbackRow(label: string, value: string, icon: Resource) {
+    Row({ space: 12 }) {
+      SymbolGlyph(icon)
+        .fontSize(18)
+        .fontColor([Palette.accent()])
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      Column({ space: 2 }) {
+        Text(label)
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+        Text(value)
+          .fontSize(DS.bodyFont(this.bp))
+          .fontColor(Palette.textPrimary(this.isDark))
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Text('复制')
+        .fontSize(DS.smallFont(this.bp))
+        .fontColor(Palette.accent())
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor(Palette.pick(this.isDark, '#1C1C1E', '#F2F2F7'))
+    .borderRadius(12)
+    .clickEffect({ level: ClickEffectLevel.LIGHT })
+    .onClick(() => this.copyText(value, '已复制' + label))
   }
 
   @Builder
