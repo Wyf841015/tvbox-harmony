@@ -24,7 +24,7 @@ export class SourceViewModel {
     const t0: number = Date.now();
     let content: string = '';
     try {
-      const content = await spider.homeContent(true);
+      content = await spider.homeContent(true);
     } catch (e) {
       recordFail(sourceKey, 'home', formatError(e), t0, 0);
       throw new Error(formatError(e));
@@ -120,7 +120,7 @@ export class SourceViewModel {
     const t0: number = Date.now();
     let content: string = '';
     try {
-      const content = await spider.categoryContent(tid, page, extend);
+      content = await spider.categoryContent(tid, page, extend);
     } catch (e) {
       recordFail(sourceKey, 'category', formatError(e), t0, 0);
       throw new Error(formatError(e));
@@ -155,7 +155,7 @@ export class SourceViewModel {
     const t0: number = Date.now();
     let content: string = '';
     try {
-      const content = await spider.detailContent(ids);
+      content = await spider.detailContent(ids);
     } catch (e) {
       recordFail(sourceKey, 'detail', formatError(e), t0, 0);
       throw new Error(formatError(e));
@@ -194,7 +194,7 @@ export class SourceViewModel {
     const t0: number = Date.now();
     let content: string = '';
     try {
-      const content = await spider.searchContent(keyword, quick, page);
+      content = await spider.searchContent(keyword, quick, page);
     } catch (e) {
       recordFail(sourceKey, 'search', formatError(e), t0, 0);
       throw new Error(formatError(e));
