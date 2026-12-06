@@ -1,139 +1,319 @@
 /**
  * DrpyEngine - 在 native QuickJS 中运行 drpy2 JS 引擎（方案 D）
  *
- * drpy2.min.js 来自 TVBox 生态（drpy 作者，MIT 衍生），是 ESM 模块，
- * 依赖 assets:// 内置库与 4 个远程库。本模块做三件事：
- *   1. ESM → 全局脚本预处理（去 import、export default → var drpy）
- *   2. 注入 shim：cheerio.jp/jinja2、pdfh/pdfa/pd、CryptoJS、request
- *   3. 把引擎 eval 站点脚本改成 new Function（避免 var 重声明）
+ * TVBox 生态的 JS 源分两类：
+ *   1. 标准 spider（脚本里 `var spider = {...}`）—— 走 QuickJsEngine
+ *   2. drpy 规则（脚本里 `var rule = {...}`）—— 需 drpy2.min.js 引擎驱动
+ * 本模块处理第 2 类。
  *
- * 可行性验证（2026-12-06）：真实 drpy2.min.js + 磁力熊站点脚本在
- * 主机 QuickJS 上 init() 成功，category() 调用链跑通。
+ * drpy 站点在配置里的形态（实测 gao 仓库 js.json）：
+ *   "api": "./lib/drpy2.min.js"   ← 引擎脚本（fixContentPath 后为绝对 URL）
+ *   "ext": "./js/cilixiong.js"    ← 站点规则脚本
+ * api 不是站点脚本而是引擎，这是与标准 spider 的最大区别。
  *
- * 限制：cheerio.jp 是简化实现（只支持 class 选择器），完整 DOM 解析
- *       需接 JsBridge.nativePdfh/nativePdfa（留作后续）。
+ * drpy2.min.js 是 ESM 模块，依赖宿主提供的全局：
+ *   defaultParser.{pdfh,pdfa,pd} → HTML 规则解析，接原生 parseDomSingle/Array
+ *   cheerio.jp                    → JSON 路径选择器（$.data.list），纯 JS 实现
+ *   request / fetch               → HTTP，接 __napiHttp
+ *   CryptoJS / 模板 / gbkTool     → 加密 / 模板 / 编码
+ *
+ * 可行性验证（2026-12-06）：真实 drpy2.min.js + 磁力熊站点脚本在 QuickJS
+ * 上 init() 成功（title/host 正确），category() 调用链跑通。
  */
 import qjs from 'libqjs_napi.so';
 import { ensureBridgeRegistered } from './BridgeRegistry';
 
-interface DrpyResult {
-  success: boolean;
-  data: string;
-  error: string;
+export class DrpyCallResult {
+  success: boolean = false;
+  data: string = '';
+  error: string = '';
 }
 
 const engines: Map<string, number> = new Map();
 
-/** ESM → 全局脚本：去 import / export default，修 eval 作用域 */
+/**
+ * JSON 路径选择器（TVBox jp 语法）：$.a.b / $.a[0] / $.a[*] / $.a..b
+ * 这是 drpy 里 cheerio.jp 的真实语义 —— 选 JSON 而非 HTML，别混淆。
+ */
+const JP_SOURCE: string = [
+  'function jpSelect(expr, data) {',
+  "  if (data === null || data === undefined) return '';",
+  "  if (typeof expr !== 'string' || expr.length === 0) return '';",
+  "  var s = expr.trim();",
+  "  if (s.charAt(0) === '$') s = s.slice(1);",
+  "  if (s.charAt(0) === '.') s = s.slice(1);",
+  '  if (s.length === 0) return data;',
+  '  var segs = [];',
+  "  var cur = '';",
+  '  for (var i = 0; i < s.length; i++) {',
+  '    var c = s.charAt(i);',
+  "    if (c === '.' && s.charAt(i + 1) === '.') {",
+  "      if (cur) { segs.push(cur); cur = ''; }",
+  "      segs.push('..');",
+  '      i++;',
+  "    } else if (c === '.') {",
+  "      if (cur) { segs.push(cur); cur = ''; }",
+  '    } else {',
+  '      cur += c;',
+  '    }',
+  '  }',
+  '  if (cur) segs.push(cur);',
+  '  function step(node, seg) {',
+  '    if (node === null || node === undefined) return undefined;',
+  "    if (seg === '..') return node;",
+  '    var name = seg;',
+  '    var idx = null;',
+  "    var br = seg.indexOf('[');",
+  '    if (br >= 0) {',
+  '      name = seg.slice(0, br);',
+  "      var inner = seg.slice(br + 1, seg.indexOf(']'));",
+  '      idx = inner;',
+  '    }',
+  '    var base = node;',
+  '    if (name.length > 0) {',
+  "      if (typeof base !== 'object') return undefined;",
+  '      base = base[name];',
+  '    }',
+  '    if (base === undefined || base === null) return undefined;',
+  '    if (idx === null) return base;',
+  "    if (idx === '*') return base;",
+  '    if (/^[0-9]+$/.test(idx)) {',
+  '      if (!Array.isArray(base)) return undefined;',
+  '      return base[parseInt(idx, 10)];',
+  '    }',
+  '    return base;',
+  '  }',
+  '  function deep(node, seg, depth) {',
+  '    if (depth > 12 || node === null || node === undefined) return undefined;',
+  "    if (typeof node !== 'object') return undefined;",
+  '    var hit = step(node, seg);',
+  '    if (hit !== undefined && hit !== null) return hit;',
+  '    var keys = Array.isArray(node) ? null : Object.keys(node);',
+  '    if (keys === null) {',
+  '      for (var i2 = 0; i2 < node.length; i2++) {',
+  '        var r1 = deep(node[i2], seg, depth + 1);',
+  '        if (r1 !== undefined && r1 !== null) return r1;',
+  '      }',
+  '      return undefined;',
+  '    }',
+  '    for (var k = 0; k < keys.length; k++) {',
+  '      var r2 = deep(node[keys[k]], seg, depth + 1);',
+  '      if (r2 !== undefined && r2 !== null) return r2;',
+  '    }',
+  '    return undefined;',
+  '  }',
+  '  var cur2 = data;',
+  '  for (var j = 0; j < segs.length; j++) {',
+  '    var seg = segs[j];',
+  "    if (seg === '..') continue;",
+  '    var next = step(cur2, seg);',
+  '    if (next === undefined || next === null) next = deep(cur2, seg, 0);',
+  '    cur2 = next;',
+  '    if (cur2 === undefined || cur2 === null) return \'\';',
+  '  }',
+  "  return cur2 === undefined || cur2 === null ? '' : cur2;",
+  '}'
+].join('\n');
+
+/** 注入 shim：把 NAPI 原生能力包装成 drpy 需要的全局依赖 */
+function buildShim(): string {
+  return `
+var console = { log: function(){}, error: function(){} };
+var print = function(){};
+${JP_SOURCE}
+var cheerio = {
+  jp: function(expr, data) {
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { return ''; }
+    }
+    return jpSelect(expr, data);
+  },
+  jinja2: function(tpl, vars) {
+    if (!tpl) return '';
+    return String(tpl).replace(/\\{(\\w+)\\}/g, function(_, k) {
+      return vars && vars[k] !== undefined ? vars[k] : '';
+    });
+  }
+};
+var 模板 = { getMubans: function(){ return {}; }, getMuban: function(){ return {}; } };
+// drpy 用 local 存 cookie 等（set/get/delete 三方法），这里走 NAPI 桥持久化
+var local = {
+  set: function(scope, k, v) { __napiBridge('localSet', JSON.stringify([String(scope), String(k), String(v)])); },
+  get: function(scope, k) { return __napiBridge('localGet', JSON.stringify([String(scope), String(k)])); },
+  delete: function(scope, k) { __napiBridge('localDel', JSON.stringify([String(scope), String(k)])); }
+};
+var gbkTool = { decode: function(b){ return b; } };
+var CryptoJS = {
+  MD5: function(s){ return { toString: function(){ return __napiBridge('md5', JSON.stringify([String(s)])); } }; },
+  enc: {
+    Utf8: { parse: function(s){ return s; } },
+    Base64: { parse: function(s){ return __napiBridge('base64Decode', JSON.stringify([String(s)])); } }
+  },
+  AES: {
+    decrypt: function(){ return { toString: function(){ return ''; } }; },
+    encrypt: function(){ return { toString: function(){ return ''; } }; }
+  }
+};
+var NODERSA = {
+  encryptRSAWithPublicKey: function(){ return ''; },
+  decryptRSAWithPrivateKey: function(){ return ''; },
+  NodeRSA: function(){ return { setOptions: function(){},
+    encrypt: function(){ return ''; }, decrypt: function(){ return ''; } }; }
+};
+var OcrApi = { classification: function(){ return ''; } };
+var request = function(url, opts) { return __napiHttp(String(url), JSON.stringify(opts || {})); };
+// 关键：引擎内部自己定义 function request()，它会覆盖上面的同名变量；
+// 引擎的 request 最终调用宿主必须提供的全局 req(url, obj) -> {content, headers}。
+// 少了 req，drpy 的所有 HTTP 都拿不到数据（表现为 category 返回"无数据"占位）。
+var req = function(url, obj) {
+  var body = __napiHttp(String(url), JSON.stringify(obj || {}));
+  return { content: body, headers: {}, code: 200 };
+};
+var fetch = function(url) { return request(url, {}); };
+var pdfh = function(h, r) {
+  return __napiBridge('pdfh', JSON.stringify([String(h), String(r)]));
+};
+var pdfa = function(h, r) {
+  var s = __napiBridge('pdfa', JSON.stringify([String(h), String(r)]));
+  try { return JSON.parse(s); } catch (e) { return []; }
+};
+var pd = function(h, r, u) {
+  return __napiBridge('pd', JSON.stringify([String(h), String(r), u ? String(u) : '']));
+};
+var pdfla = function(h, p1, lt, lu, au) {
+  var s = __napiBridge('pdfla', JSON.stringify([String(h), String(p1), String(lt), String(lu), au ? String(au) : '']));
+  try { return JSON.parse(s); } catch (e) { return []; }
+};
+var joinUrl = function(p, c) { return __napiBridge('joinUrl', JSON.stringify([String(p), String(c)])); };
+var base64Encode = function(s) { return __napiBridge('base64Encode', JSON.stringify([String(s)])); };
+var base64Decode = function(s) { return __napiBridge('base64Decode', JSON.stringify([String(s)])); };
+var md5 = function(s) { return __napiBridge('md5', JSON.stringify([String(s)])); };
+`;
+}
+
+/**
+ * ESM → 全局脚本预处理。四个关键改写：
+ *   1. 去 import（drpy 依赖宿主全局，QuickJS 里没有 ESM 模块解析器）
+ *   2. export default {...} → var drpy = {...}
+ *   3. defaultParser 移到文件末尾（它在 pdfh 定义前引用，会 TDZ）
+ * 注意：init 里加载站点脚本必须用 eval —— 脚本的 `rule = {...}` 要写回
+ * init 的闭包变量；改成 new Function 会让 rule 落到全局，init 读不到。
+ */
 export function preprocessEngine(esmCode: string): string {
-  let s = esmCode;
-  // 去 import 语句
+  let s: string = esmCode;
   s = s.replace(/^\s*import[^;\n]*;?\s*$/gm, '');
   s = s.replace(/import\s+cheerio\s+from\s*"[^"]*";?/g, '');
   s = s.replace(/import"[^"]*";?/g, '');
   s = s.replace(/import\s+模板\s+from\s*"[^"]*";?/g, '');
   s = s.replace(/import\{gbkTool\}from"[^"]*";?/g, '');
-  // export default → var drpy
   s = s.replace(/export\s+default\s*\{([\s\S]*?)\};?\s*$/, 'var drpy = {$1};');
-  // defaultParser 移到末尾（避免 TDZ）
-  const dp = 'const defaultParser={pdfh:pdfh,pdfa:pdfa,pd:pd};';
+  const dp: string = 'const defaultParser={pdfh:pdfh,pdfa:pdfa,pd:pd};';
   if (s.indexOf(dp) >= 0) {
     s = s.replace(dp, '');
-    const idx = s.lastIndexOf('var drpy = {');
-    s = s.slice(0, idx) + dp + '\n' + s.slice(idx);
+    const idx: number = s.lastIndexOf('var drpy = {');
+    if (idx > 0) {
+      s = s.slice(0, idx) + dp + '\n' + s.slice(idx);
+    }
   }
-  // eval 作用域隔离：改 new Function
-  s = s.replace(/eval\("\(function\(\)\{"\+js\.replace\("var rule","rule"\)\+"\}\)\(\)"\)/g,
-                '(new Function(js.replace("var rule","rule")))()');
-  s = s.replace(/eval\("\(function\(\)\{"\+ext\.replace\("var rule","rule"\)\+"\}\)\(\)"\)/g,
-                '(new Function(ext.replace("var rule","rule")))()');
   return s;
 }
 
-/** 注入 shim：把 QuickJS NAPI 函数包装成 drpy 需要的全局依赖 */
-function buildShim(): string {
-  return `
-var console = { log: function(){}, error: function(){} };
-var print = function(){};
-var cheerio = {
-  jp: function(sel, html) {
-    if (!html) return '';
-    if (sel && sel.charAt(0) === '.') {
-      var cls = sel.slice(1).split(/[ :\\[]/)[0];
-      var re = new RegExp('class="[^"]*\\\\b' + cls + '\\\\b[^"]*"[^>]*>([^<]*)');
-      var m = re.exec(html); return m ? m[1].trim() : '';
-    }
-    return String(html).replace(/<[^>]*>/g, '').trim().slice(0, 300);
-  },
-  jinja2: function(tpl, vars) {
-    if (!tpl) return '';
-    return String(tpl).replace(/\\{(\\w+)\\}/g, function(_, k){ return vars && vars[k] !== undefined ? vars[k] : ''; });
-  }
-};
-var 模板 = { getMubans: function(){ return {}; }, getMuban: function(){ return {}; } };
-var gbkTool = { decode: function(b){ return b; } };
-var CryptoJS = {
-  MD5: function(s){ return { toString: function(){ return s; } }; },
-  enc: { Utf8: { parse: function(s){ return s; } }, Base64: { parse: function(s){ return s; } } },
-  AES: { decrypt: function(){ return { toString: function(){ return ''; } }; } }
-};
-var NODERSA = {
-  encryptRSAWithPublicKey: function(){ return 'stub'; },
-  decryptRSAWithPrivateKey: function(){ return 'stub'; },
-  NodeRSA: function(){ return { setOptions:function(){}, encrypt:function(){return 'stub';}, decrypt:function(){return 'stub';} }; }
-};
-var OcrApi = { classification: function(){ return 'stub'; } };
-var request = function(url, opts) {
-  if (typeof __napiHttp === 'function') return __napiHttp(url, JSON.stringify(opts || {}));
-  return '';
-};
-var pdfh = function(h, r) { return cheerio.jp(r, h); };
-var pdfa = function(h, r) { return [cheerio.jp(r, h)]; };
-var pd = function(h, r) { return cheerio.jp(r, h); };
-var joinUrl = function(p, c) { return __napiBridge("joinUrl", JSON.stringify([p, c])); };
-`;
-}
-
-/** 加载 drpy 引擎（每个站点一个独立上下文） */
+/** 加载引擎（每个站点独立 QuickJS 上下文） */
 export function loadEngine(key: string, engineCode: string): boolean {
   ensureBridgeRegistered();
-  const old = engines.get(key);
-  if (old !== undefined) { qjs.destroy(old); engines.delete(key); }
-  const h = qjs.create();
-  if (h <= 0) return false;
-  const code = buildShim() + '\n' +
-    'var E = eval("(function(){\\n" + ' + JSON.stringify(preprocessEngine(engineCode)) +
-    ' + "\\nreturn {drpy:drpy,init:init,getRule:getRule};\\n})()");';
-  const res = qjs.eval(h, code);
-  if (res.indexOf('{"error"') >= 0) {
+  const old: number | undefined = engines.get(key);
+  if (old !== undefined) {
+    qjs.destroy(old);
+    engines.delete(key);
+  }
+  const h: number = qjs.create();
+  if (h <= 0) {
+    console.error('[DrpyEngine] 创建 QuickJS 上下文失败');
+    return false;
+  }
+  const engine: string = preprocessEngine(engineCode);
+  // shim 与引擎同处一个 IIFE：引擎顶层 var 不污染全局（否则 QuickJS 报
+  // "invalid redefinition of global identifier"），而 init 里的 eval 仍能访问
+  // 闭包变量 rule —— 这是 drpy 写回站点配置的唯一途径，不能用 new Function 替代。
+  const code: string = 'var E = (function(){\n' + buildShim() + '\n' + engine +
+    '\nreturn {drpy:drpy,init:init,getRule:getRule};\n})();';
+  const res: string = qjs.eval(h, code);
+  if (res.indexOf('{"error"') >= 0 || res.length === 0) {
     qjs.destroy(h);
-    console.error('[DrpyEngine] 加载失败: ' + res.substring(0, 200));
+    console.error('[DrpyEngine] 引擎加载失败: ' + res.substring(0, 200));
     return false;
   }
   engines.set(key, h);
   return true;
 }
 
-/** 初始化站点规则（siteCode 为 JS 源码字符串） */
-export function initSite(key: string, siteCode: string): DrpyResult {
-  const h = engines.get(key);
-  if (h === undefined) return { success: false, data: '', error: 'engine not loaded' };
-  const res = qjs.eval(h, 'E.init(' + JSON.stringify(siteCode) + '); JSON.stringify(E.getRule("title") || "");');
-  if (res.indexOf('{"error"') >= 0) return { success: false, data: '', error: res };
-  return { success: true, data: res, error: '' };
+/** 初始化站点规则脚本（drpy 的 init 会解析 rule 对象） */
+export function initSite(key: string, siteCode: string): DrpyCallResult {
+  const r: DrpyCallResult = new DrpyCallResult();
+  const h: number | undefined = engines.get(key);
+  if (h === undefined) {
+    r.error = 'engine not loaded';
+    return r;
+  }
+  const res: string = qjs.eval(h,
+    'try { E.init(' + JSON.stringify(siteCode) + ');' +
+    ' JSON.stringify({ok:1,title:E.getRule("title")||"",host:E.getRule("host")||""}); }' +
+    ' catch (e) { JSON.stringify({ok:0,error:String(e)}); }');
+  if (res.indexOf('{"ok":1') >= 0) {
+    r.success = true;
+    r.data = res;
+  } else {
+    r.error = res;
+  }
+  return r;
 }
 
-/** 调用 drpy 方法（category/detail/search/play/home） */
-export function call(key: string, method: string, args: Object[]): DrpyResult {
-  const h = engines.get(key);
-  if (h === undefined) return { success: false, data: '', error: 'engine not loaded' };
-  const argsJson = JSON.stringify(args);
-  const res = qjs.eval(h, 'JSON.stringify(E.drpy.' + method + '.apply(E.drpy, ' + argsJson + '));');
-  if (res.indexOf('{"error"') >= 0) return { success: false, data: '', error: res };
-  return { success: true, data: res, error: '' };
+/** 一步加载：引擎 + 站点脚本 */
+export function loadSource(key: string, engineCode: string, siteCode: string): DrpyCallResult {
+  if (!loadEngine(key, engineCode)) {
+    const bad: DrpyCallResult = new DrpyCallResult();
+    bad.error = 'engine load failed';
+    return bad;
+  }
+  return initSite(key, siteCode);
+}
+
+/** 调用 drpy 方法：home/category/detail/search/play */
+export function call(key: string, method: string, args: Object[]): DrpyCallResult {
+  const r: DrpyCallResult = new DrpyCallResult();
+  const h: number | undefined = engines.get(key);
+  if (h === undefined) {
+    r.error = 'engine not loaded';
+    return r;
+  }
+  const argsJson: string = JSON.stringify(args);
+  const res: string = qjs.eval(h,
+    'try { var __r = E.drpy.' + method + '.apply(E.drpy, ' + argsJson + ');' +
+    ' JSON.stringify({ok:1,v: __r === undefined ? null : __r}); }' +
+    ' catch (e) { JSON.stringify({ok:0,error:String(e)}); }');
+  if (res.indexOf('{"ok":1') >= 0) {
+    r.success = true;
+    r.data = res;
+  } else {
+    r.error = res;
+  }
+  return r;
+}
+
+export function isLoaded(key: string): boolean {
+  return engines.get(key) !== undefined;
 }
 
 export function destroy(key: string): void {
-  const h = engines.get(key);
-  if (h !== undefined) { qjs.destroy(h); engines.delete(key); }
+  const h: number | undefined = engines.get(key);
+  if (h !== undefined) {
+    qjs.destroy(h);
+    engines.delete(key);
+  }
+}
+
+/** 判断源是否为 drpy 规则源（api 指向 drpy 引擎而非站点脚本） */
+export function isDrpyApi(api: string): boolean {
+  if (api.length === 0) return false;
+  return api.toLowerCase().indexOf('drpy') >= 0;
 }

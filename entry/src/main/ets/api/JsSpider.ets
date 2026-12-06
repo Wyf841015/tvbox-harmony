@@ -25,7 +25,15 @@ import { VideoParseRulerManager, SniffResult, checkVideoFormat } from '../util/V
 import { isVipUrl } from '../util/DefaultConfig';
 import { getApiConfig } from './ApiConfig';
 import * as QuickJsEngine from './QuickJsEngine';
+import * as DrpyEngine from './DrpyEngine';
 import { Spider } from './Spider';
+
+/** 统一调用结果（drpy / 标准 spider 共用） */
+interface JsCallOut {
+  success: boolean;
+  result: string;
+  error: string;
+}
 
 export class JsSpider extends Spider {
   private initialized: boolean = false;
@@ -38,8 +46,83 @@ export class JsSpider extends Spider {
     super.init(bean);
   }
 
+  /** 是否 drpy 规则源：api 指向 drpy2.min.js 引擎，站点脚本在 ext */
+  private isDrpyMode(): boolean {
+    return DrpyEngine.isDrpyApi(this.siteApi);
+  }
+
+  /**
+   * 加载 drpy 源：引擎脚本来自 api，站点规则脚本来自 ext。
+   * ext 可能是 "url$$$参数" 形式，只取第一段；非 .js 说明该源不是脚本式 drpy。
+   */
+  private async ensureDrpyLoaded(): Promise<boolean> {
+    if (this.initialized && DrpyEngine.isLoaded(this.siteKey)) {
+      return true;
+    }
+    let engineCode: string = '';
+    try {
+      engineCode = await httpGet(this.siteApi);
+    } catch (e) {
+      console.error('[JsSpider] drpy 引擎拉取失败: ' + String(e));
+      return false;
+    }
+    if (engineCode.length === 0) return false;
+
+    let siteCode: string = this.preloadedCode;
+    if (siteCode.length === 0) {
+      const ext: string = this.sourceBean !== null ? this.sourceBean.ext : '';
+      const extUrl: string = ext.split('$$$')[0].trim();
+      if (extUrl.length === 0 || !/\.js(\?|#|$)/i.test(extUrl)) {
+        console.error('[JsSpider] drpy ext 不是脚本地址: ' + ext);
+        return false;
+      }
+      try {
+        siteCode = await httpGet(extUrl);
+      } catch (e) {
+        console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
+        return false;
+      }
+    }
+    if (siteCode.length === 0) return false;
+
+    const res: DrpyEngine.DrpyCallResult = DrpyEngine.loadSource(this.siteKey, engineCode, siteCode);
+    if (!res.success) {
+      console.error('[JsSpider] drpy 初始化失败: ' + res.error);
+      return false;
+    }
+    this.initialized = true;
+    return true;
+  }
+
+  /** 统一调用：drpy 源走 DrpyEngine，标准 spider 走 QuickJsEngine */
+  private callJsResult(method: string, args: Object[]): JsCallOut {
+    if (this.isDrpyMode()) {
+      const r: DrpyEngine.DrpyCallResult = DrpyEngine.call(this.siteKey, method, args);
+      if (!r.success) {
+        console.error('[JsSpider] drpy.' + method + ' 失败: ' + r.error);
+        return { success: false, result: '', error: r.error };
+      }
+      try {
+        const o: Record<string, Object> = JSON.parse(r.data) as Record<string, Object>;
+        const v: Object | undefined = o['v'];
+        if (v === undefined || v === null) {
+          return { success: false, result: '', error: 'null' };
+        }
+        const text: string = typeof v === 'string' ? String(v) : JSON.stringify(v);
+        return { success: true, result: text, error: '' };
+      } catch (e) {
+        return { success: false, result: '', error: String(e) };
+      }
+    }
+    const res = QuickJsEngine.callSpider(this.siteKey, method, JSON.stringify(args));
+    return { success: res.success, result: res.result, error: res.error };
+  }
+
   /** 用 QuickJS native 引擎加载 spider（同步；脚本从 api URL 或 preloadedCode 取） */
   protected async ensureLoaded(): Promise<boolean> {
+    if (this.isDrpyMode()) {
+      return await this.ensureDrpyLoaded();
+    }
     if (this.initialized && QuickJsEngine.isLoaded(this.siteKey)) {
       return true;
     }
@@ -65,7 +148,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = QuickJsEngine.callSpider(this.siteKey, 'home', JSON.stringify([filter]));
+    const result = this.callJsResult('home', [filter]);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -86,7 +169,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = QuickJsEngine.callSpider(this.siteKey, 'homeVod', '[]');
+    const result = this.callJsResult('homeVod', []);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -110,8 +193,7 @@ export class JsSpider extends Spider {
     const extendObj: Record<string, string> = {};
     extend.forEach((v: string, k: string) => { extendObj[k] = v; });
 
-    const args = JSON.stringify([tid, String(pg), true, extendObj]);
-    const result = QuickJsEngine.callSpider(this.siteKey, 'category', args);
+    const result = this.callJsResult('category', [tid, String(pg), true, extendObj]);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -133,7 +215,7 @@ export class JsSpider extends Spider {
     if (!loaded) return '';
 
     const id = ids.length > 0 ? ids[0] : '';
-    const result = QuickJsEngine.callSpider(this.siteKey, 'detail', JSON.stringify([id]));
+    const result = this.callJsResult('detail', [id]);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -155,8 +237,7 @@ export class JsSpider extends Spider {
     if (!loaded) return '';
 
     const page = pg ?? 1;
-    const args = JSON.stringify([key, quick, String(page)]);
-    const result = QuickJsEngine.callSpider(this.siteKey, 'search', args);
+    const result = this.callJsResult('search', [key, quick, String(page)]);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -180,8 +261,7 @@ export class JsSpider extends Spider {
     if (loaded) {
       const config = getApiConfig();
       const vipFlags = config.getVipParseFlags();
-      const args = JSON.stringify([flag, id, vipFlags]);
-      const result = QuickJsEngine.callSpider(this.siteKey, 'play', args);
+      const result = this.callJsResult('play', [flag, id, vipFlags]);
 
       if (result.success && result.result.length > 0) {
         try {
@@ -288,7 +368,7 @@ export class JsSpider extends Spider {
     const loaded = await this.ensureLoaded();
     if (!loaded) return '';
 
-    const result = QuickJsEngine.callSpider(this.siteKey, 'live', JSON.stringify([url]));
+    const result = this.callJsResult('live', [url]);
     if (result.success && result.result.length > 0) {
       try {
         const raw: string = result.result;
@@ -307,6 +387,7 @@ export class JsSpider extends Spider {
   destroy(): void {
     this.initialized = false;
     QuickJsEngine.destroySpider(this.siteKey);
+    DrpyEngine.destroy(this.siteKey);
     super.destroy();
   }
 }

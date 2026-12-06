@@ -6,6 +6,7 @@ import qjs from 'libqjs_napi.so';
 import * as JsBridge from './JsBridge';
 
 let registered: boolean = false;
+const localStore: Map<string, string> = new Map();
 
 export function ensureBridgeRegistered(): void {
   if (registered) return;
@@ -46,6 +47,22 @@ export function ensureBridgeRegistered(): void {
     'md5': (argsJson: string): string => {
       const a: string[] = JSON.parse(argsJson) as string[];
       return JsBridge.nativeMd5(a[0]);
+    },
+    // drpy 的 local 存储（存 cookie 等）。进程内有效；重启后由站点重新获取。
+    'localSet': (argsJson: string): string => {
+      const a: string[] = JSON.parse(argsJson) as string[];
+      localStore.set(a[0] + '|' + a[1], a[2]);
+      return '';
+    },
+    'localGet': (argsJson: string): string => {
+      const a: string[] = JSON.parse(argsJson) as string[];
+      const v: string | undefined = localStore.get(a[0] + '|' + a[1]);
+      return v === undefined ? '' : v;
+    },
+    'localDel': (argsJson: string): string => {
+      const a: string[] = JSON.parse(argsJson) as string[];
+      localStore.delete(a[0] + '|' + a[1]);
+      return '';
     }
   };
   qjs.registerBridge(bridge);
