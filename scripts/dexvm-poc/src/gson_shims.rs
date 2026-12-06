@@ -349,6 +349,33 @@ fn ok_null() -> Result<JValue, NatErr> { Ok(JValue::Null) }
 ///
 /// dexvm 的 shim 类默认没有 superclass，导致 check-cast 到 JsonElement 失败，
 /// 且方法解析不会走父类。注册完 shim 后调用一次。
+/// 给 shim 类补静态字段（如 TimeUnit.SECONDS）—— dexvm 的 shim 类默认没有
+pub fn setup_statics(vm: &mut Vm) {
+    let cases: [(&str, &[&str]); 2] = [
+        ("Ljava/util/concurrent/TimeUnit;",
+         &["SECONDS", "MILLISECONDS", "MINUTES", "HOURS", "DAYS", "MICROSECONDS", "NANOSECONDS"]),
+        ("Ljava/util/concurrent/TimeUnit$1;", &[]),
+    ];
+    for (desc, names) in cases {
+        let Ok(cid) = vm.ensure_class_by_desc(desc) else { continue };
+        let ty = vm.intern(desc);
+        for name in names {
+            let n = vm.intern(name);
+            let need = match vm.classes.get(cid as usize) {
+                Some(c) => !c.static_fields.contains_key(&(n, ty)),
+                None => false,
+            };
+            if !need { continue }
+            if let Some(cls) = vm.classes.get_mut(cid as usize) {
+                let off = cls.statics.len() as u32;
+                cls.static_fields.insert((n, ty), (cid, off));
+                cls.statics.push(JValue::Null);
+                cls.statics_lazy.push(None);   // 必须同步，否则 static_field_get 越界
+            }
+        }
+    }
+}
+
 pub fn setup_inheritance(vm: &mut Vm) {
     let elem = match vm.ensure_class_by_desc("Lcom/google/gson/JsonElement;") {
         Ok(c) => c,
@@ -366,6 +393,19 @@ pub fn setup_inheritance(vm: &mut Vm) {
             }
         }
     }
+    setup_statics(vm);
+    // CatVod 代码会把 JsonArray 直接当 java.util.List 用、JsonObject 当 Map 用，
+    // 补上接口声明才能通过 check-cast
+    for (sub, iface) in [
+        ("Lcom/google/gson/JsonArray;", "Ljava/util/List;"),
+        ("Lcom/google/gson/JsonArray;", "Ljava/lang/Iterable;"),
+        ("Lcom/google/gson/JsonObject;", "Ljava/util/Map;"),
+    ] {
+        let (Ok(c), Ok(i)) = (vm.ensure_class_by_desc(sub), vm.ensure_class_by_desc(iface)) else { continue };
+        if let Some(cls) = vm.classes.get_mut(c as usize) {
+            if !cls.interfaces.contains(&i) { cls.interfaces.push(i); }
+        }
+    }
 }
 
 /// 造任意类的实例并设 payload
@@ -380,6 +420,56 @@ fn alloc_with(vm: &mut Vm, desc: &str, n: Native) -> JValue {
         },
         Err(_) => JValue::Null,
     }
+}
+
+/// JsonArray 当 List 用时的方法
+fn arr_get_obj(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    if args.len() < 2 { return Ok(JValue::Null); }
+    let idx = read_int(vm, args[1]) as usize;
+    match native_of(vm, args[0]) {
+        Some(Native::List(l)) => Ok(l.get(idx).copied().unwrap_or(JValue::Null)),
+        _ => Ok(JValue::Null),
+    }
+}
+
+fn arr_index_of(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    if args.len() < 2 { return Ok(JValue::Int(-1)); }
+    let target = args[1];
+    let tstr = read_str(vm, target);
+    let items = match native_of(vm, args[0]) {
+        Some(Native::List(l)) => l.clone(),
+        _ => return Ok(JValue::Int(-1)),
+    };
+    for (i, it) in items.iter().enumerate() {
+        let same = *it == target || (!tstr.is_empty() && read_str(vm, *it) == tstr);
+        if same { return Ok(JValue::Int(i as i32)); }
+    }
+    Ok(JValue::Int(-1))
+}
+
+fn arr_contains(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let r = arr_index_of(vm, args)?;
+    Ok(JValue::Int(if let JValue::Int(i) = r { (i >= 0) as i32 } else { 0 }))
+}
+
+fn arr_add_obj(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    if args.len() < 2 { return Ok(JValue::Int(0)); }
+    let mut items = match native_of(vm, args[0]) {
+        Some(Native::List(l)) => l.clone(),
+        _ => Vec::new(),
+    };
+    items.push(args[1]);
+    set_list(vm, args[0], items);
+    Ok(JValue::Int(1))
+}
+
+fn arr_to_array(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    let items = match native_of(vm, args[0]) {
+        Some(Native::List(l)) => l.clone(),
+        _ => Vec::new(),
+    };
+    Ok(alloc_with(vm, "[Ljava/lang/Object;",
+        Native::Array(dexvm::vm::object::ArrayData::Obj(items))))
 }
 
 /// JsonArray.iterator() —— 复用 dexvm 的 IterKind::List
@@ -604,6 +694,28 @@ fn gson_builder_self(_vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     Ok(args.get(0).copied().unwrap_or(JValue::Null))
 }
 
+fn json_opt_bool(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
+    // 取不到值时按 Java 语义返回默认值（spider 用它做开关判断）
+    let dflt = matches!(args.get(2).copied(), Some(JValue::Int(1)));
+    let key = args.get(1).copied().map(|k| read_str(vm, k)).unwrap_or_default();
+    let entries = match native_of(vm, args[0]) {
+        Some(Native::Map(e)) => e.clone(),
+        _ => Vec::new(),
+    };
+    let got = entries.iter()
+        .find(|(k, _)| read_str(vm, *k) == key)
+        .map(|(_, v)| read_str(vm, *v));
+    Ok(JValue::Int(match got.as_deref() {
+        Some("true") | Some("1") => 1,
+        Some("false") | Some("0") => 0,
+        _ => dflt as i32,
+    }))
+}
+
+fn gson_new_builder(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(alloc_with(vm, "Lcom/google/gson/GsonBuilder;", Native::Map(Vec::new())))
+}
+
 fn gson_create(vm: &mut Vm, args: &[JValue]) -> Result<JValue, NatErr> {
     let _ = args;
     match vm.ensure_class_by_desc("Lcom/google/gson/Gson;") {
@@ -723,6 +835,8 @@ pub static JSON_SHIMS: &[NativeEntry] = &[
     e!("Lcom/google/gson/Gson;", "fromJson", "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;", true, gson_from_json),
     e!("Lcom/google/gson/Gson;", "fromJson", "(Lcom/google/gson/JsonElement;Ljava/lang/Class;)Ljava/lang/Object;", true, gson_from_json),
     e!("Lcom/google/gson/Gson;", "fromJson", "(Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;", true, gson_from_json),
+    e!("Lcom/google/gson/Gson;", "newBuilder", "()Lcom/google/gson/GsonBuilder;", true, gson_new_builder),
+    e!("Lcom/google/gson/Gson;", "serializeNulls", "()Lcom/google/gson/Gson;", true, type_token_passthrough),
     e!("Lcom/google/gson/GsonBuilder;", "<init>", "()V", true, json_object_init),
     e!("Lcom/google/gson/GsonBuilder;", "create", "()Lcom/google/gson/Gson;", true, gson_create),
     e!("Lcom/google/gson/GsonBuilder;", "serializeNulls", "()Lcom/google/gson/GsonBuilder;", true, gson_builder_self),
@@ -745,7 +859,14 @@ pub static JSON_SHIMS: &[NativeEntry] = &[
     e!("Lcom/google/gson/JsonArray;", "get", "(I)Lcom/google/gson/JsonElement;", true, json_array_get),
     e!("Lcom/google/gson/JsonArray;", "size", "()I", true, json_array_size),
     e!("Lcom/google/gson/JsonArray;", "isEmpty", "()Z", true, json_array_is_empty),
+    e!("Lorg/json/JSONObject;", "optBoolean", "(Ljava/lang/String;Z)Z", true, json_opt_bool),
     e!("Lcom/google/gson/JsonArray;", "iterator", "()Ljava/util/Iterator;", true, json_array_iterator),
+    // JsonArray 当 java.util.List 用的方法（CatVod 会直接 cast）
+    e!("Lcom/google/gson/JsonArray;", "get", "(I)Ljava/lang/Object;", true, arr_get_obj),
+    e!("Lcom/google/gson/JsonArray;", "indexOf", "(Ljava/lang/Object;)I", true, arr_index_of),
+    e!("Lcom/google/gson/JsonArray;", "contains", "(Ljava/lang/Object;)Z", true, arr_contains),
+    e!("Lcom/google/gson/JsonArray;", "add", "(Ljava/lang/Object;)Z", true, arr_add_obj),
+    e!("Lcom/google/gson/JsonArray;", "toArray", "()[Ljava/lang/Object;", true, arr_to_array),
     e!("Lcom/google/gson/JsonArray;", "toString", "()Ljava/lang/String;", true, to_json_str),
     // gson: JsonElement / JsonPrimitive
     e!("Lcom/google/gson/JsonElement;", "getAsString", "()Ljava/lang/String;", true, elem_get_as_string),

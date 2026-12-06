@@ -1,6 +1,7 @@
 //! 自动生成的 TVBox/CatVodSpider 宿主 API noop shim
 //! 来源：custom_spider.jar 的 classes.dex method_ids（外部类引用）
 //! gson / org.json 由 gson_shims.rs、Net 由 net_shims.rs 提供真实实现。
+use dexvm::vm::object::Native;
 use dexvm::vm::native::{NativeEntry, NatErr};
 use dexvm::vm::value::JValue;
 use dexvm::vm::Vm;
@@ -9,6 +10,38 @@ fn shim_void(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JVal
 fn shim_int(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
 fn shim_str(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(vm.alloc_string("")) }
 fn shim_obj(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Null) }
+
+
+// ---- Spider 基类协议方法默认实现（子类未 override 时走这里）----
+fn sp_void(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Null) }
+fn sp_empty_obj(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(vm.alloc_string("{}")) }
+fn sp_home(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(vm.alloc_string("{\"class\":[],\"filters\":{}}"))
+}
+fn sp_category(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(vm.alloc_string("{\"list\":[],\"page\":1,\"pagecount\":1,\"limit\":20,\"total\":0}"))
+}
+fn sp_list(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(vm.alloc_string("{\"list\":[]}")) }
+fn sp_player(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    Ok(vm.alloc_string("{\"parse\":0,\"url\":\"\"}"))
+}
+fn sp_false(_vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> { Ok(JValue::Int(0)) }
+
+fn sp_okhttp(vm: &mut Vm, _args: &[JValue]) -> Result<JValue, NatErr> {
+    let o = match vm.ensure_class_by_desc("Lokhttp3/OkHttpClient;") {
+        Ok(c) => match vm.alloc_instance(c) {
+            Ok(id) => {
+                if let Some(ob) = vm.arena.objects.get_mut(id as usize) {
+                    ob.native = Some(Native::Map(Vec::new()));
+                }
+                JValue::Obj(id)
+            }
+            Err(_) => JValue::Null,
+        },
+        Err(_) => JValue::Null,
+    };
+    Ok(o)
+}
 
 pub static CATVOD_SHIMS: &[NativeEntry] = &[
     NativeEntry { class: "Landroidx/core/content/FileProvider;", name: "getUriForFile", sig: "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;", instance: false, f: shim_obj },
@@ -24,6 +57,19 @@ pub static CATVOD_SHIMS: &[NativeEntry] = &[
     NativeEntry { class: "Lcom/github/catvod/Runtime;", name: "context", sig: "()Landroid/content/Context;", instance: false, f: shim_obj },
     NativeEntry { class: "Lcom/github/catvod/Runtime;", name: "toast", sig: "(Ljava/lang/String;)V", instance: false, f: shim_void },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "<init>", sig: "()V", instance: true, f: shim_void },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "init", sig: "(Landroid/content/Context;Ljava/lang/String;)V", instance: true, f: sp_void },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "homeContent", sig: "(Z)Ljava/lang/String;", instance: true, f: sp_home },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "homeVideoContent", sig: "()Ljava/lang/String;", instance: true, f: sp_list },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "categoryContent", sig: "(Ljava/lang/String;Ljava/lang/String;ZLjava/util/HashMap;)Ljava/lang/String;", instance: true, f: sp_category },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "searchContent", sig: "(Ljava/lang/String;Z)Ljava/lang/String;", instance: true, f: sp_list },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "detailContent", sig: "(Ljava/util/List;)Ljava/lang/String;", instance: true, f: sp_list },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "playerContent", sig: "(Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Ljava/lang/String;", instance: true, f: sp_player },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "action", sig: "(Ljava/lang/String;)Ljava/lang/String;", instance: true, f: sp_empty_obj },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "manualVideoCheck", sig: "()Z", instance: true, f: sp_false },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "isVideoFormat", sig: "(Ljava/lang/String;)Z", instance: true, f: sp_false },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "destroy", sig: "()V", instance: true, f: sp_void },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "client", sig: "()Lokhttp3/OkHttpClient;", instance: true, f: sp_okhttp },
+    NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "client", sig: "()Ljava/lang/Object;", instance: true, f: sp_okhttp },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "danmakuUrl", sig: "(Ljava/lang/String;)Ljava/lang/String;", instance: false, f: shim_str },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "dialog", sig: "(Lorg/json/JSONObject;)Lorg/json/JSONObject;", instance: false, f: shim_obj },
     NativeEntry { class: "Lcom/github/catvod/crawler/Spider;", name: "dialog", sig: "(Lorg/json/JSONObject;Lcom/github/catvod/utils/Dialog$Callback;)Lorg/json/JSONObject;", instance: false, f: shim_obj },
