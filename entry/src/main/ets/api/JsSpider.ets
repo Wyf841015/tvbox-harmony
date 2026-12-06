@@ -27,12 +27,38 @@ import { getApiConfig } from './ApiConfig';
 import * as QuickJsEngine from './QuickJsEngine';
 import * as DrpyEngine from './DrpyEngine';
 import { Spider } from './Spider';
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 
 /** 统一调用结果（drpy / 标准 spider 共用） */
 interface JsCallOut {
   success: boolean;
   result: string;
   error: string;
+}
+
+/** 影视仓 APK 内置的 drpy 引擎脚本：配置 api 形态 ./lib/drpy2.min.js 等 */
+function bundledEngineName(api: string): string {
+  const lower: string = api.toLowerCase();
+  if (lower.indexOf('drpy2') >= 0) return 'js/lib/drpy2.min.js';
+  if (lower.indexOf('drpy') >= 0) return 'js/lib/drpy.min.js';
+  return '';
+}
+
+/** 读 rawfile 里的本地引擎；缺失返回空串交给网络兜底 */
+function loadBundledEngine(fileName: string): string {
+  if (fileName.length === 0) return '';
+  try {
+    const ctx = getContext() as common.UIAbilityContext;
+    const data: Uint8Array = ctx.resourceManager.getRawFileContentSync(fileName);
+    const decoder: util.TextDecoder = new util.TextDecoder('utf-8');
+    const code: string = decoder.decodeToString(data);
+    console.info('[JsSpider] 本地引擎已加载: ' + fileName + ' (' + code.length + ' chars)');
+    return code;
+  } catch (e) {
+    console.warn('[JsSpider] 本地引擎不可用: ' + fileName + ' ' + String(e));
+    return '';
+  }
 }
 
 export class JsSpider extends Spider {
@@ -59,12 +85,15 @@ export class JsSpider extends Spider {
     if (this.initialized && DrpyEngine.isLoaded(this.siteKey)) {
       return true;
     }
-    let engineCode: string = '';
-    try {
-      engineCode = await httpGet(this.siteApi);
-    } catch (e) {
-      console.error('[JsSpider] drpy 引擎拉取失败: ' + String(e));
-      return false;
+    // 优先用 APK 内置的引擎脚本（影视仓 assets/js/lib），网络作兜底
+    let engineCode: string = loadBundledEngine(bundledEngineName(this.siteApi));
+    if (engineCode.length === 0) {
+      try {
+        engineCode = await httpGet(this.siteApi);
+      } catch (e) {
+        console.error('[JsSpider] drpy 引擎拉取失败: ' + String(e));
+        return false;
+      }
     }
     if (engineCode.length === 0) return false;
 
