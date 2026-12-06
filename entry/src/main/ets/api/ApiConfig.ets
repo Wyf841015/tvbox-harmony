@@ -736,7 +736,14 @@ export class ApiConfig {
     // 冷启动读回上次生成的规则
     loadPersistedRules(filesDir);
 
-    const all: SourceBean[] = this.getSources();
+    // 必须遍历「全部源」，不能用 getSources()——后者会按「隐藏空源」把已判成
+    // 空源的过滤掉。而 Guard 源恰恰因为没规则早就被判成空源了，用 getSources()
+    // 会拿到空列表，missing 为空，函数 36ms 就返回 false，规则永远生成不出来。
+    const all: SourceBean[] = [];
+    for (const k of this.sourceKeyList) {
+      const sb = this.sourceBeanList.get(k);
+      if (sb !== undefined) all.push(sb);
+    }
     const missing: SourceBean[] = [];
     for (const b of all) {
       if (!b.api.startsWith('csp_')) continue;
@@ -746,6 +753,8 @@ export class ApiConfig {
       if (hasGuardRule(b)) continue;
       missing.push(b);
     }
+    hilog.info(0x0001, 'YSC', 'ensureGuardRules: 全部源 %{public}d, 待补规则 %{public}d',
+      all.length, missing.length);
     if (missing.length === 0) return false;
 
     hilog.info(0x0001, 'YSC', 'ensureGuardRules: 缺规则的 Guard 源 %{public}d 个', missing.length);
