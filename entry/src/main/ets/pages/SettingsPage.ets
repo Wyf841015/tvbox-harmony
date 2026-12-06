@@ -16,6 +16,7 @@ import { OrientationManager, OrientMode } from '../utils/OrientationManager';
 import { display } from '@kit.ArkUI';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 interface ToastOptions {
   message: string;
   duration?: number;
@@ -46,12 +47,16 @@ interface SelectRowParam {
   onSelect: (index: number) => void;
 }
 
+const PROJECT_URL: string = 'https://github.com/yuppiesnotzhuhao/TvBoxHarmony';
+const ISSUES_URL: string = PROJECT_URL + '/issues';
+
 const DOMAIN: number = 0x0007;
 const TAG: string = 'SettingsPage';
 
 @Entry
 @Component
 struct SettingsPage {
+  @State settingsTab: number = 0;  // 0通用 1数据 2赞助 3关于
   @State configUrl: string = '';
   @State failedConfigUrls: string[] = [];
   @State topSafe: number = 0;
@@ -1063,6 +1068,162 @@ struct SettingsPage {
   }
 
   @Builder
+  SettingsTabBar() {
+    Row() {
+      ForEach(['通用', '数据', '赞助', '关于'], (label: string, index: number) => {
+        Column() {
+          Text(label)
+            .fontSize(DS.categoryFont(this.bp))
+            .fontColor(index === this.settingsTab ? Palette.accent() : Palette.textSecondary(this.isDark))
+            .fontWeight(index === this.settingsTab ? FontWeight.Medium : FontWeight.Normal)
+            .maxLines(1)
+          Row()
+            .width(index === this.settingsTab ? DS.indicatorWidth : 0)
+            .height(DS.indicatorHeight)
+            .borderRadius(DS.indicatorHeight / 2)
+            .backgroundColor(Palette.accent())
+            .margin({ top: 6 })
+        }
+        .layoutWeight(1)
+        .padding({ top: 6, bottom: 6 })
+        .accessibilityDescription(label)
+        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+        .onClick(() => { this.settingsTab = index; })
+      }, (label: string, index: number): string => 'settab_' + label)
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20 })
+    .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
+    .margin({ bottom: 12 })
+  }
+
+  private copyText(text: string, tip: string): void {
+    try {
+      const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      pasteboard.getSystemPasteboard().setData(data).then(() => {
+        promptAction.showToast({ message: tip });
+      }).catch(() => {
+        promptAction.showToast({ message: '复制失败' });
+      });
+    } catch (e) {
+      promptAction.showToast({ message: '复制失败' });
+    }
+  }
+
+  @Builder
+  SponsorPanel() {
+    Column({ space: 12 }) {
+      this.GroupTitle('支持项目')
+      Column({ space: 10 }) {
+        Text('鸿视是开源项目，你的每一次 Star 与反馈都是持续维护的动力。')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .width('100%')
+        Row() {
+          SymbolGlyph($r('sys.symbol.star'))
+            .fontSize(20)
+            .fontColor([Palette.accent()])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          Text('复制项目地址去 Star')
+            .fontSize(DS.bodyFont(this.bp))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .layoutWeight(1)
+            .margin({ left: 10 })
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([Palette.textTertiary(this.isDark)])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width('100%')
+        .height(DS.settingRowHeight(this.bp))
+        .padding({ left: 16, right: 16 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => this.copyText(PROJECT_URL, '项目地址已复制'))
+
+        Row() {
+          SymbolGlyph($r('sys.symbol.square_and_pencil'))
+            .fontSize(20)
+            .fontColor([Palette.accent()])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          Text('复制反馈地址')
+            .fontSize(DS.bodyFont(this.bp))
+            .fontColor(Palette.textPrimary(this.isDark))
+            .layoutWeight(1)
+            .margin({ left: 10 })
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([Palette.textTertiary(this.isDark)])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width('100%')
+        .height(DS.settingRowHeight(this.bp))
+        .padding({ left: 16, right: 16 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => this.copyText(ISSUES_URL, '反馈地址已复制'))
+      }
+      .width('100%')
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+      .padding({ top: 16, bottom: 16 })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  AboutPanel() {
+    Column({ space: 12 }) {
+      this.GroupTitle('关于')
+      Column() {
+        this.AboutRow()
+      }
+      .width('100%')
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+
+      this.GroupTitle('版权与原项目')
+      Column({ space: 8 }) {
+        Text('鸿视（TvBoxHarmony）基于 yuppiesnotzhuhao/TvBoxHarmony 适配 HarmonyOS NEXT 移植。')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .width('100%')
+        Text('原项目采用 Apache License 2.0 开源协议；本项目沿用同一协议，版权归原作者及贡献者所有。')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .width('100%')
+        Row() {
+          Text('复制原项目地址')
+            .fontSize(DS.bodyFont(this.bp))
+            .fontColor(Palette.accent())
+            .layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([Palette.textTertiary(this.isDark)])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width('100%')
+        .height(DS.settingRowHeight(this.bp))
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => this.copyText(PROJECT_URL, '原项目地址已复制'))
+      }
+      .width('100%')
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+
+      this.GroupTitle('更多')
+      Column() {
+        this.SettingRow({ label: '赞助支持', subtitle: 'Star 与反馈', value: '', isPill: false, action: (): void => { this.settingsTab = 2; } })
+        this.RowDivider()
+        this.SettingRow({ label: '问题反馈', subtitle: 'GitHub Issues', value: '', isPill: false, action: (): void => { this.copyText(ISSUES_URL, '反馈地址已复制'); } })
+      }
+      .width('100%')
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+    }
+    .width('100%')
+  }
+
+  @Builder
   SelectMenu(options: string[], current: string, onSelect: (index: number) => void) {
     // 自定义弹出菜单，跟随应用深色/浅色模式
     Column() {
@@ -1228,8 +1389,9 @@ struct SettingsPage {
               .margin({ bottom: 12 })
               .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -8 })).animation({ duration: 220, curve: Curve.EaseOut }))
             }
-            // 通用
-            this.GroupTitle('通用')
+            this.SettingsTabBar()
+            if (this.settingsTab === 0) {
+              this.GroupTitle('通用')
             Column() {
               this.SettingSelectRow({ label: '显示设置', subtitle: '深色 / 浅色 / 跟随系统', value: ThemeManager.modeLabel(this.themeMode), options: ['跟随系统', '浅色', '深色'], onSelect: (index: number): void => { this.setThemeByIndex(index); } })
               this.RowDivider()
@@ -1239,8 +1401,8 @@ struct SettingsPage {
             .borderRadius(16)
             .margin({ left: 20, right: 20, bottom: 18 })
 
-            // 数据
-            this.GroupTitle('数据')
+            } else if (this.settingsTab === 1) {
+              this.GroupTitle('数据')
             Column() {
               this.SettingRow({ label: '配置地址', subtitle: '订阅配置的URL', value: this.getConfigUrlDisplay(), isPill: false, action: (): void => { this.openConfigUrlDialog(); } })
               this.RowDivider()
@@ -1262,15 +1424,11 @@ struct SettingsPage {
             .borderRadius(16)
             .margin({ left: 20, right: 20, bottom: 18 })
 
-            // 关于
-            this.GroupTitle('关于')
-            Column() {
-              this.AboutRow()
+            } else if (this.settingsTab === 2) {
+              this.SponsorPanel()
+            } else {
+              this.AboutPanel()
             }
-            .backgroundColor(Palette.surface(this.isDark))
-            .borderRadius(16)
-            .margin({ left: 20, right: 20, bottom: 18 })
-
             // 底部留白
             Column()
               .width('100%')

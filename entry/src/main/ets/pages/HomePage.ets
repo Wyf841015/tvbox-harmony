@@ -677,11 +677,11 @@ struct HomePage {
     Row() {
       // 品牌标识：色块 + 应用名（影视类 App 的视觉锤）
       Row({ space: 8 }) {
-        Row()
-          .width(20)
-          .height(20)
+        Image($r('app.media.app_icon'))
+          .width(28)
+          .height(28)
           .borderRadius(8)
-          .backgroundColor(Palette.accent())
+          .objectFit(ImageFit.Cover)
         Text('鸿视')
           .fontSize(DS.titleFont(this.bp) - 4)
           .fontColor(Palette.textPrimary(this.isDark))
@@ -854,8 +854,8 @@ struct HomePage {
       Column() {
         Column() {
           this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
-          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
+          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
           this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
         }
@@ -880,8 +880,8 @@ struct HomePage {
       Row() {
         Row() {
           this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
-          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
+          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
           this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
           this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
         }
