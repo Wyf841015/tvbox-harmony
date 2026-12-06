@@ -124,10 +124,39 @@ drpy2.min.js 是 ESM，QuickJS 里没有模块解析器，需要预处理：
 | `模板` / `gbkTool` | 模板库 / GBK 解码 | 空壳（用到再补） |
 | `NODERSA` / `OcrApi` | RSA / OCR demo 代码引用 | 空壳（引擎顶层 demo 会碰） |
 
-## 已知未覆盖
+## 已补齐的两项
 
-- `req` 返回的 `headers` 是空对象，需要读响应头（cookie 回写）的站点会缺数据。
-  要补需要 C++ 侧 `__napiHttp` 支持返回 headers。
-- 部分站点脚本（如 `cilixiong.js`）在 QuickJS 上报
-  `SyntaxError: redeclaration of 'd'` —— 站点脚本自身在同一作用域重复声明，
-  后续需要按站点做预处理。
+### 响应头（cookie 回写）
+
+C++ 侧新增 `__napiHttpFull(url, optsJson)` → `{code, headers, content}`，
+`req()` 优先用它；同时 `fetchUrl` 现在会真正带上 `opts.headers`（之前硬编码
+`User-Agent`/`Accept`，豆瓣这类要 `Referer` 的 API 直接拿不到数据），
+并支持 POST body。
+
+请求头里主动跳过 `accept-encoding` —— 本层不做解压，带上会让响应体变二进制乱码。
+
+### 站点规则 `var` 声明冲突
+
+`cilixiong.js` 这类站点在 `推荐`/`一级` 的 `js:` 字段里写了 `var d = []`，
+而引擎 `categoryParse` 自己已经 `let d=[]` —— **var 与同作用域 let 同名直接
+SyntaxError**（QuickJS 报 `redeclaration of 'd'`，V8 报
+`Identifier 'd' has already been declared`）。整个 category 挂掉。
+
+`sanitizeSiteCode()` 在 init 前把 js: 规则块里的
+`var d|url|p|input|MY_CATE|MY_PAGE|MY_FL|TYPE|desc` 去掉 `var`（变成对引擎
+已有变量的赋值）。注意 `js:` 一般写在模板字符串里，反引号在 `js:` **之前**
+（`` `js: ...` ``），正则方向别写反。
+
+修复效果（cilixiong.js）：
+
+| | 修复前 | 修复后 |
+|---|---|---|
+| HOME | — | `class=25`（电影/剧集/豆瓣Top250/IMDB Top250…）|
+| CAT | `SyntaxError: redeclaration of 'd'` | 正常执行（站点不可达时返回 drpy 占位）|
+
+对不使用 `js:` 字段的站点（ddys / 豆瓣）零影响，长度不变。
+
+## 站点可达性说明
+
+`ddys.pro` / `www.cilixiong.com` 在当前网络环境不可达，`HOME class=0` 是网络
+问题不是代码问题；`frodo.douban.com`（豆瓣 API）可达，用它做端到端基准。

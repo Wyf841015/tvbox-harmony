@@ -22,6 +22,8 @@
 #include <unistd.h>
 #include <cstring>
 #include <cstdlib>
+#include <cctype>
+#include <cstdio>
 #include <sys/time.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/entropy.h>
@@ -73,9 +75,117 @@ napi_value napiString(napi_env env, const std::string &s) {
     return out;
 }
 
+/** JSON 字符串转义（用于把响应体塞进 JSON 返回） */
+std::string escapeJson(const std::string &s) {
+    std::string out;
+    out.reserve(s.length() + 32);
+    for (size_t i = 0; i < s.length(); i++) {
+        unsigned char c = (unsigned char)s[i];
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char b[8];
+                    snprintf(b, sizeof(b), "\\u%04x", c);
+                    out += b;
+                } else {
+                    out += (char)c;
+                }
+        }
+    }
+    return out;
+}
+
+/** 从扁平 JSON 取字符串字段（optionsJson 用；不处理嵌套对象） */
+std::string jsonField(const std::string &json, const std::string &key) {
+    std::string pat = "\"" + key + "\"";
+    size_t p = json.find(pat);
+    if (p == std::string::npos) return "";
+    size_t c = json.find(':', p + pat.length());
+    if (c == std::string::npos) return "";
+    size_t i = c + 1;
+    while (i < json.length() && (json[i] == ' ' || json[i] == '\t')) i++;
+    if (i >= json.length()) return "";
+    if (json[i] == '"') {
+        std::string out;
+        size_t j = i + 1;
+        while (j < json.length()) {
+            if (json[j] == '\\' && j + 1 < json.length()) {
+                char e = json[j + 1];
+                if (e == 'n') out += '\n';
+                else if (e == 'r') out += '\r';
+                else if (e == 't') out += '\t';
+                else out += e;
+                j += 2;
+                continue;
+            }
+            if (json[j] == '"') break;
+            out += json[j];
+            j++;
+        }
+        return out;
+    }
+    size_t j = i;
+    while (j < json.length() && json[j] != ',' && json[j] != '}') j++;
+    return json.substr(i, j - i);
+}
+
+/**
+ * 把 optionsJson 里的 headers 对象转成 HTTP 头行。
+ * 跳过 accept-encoding —— 本层不做解压，带上会让响应体变二进制乱码。
+ */
+std::string jsonHeaders(const std::string &json) {
+    size_t p = json.find("\"headers\"");
+    if (p == std::string::npos) return "";
+    size_t ob = json.find('{', p);
+    if (ob == std::string::npos) return "";
+    int depth = 0;
+    size_t cb = std::string::npos;
+    for (size_t i = ob; i < json.length(); i++) {
+        if (json[i] == '{') depth++;
+        else if (json[i] == '}') { depth--; if (depth == 0) { cb = i; break; } }
+    }
+    if (cb == std::string::npos) return "";
+    std::string block = json.substr(ob + 1, cb - ob - 1);
+    std::string out;
+    size_t i = 0;
+    while (i < block.length()) {
+        size_t q1 = block.find('"', i);
+        if (q1 == std::string::npos) break;
+        size_t q2 = block.find('"', q1 + 1);
+        if (q2 == std::string::npos) break;
+        std::string k = block.substr(q1 + 1, q2 - q1 - 1);
+        size_t colon = block.find(':', q2);
+        if (colon == std::string::npos) break;
+        size_t q3 = block.find('"', colon);
+        if (q3 == std::string::npos) break;
+        std::string v;
+        size_t q4 = q3 + 1;
+        while (q4 < block.length()) {
+            if (block[q4] == '\\' && q4 + 1 < block.length()) { v += block[q4 + 1]; q4 += 2; continue; }
+            if (block[q4] == '"') break;
+            v += block[q4];
+            q4++;
+        }
+        std::string lower;
+        for (size_t z = 0; z < k.length(); z++) lower += (char)tolower((unsigned char)k[z]);
+        if (!k.empty() && lower != "headers" && lower != "accept-encoding" &&
+            lower != "content-length" && lower != "connection" && lower != "host") {
+            out += k + ": " + v + "\r\n";
+        }
+        i = q4 + 1;
+    }
+    return out;
+}
+
 // 前向声明：QuickJS C 回调与 NAPI 导出共用的辅助函数
 static std::string doBridgeCall(napi_env env, const std::string &name, const std::string &argsJson);
 static std::string doHttpSync(napi_env env, const std::string &url, const std::string &optionsJson);
+static std::string doHttpFullJson(const std::string &url, const std::string &optionsJson);
 
 /** QuickJS 全局函数：__napiBridge(name, argsJson) */
 static JSValue JsNativeBridge(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
@@ -103,14 +213,29 @@ static JSValue JsNativeHttp(JSContext *ctx, JSValueConst this_val, int argc, JSV
     return JS_NewString(ctx, out.c_str());
 }
 
-/** 在新建的 QuickJS 上下文里注册 __napiBridge / __napiHttp */
+/** QuickJS 全局函数：__napiHttpFull(url, optionsJson) → {code, headers, content} */
+static JSValue JsNativeHttpFull(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    if (argc < 1) return JS_NewString(ctx, "{}");
+    const char *u = JS_ToCString(ctx, argv[0]);
+    const char *o = argc > 1 ? JS_ToCString(ctx, argv[1]) : nullptr;
+    napi_env env = static_cast<napi_env>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx)));
+    std::string out;
+    if (u && env) out = doHttpFullJson(u, o ? o : "{}");
+    if (u) JS_FreeCString(ctx, u);
+    if (o) JS_FreeCString(ctx, o);
+    return JS_NewString(ctx, out.c_str());
+}
+
+/** 在新建的 QuickJS 上下文里注册 __napiBridge / __napiHttp / __napiHttpFull */
 static void registerQuickJsBridge(JSContext *ctx, napi_env env) {
     JS_SetRuntimeOpaque(JS_GetRuntime(ctx), env);
     JSValue b = JS_NewCFunction(ctx, JsNativeBridge, "__napiBridge", 2);
     JSValue h = JS_NewCFunction(ctx, JsNativeHttp, "__napiHttp", 2);
+    JSValue f = JS_NewCFunction(ctx, JsNativeHttpFull, "__napiHttpFull", 2);
     JSValue g = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, g, "__napiBridge", b);
     JS_SetPropertyStr(ctx, g, "__napiHttp", h);
+    JS_SetPropertyStr(ctx, g, "__napiHttpFull", f);
     JS_FreeValue(ctx, g);
 }
 
@@ -186,13 +311,22 @@ static int tlsRecv(void *ctx, unsigned char *buf, size_t len) {
 }
 
 /** 同步请求：tls=true 走 mbedtls，否则明文 socket */
-static std::string fetchUrl(const std::string &hostport, const std::string &host,
-                            const std::string &port, const std::string &path, bool tls) {
+struct HttpResponse {
+    int code = 0;
+    std::string headers;
+    std::string body;
+};
+
+static HttpResponse fetchUrl(const std::string &hostport, const std::string &host,
+                             const std::string &port, const std::string &path, bool tls,
+                             const std::string &method, const std::string &extraHeaders,
+                             const std::string &reqBody) {
+    HttpResponse hr;
     struct addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo *res = nullptr;
-    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return "";
+    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return hr;
     int fd = -1;
     for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
         fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
@@ -205,7 +339,7 @@ static std::string fetchUrl(const std::string &hostport, const std::string &host
         close(fd); fd = -1;
     }
     freeaddrinfo(res);
-    if (fd < 0) return "";
+    if (fd < 0) return hr;
 
     mbedtls_ssl_context ssl{};
     mbedtls_ssl_config conf{};
@@ -242,8 +376,13 @@ static std::string fetchUrl(const std::string &hostport, const std::string &host
     }
 
     {
-        std::string req = "GET " + path + " HTTP/1.1\r\nHost: " + hostport +
-                          "\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+        std::string m = method.empty() ? "GET" : method;
+        std::string req = m + " " + path + " HTTP/1.1\r\nHost: " + hostport + "\r\n";
+        req += "User-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: close\r\n";
+        if (!extraHeaders.empty()) req += extraHeaders;
+        if (!reqBody.empty()) req += "Content-Length: " + std::to_string(reqBody.length()) + "\r\n";
+        req += "\r\n";
+        if (!reqBody.empty()) req += reqBody;
         const unsigned char *p = (const unsigned char *)req.c_str();
         size_t left = req.length();
         while (left > 0) {
@@ -261,6 +400,11 @@ static std::string fetchUrl(const std::string &hostport, const std::string &host
         }
         size_t pos = resp.find("\r\n\r\n");
         if (pos == std::string::npos) goto cleanup;
+        hr.headers = resp.substr(0, pos);
+        {
+            size_t sp = hr.headers.find(' ');
+            if (sp != std::string::npos) hr.code = atoi(hr.headers.c_str() + sp + 1);
+        }
         std::string body = resp.substr(pos + 4);
         if (resp.find("Transfer-Encoding: chunked") != std::string::npos ||
             resp.find("transfer-encoding: chunked") != std::string::npos) {
@@ -280,7 +424,8 @@ static std::string fetchUrl(const std::string &hostport, const std::string &host
         }
         if (tlsReady) mbedtls_ssl_close_notify(&ssl);
         close(fd);
-        return body;
+        hr.body = body;
+        return hr;
     }
 cleanup:
     if (tlsReady) mbedtls_ssl_free(&ssl);
@@ -291,13 +436,14 @@ cleanup:
         mbedtls_x509_crt_free(&cacert);
     }
     close(fd);
-    return "";
+    return hr;
 }
 
-static std::string doHttpSync(napi_env env, const std::string &url, const std::string &optionsJson) {
+static HttpResponse doHttpFull(const std::string &url, const std::string &optionsJson) {
+    HttpResponse hr;
     bool tls = url.rfind("https://", 0) == 0;
     const std::string prefix = tls ? "https://" : "http://";
-    if (url.rfind(prefix, 0) != 0) return "";
+    if (url.rfind(prefix, 0) != 0) return hr;
     std::string rest = url.substr(prefix.length());
     size_t slash = rest.find('/');
     std::string hostport = slash == std::string::npos ? rest : rest.substr(0, slash);
@@ -308,7 +454,48 @@ static std::string doHttpSync(napi_env env, const std::string &url, const std::s
         host = hostport.substr(0, colon);
         port = hostport.substr(colon + 1);
     }
-    return fetchUrl(hostport, host, port, path, tls);
+    std::string method = jsonField(optionsJson, "method");
+    std::string body = jsonField(optionsJson, "body");
+    if (body.empty()) body = jsonField(optionsJson, "data");
+    std::string hdrs = jsonHeaders(optionsJson);
+    return fetchUrl(hostport, host, port, path, tls, method, hdrs, body);
+}
+
+static std::string doHttpSync(napi_env env, const std::string &url, const std::string &optionsJson) {
+    (void)env;
+    return doHttpFull(url, optionsJson).body;
+}
+
+/** 完整响应：{code, headers:{k:v}, content} —— 给 drpy 的 req(url,obj) 用 */
+static std::string doHttpFullJson(const std::string &url, const std::string &optionsJson) {
+    HttpResponse hr = doHttpFull(url, optionsJson);
+    std::string hdrJson = "{";
+    bool first = true;
+    size_t p = 0;
+    while (p < hr.headers.length()) {
+        size_t eol = hr.headers.find("\r\n", p);
+        if (eol == std::string::npos) break;
+        std::string line = hr.headers.substr(p, eol - p);
+        p = eol + 2;
+        size_t c = line.find(':');
+        if (c == std::string::npos) continue;
+        std::string k = line.substr(0, c);
+        std::string v = line.substr(c + 1);
+        while (!v.empty() && (v[0] == ' ' || v[0] == '\t')) v.erase(0, 1);
+        std::string lower;
+        for (size_t z = 0; z < k.length(); z++) lower += (char)tolower((unsigned char)k[z]);
+        if (lower == "set-cookie" && hdrJson.length() > 1) {
+            // 多个 Set-Cookie 合并成一条（drpy 侧按 ; 拆分用）
+            hdrJson += ",\"Set-Cookie\":\"" + escapeJson(v) + "\"";
+            continue;
+        }
+        if (!first) hdrJson += ",";
+        hdrJson += "\"" + escapeJson(k) + "\":\"" + escapeJson(v) + "\"";
+        first = false;
+    }
+    hdrJson += "}";
+    return "{\"code\":" + std::to_string(hr.code) + ",\"headers\":" + hdrJson +
+           ",\"content\":\"" + escapeJson(hr.body) + "\"}";
 }
 
 napi_value Create(napi_env env, napi_callback_info info) {
