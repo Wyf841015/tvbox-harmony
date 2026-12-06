@@ -12,6 +12,8 @@ mod jdk_shims;
 mod okhttp_shims;
 #[path = "../dex_annots.rs"]
 mod dex_annots;
+#[path = "../jsoup_shims.rs"]
+mod jsoup_shims;
 
 use dexvm::vm::value::JValue;
 use dexvm::{Context, SandboxOptions};
@@ -95,8 +97,12 @@ fn main() {
         dex_annots::install(m);
     }
     let mut ctx = Context::new_with(&data, SandboxOptions::allow_all()).expect("ctx");
+    // e0.j 在 payload 里既有 HTTP 工具方法、又有 Jsoup.parse（t）。
+    // 只覆盖 t 而不整类 shim：先 ensure 让 DEX 字节码加载，register_native
+    // 才会走 already 分支去覆盖 dispatch 里的 (name,sig)。
+    let _ = ctx.vm().ensure_class_by_desc("Lcom/github/catvod/spider/merge/e0/j;");
     ctx.register_natives(&[android_shims::ANDROID_SHIMS,
-        jdk_shims::JDK_SHIMS, okhttp_shims::OKHTTP_SHIMS, catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS])
+        jdk_shims::JDK_SHIMS, okhttp_shims::OKHTTP_SHIMS, catvod_shims::CATVOD_SHIMS, gson_shims::JSON_SHIMS, net_shims::NET_SHIMS, jsoup_shims::JSOUP_SHIMS])
         .expect("shims");
     jdk_shims::preload_classes(ctx.vm());
     gson_shims::setup_inheritance(ctx.vm());
