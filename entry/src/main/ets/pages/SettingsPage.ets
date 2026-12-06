@@ -85,6 +85,8 @@ struct SettingsPage {
   @State statusBusy: boolean = false;
   @State statusOnlyFail: boolean = false;
   @State statusDone: number = 0;
+  @State guardPrepareText: string = '';
+  @State guardPreparing: boolean = false;
   @State configUrl: string = '';
   @State failedConfigUrls: string[] = [];
   @State topSafe: number = 0;
@@ -1267,11 +1269,73 @@ struct SettingsPage {
     }
   }
 
+  /**
+   * 后台准备 Guard 规则：不阻塞当前检测，就绪后补测 Guard 源。
+   *
+   * 首次运行要下载 jar（约 1MB）+ 解密 + 抽 DEX + 探测站点，之后 jar 走缓存、
+   * 规则走持久化，冷启动直接读回，几乎无耗时。
+   */
+  private startGuardPrepare(guardKeys: string[]): void {
+    if (this.guardPreparing) { return; }
+    this.guardPreparing = true;
+    this.guardPrepareText = `后台解析 ${guardKeys.length} 个 Guard 源规则…`;
+    hilog.info(0x0001, 'YSC', 'Guard 源 %{public}d 个，后台准备规则', guardKeys.length);
+    (async (): Promise<void> => {
+      try {
+        const ctx = getContext(this) as common.UIAbilityContext;
+        if (ctx === undefined || ctx === null) { return; }
+        const generated: boolean = await getApiConfig().ensureGuardRules(ctx.filesDir);
+        this.guardPrepareText = '';
+        hilog.info(0x0001, 'YSC', 'Guard 规则准备结束, 有新规则=%{public}s', generated ? 'true' : 'false');
+        if (generated) {
+          // 规则就绪，补测这些源
+          await this.scanKeys(guardKeys, true);
+        }
+      } catch (e) {
+        this.guardPrepareText = '';
+        hilog.error(0x0001, 'YSC', 'Guard 规则准备失败: %{public}s', formatError(e));
+      } finally {
+        this.guardPreparing = false;
+      }
+    })();
+  }
+
   private async scanAllSources(): Promise<void> {
     if (this.statusBusy) { return; }
     this.statusBusy = true;
     this.statusDone = 0;
+
     const keys: string[] = getApiConfig().getSourceKeys();
+
+    // csp_*Guard 源在没规则时必然失败（jar 里只有 .dex，没有规则就落到
+    // CspSpider 解 jar 找 JS，必然返空）。规则生成要下载 jar + 解密 +
+    // 抽 1206 类 DEX + 探测站点，几十秒级，绝不能阻塞整轮检测。
+    //
+    // 所以：先照常检测所有源（Guard 源这轮多半失败），同时后台准备规则；
+    // 规则就绪后自动补测 Guard 源，用户无需手动重来。
+    // 注意：早期把这段放进了 probeEmptySources，而实际检测走的是本方法，
+    // 所以那段代码从没被执行过。
+    const guardKeys: string[] = [];
+    for (const k of keys) {
+      const b = getApiConfig().getSource(k);
+      if (b !== undefined && b !== null && b.api.startsWith('csp_') && b.jar.length > 0) {
+        guardKeys.push(k);
+      }
+    }
+    if (guardKeys.length > 0) {
+      this.startGuardPrepare(guardKeys);
+    }
+
+    await this.scanKeys(keys, false);
+  }
+
+  /**
+   * 检测一批源。
+   * @param isSupplement true = Guard 规则就绪后的补测：只刷新状态，
+   *        不改首页源、不重写空源集合（避免补测结果覆盖已有的正确判定）
+   */
+  private async scanKeys(keys: string[], isSupplement: boolean): Promise<void> {
+    if (keys.length === 0) { return; }
     const CONCURRENCY: number = 12;
     let cursor: number = 0;
     const workers: Promise<void>[] = [];
@@ -1305,19 +1369,30 @@ struct SettingsPage {
     };
     for (let i: number = 0; i < count; i++) { workers.push(worker()); }
     await Promise.all(workers);
-    this.statusBusy = false;
-    // 写入检测结果：失败的源标记为"空源"（开启空源过滤后自动隐藏），
-    // 首个成功的源设为首页，保证加载配置后直接看到可用内容。
-    const cfg = getApiConfig();
-    // 只有检测出至少一个可用源时才写入空源集合，避免检测异常时把全部源都隐藏导致首页无内容
-    if (okKeys.length > 0) {
-      await cfg.setEmptySourceKeys(badKeys);
-      await cfg.setHomeSource(okKeys[0]);
-      this.currentSourceKey = okKeys[0];
+    if (!isSupplement) {
+      this.statusBusy = false;
+      // 写入检测结果：失败的源标记为"空源"（开启空源过滤后自动隐藏），
+      // 首个成功的源设为首页，保证加载配置后直接看到可用内容。
+      const cfg = getApiConfig();
+      // 只有检测出至少一个可用源时才写入空源集合，避免检测异常时把全部源都隐藏导致首页无内容
+      if (okKeys.length > 0) {
+        await cfg.setEmptySourceKeys(badKeys);
+        await cfg.setHomeSource(okKeys[0]);
+        this.currentSourceKey = okKeys[0];
+      }
+      promptAction.showToast({
+        message: '检测完成：可用 ' + okKeys.length + ' / 失败 ' + badKeys.length
+      } as ToastOptions);
+    } else if (okKeys.length > 0) {
+      // 补测：规则就绪后这些源能用了，把它们从空源集合里移除
+      const cfg = getApiConfig();
+      const cur: string[] = cfg.getEmptySourceKeys();
+      const rest: string[] = cur.filter((k: string): boolean => okKeys.indexOf(k) < 0);
+      await cfg.setEmptySourceKeys(rest);
+      promptAction.showToast({
+        message: `Guard 规则就绪：${okKeys.length} 个源现已可用`
+      } as ToastOptions);
     }
-    promptAction.showToast({
-      message: '检测完成：可用 ' + okKeys.length + ' / 失败 ' + badKeys.length
-    } as ToastOptions);
   }
 
   /** 对当前源跑一遍 home → category → detail → search，结果自动写入诊断记录 */
@@ -1360,6 +1435,12 @@ struct SettingsPage {
           .fontSize(18)
           .fontColor(Palette.textPrimary(this.isDark))
           .fontWeight(FontWeight.Bold)
+        if (this.guardPrepareText.length > 0) {
+          Text(this.guardPrepareText)
+            .fontSize(DS.smallFont(this.bp) - 1)
+            .fontColor(Palette.textSecondary(this.isDark))
+            .width('100%')
+        }
         Text(this.statusBusy
           ? '检测中 ' + this.statusDone + ' / ' + this.statusItems.length
           : '共 ' + this.statusItems.length + ' 个源' + (this.statusOnlyFail ? '（仅失败）' : ''))
@@ -1367,7 +1448,7 @@ struct SettingsPage {
           .fontColor(Palette.textSecondary(this.isDark))
 
         Row({ space: 8 }) {
-          Button(this.statusBusy ? '检测中…' : '检测全部源')
+          Button(this.guardPrepareText.length > 0 ? '准备规则…' : (this.statusBusy ? '检测中…' : '检测全部源'))
             .fontSize(DS.smallFont(this.bp))
             .enabled(!this.statusBusy)
             .onClick((): void => { this.scanAllSources(); })
@@ -2322,7 +2403,7 @@ struct SettingsPage {
             }
 
             Row() {
-              Button(this.statusBusy ? '检测中…' : '立即检测')
+              Button(this.guardPrepareText.length > 0 ? '准备规则…' : (this.statusBusy ? '检测中…' : '立即检测'))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(Palette.textPrimary(this.isDark))

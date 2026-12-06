@@ -335,13 +335,19 @@ export class GuardAutoRule {
       res.error = 'jar 地址非法: ' + jarUrl;
       return res;
     }
-    let jarBytes: Uint8Array;
-    try {
-      jarBytes = await httpGetBytes(cleanUrl);
-      log.push(`下载 jar: ${jarBytes.length} 字节`);
-    } catch (e) {
-      res.error = 'jar 下载失败: ' + String(e);
-      return res;
+    // jar 缓存：payload 极少变，命中就跳过下载（1MB × 每次生成）
+    const jarCachePath = this.workDir + '/src.jar';
+    let jarBytes: Uint8Array = readIfExists(jarCachePath);
+    if (jarBytes.length > 100000) {
+      log.push(`复用缓存 jar: ${jarBytes.length} 字节`);
+    } else {
+      try {
+        jarBytes = await httpGetBytes(cleanUrl);
+        log.push(`下载 jar: ${jarBytes.length} 字节`);
+      } catch (e) {
+        res.error = 'jar 下载失败: ' + String(e);
+        return res;
+      }
     }
 
     // ── 2. 解 jar，拿 payload ──
@@ -406,7 +412,19 @@ export class GuardAutoRule {
     log.push(`有线索的类: ${hints.length}`);
 
     // ── 6. 逐个站点探测 ──
+    // 限制数量和总时长：站点多的时候全探要几分钟，用户点完检测等不起。
+    // 剩余的下次再探（新生成的规则会持久化，下次只探缺的）。
+    const startedAt: number = Date.now();
+    let probed: number = 0;
     for (const h of hints) {
+      if (probed >= MAX_PROBE_SITES) {
+        log.push(`已达单次探测上限 ${MAX_PROBE_SITES} 个，剩余留待下次`);
+        break;
+      }
+      if (Date.now() - startedAt > MAX_GENERATE_MS) {
+        log.push(`已达单次时长上限，停止探测`);
+        break;
+      }
       if (!isSiteSpider(h.cls)) continue;
       const site = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
       if (site === undefined) continue;
@@ -416,6 +434,7 @@ export class GuardAutoRule {
       for (const s of h.selectors) cands.push(s);
       for (const s of h.urlTemplates) cands.push(s);
 
+      probed++;
       const api = 'csp_' + name + 'Guard';
 
       // ── 路线 1：JSON API ──
@@ -558,6 +577,11 @@ export async function regenerateAllGuardRules(sources: SourceBean[], workDir: st
 
 /** 运行时规则的持久化文件名（放在 App filesDir 下） */
 const RUNTIME_RULES_FILE: string = 'guard_runtime_rules.json';
+
+/** 单次生成最多探测多少个站点（125 个全探要几分钟，用户等不了） */
+const MAX_PROBE_SITES: number = 40;
+/** 单次生成总时长上限（毫秒），超时就带着已生成的结果返回 */
+const MAX_GENERATE_MS: number = 150000;
 
 /**
  * 启动时把上次生成的规则读回来并注册。
