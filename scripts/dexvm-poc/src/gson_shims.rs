@@ -374,6 +374,24 @@ pub fn setup_statics(vm: &mut Vm) {
             }
         }
     }
+    // java.io.File 的静态字段（spider 用 File.separator 拼路径）
+    for (name, val) in [("separator", "/"), ("pathSeparator", ":")] {
+        let Ok(cid) = vm.ensure_class_by_desc("Ljava/io/File;") else { continue };
+        let ty = vm.intern("Ljava/lang/String;");
+        let n = vm.intern(name);
+        let need = match vm.classes.get(cid as usize) {
+            Some(c) => !c.static_fields.contains_key(&(n, ty)),
+            None => false,
+        };
+        if !need { continue }
+        let sval = vm.alloc_string(val);
+        if let Some(cls) = vm.classes.get_mut(cid as usize) {
+            let off = cls.statics.len() as u32;
+            cls.static_fields.insert((n, ty), (cid, off));
+            cls.statics.push(sval);
+            cls.statics_lazy.push(None);
+        }
+    }
 }
 
 pub fn setup_inheritance(vm: &mut Vm) {

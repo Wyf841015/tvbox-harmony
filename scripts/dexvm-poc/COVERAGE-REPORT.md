@@ -24,15 +24,15 @@
 
 ## 三、逐类实测结果
 
-测试样本：66 个类（4 个 jar 中与配置类名匹配、且 DEX 内真实存在的全部类）
+测试样本：70 个类（4 个 jar 中与配置类名匹配、且 DEX 内真实存在的全部类；custom_spider 采用逐类独立进程，避免单源卡死拖累全局）
 
 | 方法 | 通过 | 通过率 |
 |---|---|---|
-| `init(Context, String)` | 45/66 (68%) |
-| `homeContent(Z)` | 40/66 (60%) |
-| `categoryContent(...)` | 32/66 (48%) |
-| `searchContent(...)` | 32/66 (48%) |
-| `detailContent(List)` | 33/66 (50%) |
+| `init(Context, String)` | 45/70 (64%) | |
+| `homeContent(Z)` | 40/70 | |
+| `categoryContent(...)` | 33/70 | |
+| `searchContent(...)` | 32/70 | |
+| `detailContent(List)` | 33/70 | |
 | **返回实质数据（home > 50B）** | **14 个源** | — |
 
 ### 有实质 homeContent 数据的源
@@ -68,7 +68,10 @@
 | 6 | `javax.net.ssl` 整族缺失 | SSLSocketFactory/SSLContext/X509TrustManager/SSLSocket/HttpsURLConnection | **65 处报错清零**，cat 5 → 16 |
 | 7 | 外部类从未 ensure → `class not found` | `preload_classes()` 预创建 50 个外部类 | 全局 |
 | 8 | `TimeUnit.SECONDS` 等静态字段缺失 | `setup_statics()` 注入（statics + statics_lazy 必须同步） | 消除 panic |
-| 9 | `String.contains` 等方法 / `URLEncoder` / `Character.isWhitespace` | 逐个补 | 零散 |
+| 9 | `Charset.forName("UTF-8")` | 覆盖 Charset 入口，宽容返回 UTF-8 | **15 处 charset 报错清零** |
+| 10 | `java.io.File.separator` 静态字段 | `setup_statics` 注入（注意 `setup_statics` 定义在 gson_shims.rs，改错文件会静默失效） | **5 处 separator 报错清零** |
+| 11 | `StringReader.markSupported` / `String(byte[], charset)` | 补构造与 Reader 方法 | 深层链路 |
+| 12 | `String.contains` 等方法 / `URLEncoder` / `Character.isWhitespace` | 逐个补 | 零散 |
 
 ## 五、结论：能否满足解析要求
 
