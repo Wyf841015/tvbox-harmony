@@ -191,14 +191,14 @@ export struct NetworkImage {
           .height('100%')
           .objectFit(this.imageFit)
           .borderRadius(this.radius)
-          .backgroundColor('#1A1A1A')
+          .backgroundColor($r('app.color.comp_background_card'))
           .syncLoad(false)
           .onError(() => { this.useNativeImage = false; })
       } else {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#1A1A1A')
+          .backgroundColor($r('app.color.comp_background_card'))
           .borderRadius(this.radius)
       }
     }

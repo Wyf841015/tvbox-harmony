@@ -161,7 +161,7 @@ struct FavoritePage {
                 .aspectRatio(0.72)
 
                 Text(rec.name)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(Palette.textPrimary(this.isDark))
                   .maxLines(1)
                   .textAlign(TextAlign.Center)

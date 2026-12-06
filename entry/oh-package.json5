@@ -1,8 +1,8 @@
 {
   "modelVersion": "6.1.1",
   "name": "entry",
-  "version": "1.0.4",
-  "description": "影视仓 entry module",
+  "version": "0.1.0",
+  "description": "鸿视 entry module",
   "main": "",
   "author": "",
   "license": "Apache-2.0",

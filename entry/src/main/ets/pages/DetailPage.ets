@@ -15,6 +15,7 @@ import { VodCard } from '../components/VodCard';
 import { NetworkImage } from '../components/NetworkImage';
 import { LoadingIndicator } from '../components/LoadingIndicator';
 import { EmptyState } from '../components/EmptyState';
+import { SeriesDataSource } from '../components/SeriesDataSource';
 import { CollectRepository, HistoryRepository, HistoryRecord } from '../data/Database';
 import { formatError } from '../utils/HttpUtil';
 import { Breakpoint, BP_SM, BP_MD, BP_LG, getBreakpoint, isWide, getBottomSafeAreaVp, getTopSafeAreaVp, getTopSafeAreaSync, getLeftSafeAreaVp, getRightSafeAreaVp } from '../utils/ScreenAdapter';
@@ -55,6 +56,8 @@ struct DetailPage {
   @State topInset: number = 0;
   @State leftInset: number = 0;
   @State rightInset: number = 0;
+  /** 剧集 LazyForEach 数据源；状态变化时必须 setData */
+  private seriesDS: SeriesDataSource = new SeriesDataSource();
   private displayListener: ((id: number) => void) | null = null;
   private foldListener: ((s: display.FoldStatus) => void) | null = null;
 
@@ -214,9 +217,11 @@ struct DetailPage {
       if (info && info.seriesFlags.length > 0) {
         this.vodInfo = info;
         this.currentFlagIndex = 0;
+        this.seriesDS.setData(this.getCurrentSeries());
       } else {
         if (info) {
           this.vodInfo = info;
+          this.seriesDS.setData(this.getCurrentSeries());
         }
         this.loading = false;
         await this.startAggregateSearch();
@@ -332,10 +337,12 @@ struct DetailPage {
 
   onFlagClick(index: number) {
     this.currentFlagIndex = index;
+    this.seriesDS.setData(this.getCurrentSeries());
   }
 
   toggleReverse() {
     this.reverseSort = !this.reverseSort;
+    this.seriesDS.setData(this.getCurrentSeries());
   }
 
   goPlayer(epIndex: number) {
@@ -487,10 +494,10 @@ struct DetailPage {
       if (this.vodInfo && this.vodInfo.note.length > 0) {
         Text(this.vodInfo.note)
           .fontSize(12)
-          .fontColor('#FFFFFF')
-          .backgroundColor('#CC000000')
+          .fontColor($r('app.color.font_on_brand'))
+          .backgroundColor($r('app.color.scrim'))
           .padding({ left: 6, right: 6, top: 3, bottom: 3 })
-          .borderRadius(6)
+          .borderRadius(8)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ left: 6, bottom: 6 })
@@ -498,7 +505,7 @@ struct DetailPage {
     }
     .width(this.breakpoint === BP_SM ? 200 : 230)
     .height(this.breakpoint === BP_SM ? 280 : 300)
-    .backgroundColor(this.isDark ? '#1C1C1E' : '#E9EAEE')
+    .backgroundColor($r('app.color.comp_background_chip'))
     .borderRadius(8)
   }
 
@@ -621,13 +628,18 @@ struct DetailPage {
     Row({ space: 10 }) {
       Text('立即播放')
         .fontSize(this.breakpoint === BP_SM ? 16 : 20)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.font_on_brand'))
         .backgroundColor(Palette.accent())
         .borderRadius(8)
         .layoutWeight(this.breakpoint === BP_LG ? 0 : 1)
         .width(this.breakpoint === BP_LG ? 260 : undefined)
         .height(40)
         .textAlign(TextAlign.Center)
+        .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+        .stateStyles({
+          pressed: { opacity: 0.6 },
+          disabled: { opacity: 0.4 }
+        })
         .onClick(() => {
           const seriesList = this.getCurrentSeries();
           if (seriesList.length > 0) {
@@ -648,9 +660,14 @@ struct DetailPage {
       .width(this.breakpoint === BP_LG ? 260 : undefined)
       .height(40)
       .borderRadius(8)
-      .backgroundColor(this.isDark ? '#2C2C2E' : '#E9EAEE')
+      .backgroundColor($r('app.color.comp_background_chip'))
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+      .stateStyles({
+        pressed: { opacity: 0.6 },
+        disabled: { opacity: 0.4 }
+      })
       .onClick(() => this.toggleCollect())
     }
     .width('100%')
@@ -666,6 +683,11 @@ struct DetailPage {
           .fontColor([Palette.textPrimary(this.isDark)])
           .renderingStrategy(SymbolRenderingStrategy.SINGLE)
           .margin({ left: 16 })
+          .accessibilityDescription('返回上一页')
+          .stateStyles({
+            pressed: { opacity: 0.6 },
+            disabled: { opacity: 0.4 }
+          })
           .onClick(() => this.goBack())
 
         Text(this.aggregateMode ? this.getSearchKeyword() : (this.vodInfo ? this.vodInfo.name : this.name))
@@ -734,13 +756,18 @@ struct DetailPage {
                     .fontSize(DS.bodyFont(this.breakpoint))
                     .fontColor(index === this.currentFlagIndex ? Palette.accent() : Palette.textPrimary(this.isDark))
                     .fontWeight(index === this.currentFlagIndex ? FontWeight.Bold : FontWeight.Normal)
-                    .backgroundColor(this.isDark ? '#2C2C2E' : '#E9EAEE')
+                    .backgroundColor($r('app.color.comp_background_chip'))
                     .borderRadius(8)
                     .height(36)
                     .padding({ left: 14, right: 14 })
                     .textAlign(TextAlign.Center)
                     .maxLines(1)
                     .margin({ right: 8 })
+                    .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+                    .stateStyles({
+                      pressed: { opacity: 0.6 },
+                      disabled: { opacity: 0.4 }
+                    })
                     .onClick(() => this.onFlagClick(index))
                 }, (flag: VodSeriesFlag, index: number): string => flag.name + index)
               }
@@ -755,12 +782,17 @@ struct DetailPage {
             Text(this.reverseSort ? '倒序' : '正序')
               .fontSize(DS.bodyFont(this.breakpoint))
               .fontColor(Palette.textPrimary(this.isDark))
-              .backgroundColor(this.isDark ? '#2C2C2E' : '#E9EAEE')
+              .backgroundColor($r('app.color.comp_background_chip'))
               .borderRadius(8)
               .height(36)
               .textAlign(TextAlign.Center)
               .padding({ left: 14, right: 14 })
               .margin({ left: 8 })
+              .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+              .stateStyles({
+                pressed: { opacity: 0.6 },
+                disabled: { opacity: 0.4 }
+              })
               .onClick(() => this.toggleReverse())
           }
           .width('100%')
@@ -769,23 +801,23 @@ struct DetailPage {
 
           // 剧集网格：5列
           Grid() {
-            ForEach(this.getCurrentSeries(), (series: VodSeries, index: number) => {
+            LazyForEach(this.seriesDS, (series: VodSeries, index: number) => {
               GridItem() {
                 Stack({ alignContent: Alignment.Center }) {
                   // 底层：圆角边框背景
                   Row() {}
                     .width('100%')
                     .height('100%')
-                    .backgroundColor(this.isDark ? '#2C2C2E' : '#E9EAEE')
-                    .borderRadius(10)
+                    .backgroundColor($r('app.color.comp_background_chip'))
+                    .borderRadius(8)
                   // 进度填充：根据播放比例从左向右填充
                   if (this.getEpProgressFraction(this.reverseSort ? this.getCurrentSeries().length - 1 - index : index) > 0) {
                     Row() {
                       Row()
                         .width((this.getEpProgressFraction(this.reverseSort ? this.getCurrentSeries().length - 1 - index : index) * 100) + '%')
                         .height('100%')
-                        .backgroundColor(this.isDark ? '#553B82FF' : '#553B82FF')
-                        .borderRadius(10)
+                        .backgroundColor($r('app.color.brand_container'))
+                        .borderRadius(8)
                     }
                     .width('100%')
                     .height('100%')
@@ -803,9 +835,13 @@ struct DetailPage {
                 }
                 .width('100%')
                 .height(50)
-                .borderRadius(10)
+                .borderRadius(8)
                 .clip(true)
               }
+              .stateStyles({
+                pressed: { opacity: 0.6 },
+                disabled: { opacity: 0.4 }
+              })
               .onClick(() => {
                 const realIndex = this.reverseSort ? this.getCurrentSeries().length - 1 - index : index;
                 this.goPlayer(realIndex);

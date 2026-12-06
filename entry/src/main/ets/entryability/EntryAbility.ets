@@ -1,3 +1,4 @@
+import { ColorHex } from '../utils/ColorHex';
 import { AbilityConstant, UIAbility, Want, ConfigurationConstant, Configuration } from '@kit.AbilityKit';
 import { ThemeManager } from '../utils/ThemeManager';
 import { PreferencesUtil, setPreferencesContext } from '../utils/PreferencesUtil';
@@ -72,10 +73,10 @@ export default class EntryAbility extends UIAbility {
   private updateSystemBarContentColor(isDark: boolean): void {
     if (!this.mainWindow) return;
     const barProps: window.SystemBarProperties = {
-      statusBarColor: '#00000000',
-      navigationBarColor: '#00000000',
-      statusBarContentColor: isDark ? '#FFFFFF' : '#000000',
-      navigationBarContentColor: isDark ? '#FFFFFF' : '#000000'
+      statusBarColor: ColorHex.transparent,
+      navigationBarColor: ColorHex.transparent,
+      statusBarContentColor: isDark ? ColorHex.white : ColorHex.black,
+      navigationBarContentColor: isDark ? ColorHex.white : ColorHex.black
     };
     this.mainWindow.setWindowSystemBarProperties(barProps).catch((e: Object) => {
       hilog.error(DOMAIN, 'EntryAbility', 'setWindowSystemBarProperties failed: %{public}s', JSON.stringify(e) ?? '');

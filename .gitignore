@@ -16,3 +16,5 @@ local.properties
 /config_remote*.json
 /source_probe*.json
 /source_probe_report.txt
+__pycache__/
+*.pyc

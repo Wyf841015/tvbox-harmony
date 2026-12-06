@@ -45,29 +45,36 @@ export class ThemeManager {
   }
 }
 
-/** 语义化配色：按 isDark 返回对应色值 */
+/**
+ * 语义化配色 —— 全部走 color token，深浅色由系统 colorMode 自动切换。
+ *
+ * 改造说明（HarmonyOS 7 规范）：以前这里返回硬编码色值、靠 isDark 三元切换，
+ * 现在返回 app.color.* 资源引用，base/dark 两套同名 key，系统自动取。
+ * isDark 参数保留是为了不动 316 个调用点，方法内部已不再需要它。
+ */
 export class Palette {
+  /** 旧接口保留（个别地方还要拼字符串） */
   static pick(isDark: boolean, dark: string, light: string): string {
     return isDark ? dark : light;
   }
-  /** 页面主背景（纯黑/纯白） */
-  static bg(isDark: boolean): string { return isDark ? '#000000' : '#FFFFFF'; }
+  /** 页面主背景 */
+  static bg(isDark: boolean): Resource { return $r('app.color.background_primary'); }
   /** 卡片/面板背景 */
-  static surface(isDark: boolean): string { return isDark ? '#1C1C1E' : '#F2F3F5'; }
+  static surface(isDark: boolean): Resource { return $r('app.color.comp_background_card'); }
   /** 卡片描边 */
-  static border(isDark: boolean): string { return isDark ? '#2A2A2C' : '#E5E6EA'; }
+  static border(isDark: boolean): Resource { return $r('app.color.border_divider'); }
   /** 主文字 */
-  static textPrimary(isDark: boolean): string { return isDark ? '#FFFFFF' : '#1A1A1A'; }
+  static textPrimary(isDark: boolean): Resource { return $r('app.color.font_primary'); }
   /** 次要文字 */
-  static textSecondary(isDark: boolean): string { return isDark ? '#8A8FA6' : '#6A6F80'; }
+  static textSecondary(isDark: boolean): Resource { return $r('app.color.font_secondary'); }
   /** 更弱文字/箭头 */
-  static textTertiary(isDark: boolean): string { return isDark ? '#6A7089' : '#9AA0AE'; }
-  /** 强调色（品牌蓝，两种模式通用） */
-  static accent(): string { return '#8E8E93'; }
+  static textTertiary(isDark: boolean): Resource { return $r('app.color.font_tertiary'); }
+  /** 强调色（品牌蓝，规范 brand） */
+  static accent(): Resource { return $r('app.color.brand'); }
   /** 顶部栏背景 */
-  static topBar(isDark: boolean): string { return isDark ? '#14FFFFFF' : '#0D000000'; }
-  /** 悬浮玻璃背景（深色=透黑 / 浅色=透白） */
-  static glass(isDark: boolean): string { return isDark ? '#40000000' : '#40FFFFFF'; }
+  static topBar(isDark: boolean): Resource { return $r('app.color.top_bar'); }
+  /** 悬浮玻璃背景 */
+  static glass(isDark: boolean): Resource { return $r('app.color.glass'); }
   /** 悬浮玻璃描边 */
-  static glassBorder(isDark: boolean): string { return isDark ? '#33FFFFFF' : '#33000000'; }
+  static glassBorder(isDark: boolean): Resource { return $r('app.color.glass_border'); }
 }

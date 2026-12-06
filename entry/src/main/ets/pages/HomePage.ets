@@ -678,7 +678,7 @@ struct HomePage {
             .margin({ left: 4 })
         }
         .padding({ left: 0, right: 8, top: 4, bottom: 4 })
-        .borderRadius(10)
+        .borderRadius(8)
         .bindMenu(this.SourceSwitchMenu())
       }
     }
@@ -738,7 +738,7 @@ struct HomePage {
               .maxLines(1)
             if (item.filters.length > 0) {
               SymbolGlyph((index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-                .fontSize(11)
+                .fontSize(12)
                 .fontColor([index === this.currentTidIndex ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark)])
                 .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                 .margin({ left: 4 })
@@ -770,7 +770,7 @@ struct HomePage {
         .fontColor([Palette.textPrimary(this.isDark)])
         .renderingStrategy(SymbolRenderingStrategy.SINGLE)
       Text(label)
-        .fontSize(11)
+        .fontSize(12)
         .fontColor(Palette.textSecondary(this.isDark))
     }
     .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -801,7 +801,7 @@ struct HomePage {
         .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
         .borderRadius(32)
         .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-        .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
+        .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
       }
       .width('100%')
       .height('100%')
@@ -827,7 +827,7 @@ struct HomePage {
         .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
         .borderRadius(32)
         .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-        .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
+        .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
@@ -931,8 +931,8 @@ struct HomePage {
                     .fontSize(this.isFilterSelected(filter.key, key) ? DS.smallFont(this.bp) + 1 : DS.smallFont(this.bp))
                     .fontWeight(this.isFilterSelected(filter.key, key) ? FontWeight.Bold : FontWeight.Normal)
                     .fontColor(this.isFilterSelected(filter.key, key) ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark))
-                    .backgroundColor(this.isFilterSelected(filter.key, key) ? (this.isDark ? '#33FFFFFF' : '#22000000') : (this.isDark ? '#2C2C2E' : '#E9EAEE'))
-                    .borderRadius(14)
+                    .backgroundColor(this.isFilterSelected(filter.key, key) ? ($r('app.color.glass_border')) : ($r('app.color.comp_background_chip')))
+                    .borderRadius(16)
                     .padding({ left: 14, right: 14, top: 6, bottom: 6 })
                     .margin({ right: 8, bottom: 8 })
                     .onClick(() => { this.onFilterSelect(filter.key, key); })
@@ -957,8 +957,8 @@ struct HomePage {
         Text('重置')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textSecondary(this.isDark))
-          .backgroundColor(this.isDark ? '#22FFFFFF' : '#11000000')
-          .borderRadius(14)
+          .backgroundColor($r('app.color.overlay_subtle'))
+          .borderRadius(16)
           .padding({ left: 18, right: 18, top: 8, bottom: 8 })
           .margin({ right: 10 })
           .onClick(() => {
@@ -971,7 +971,7 @@ struct HomePage {
           .fontWeight(FontWeight.Bold)
           .fontColor(Palette.textPrimary(this.isDark))
           .backgroundColor(Palette.accent())
-          .borderRadius(14)
+          .borderRadius(16)
           .padding({ left: 22, right: 22, top: 8, bottom: 8 })
           .onClick(() => { this.applyFilter(); })
       }
@@ -986,7 +986,7 @@ struct HomePage {
     .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
     .border({ width: 1, color: Palette.glassBorder(this.isDark) })
     .borderRadius(20)
-    .shadow({ radius: 24, color: this.isDark ? '#66000000' : '#22000000', offsetY: 6 })
+    .shadow({ radius: 24, color: $r('app.color.overlay_subtle'), offsetY: 6 })
   }
 
   private filterKeys(filter: SortFilter): string[] {
@@ -1082,7 +1082,7 @@ struct HomePage {
               .fontColor(Palette.textPrimary(this.isDark))
               .backgroundColor(Palette.glass(this.isDark))
               .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
-              .borderRadius(24)
+              .borderRadius(20)
               .border({ width: 1, color: Palette.glassBorder(this.isDark) })
               .padding({ left: 32, right: 32, top: 12, bottom: 12 })
               .animation({ duration: 180, curve: Curve.EaseOut })
@@ -1139,7 +1139,7 @@ struct HomePage {
               .color(Palette.textPrimary(this.isDark))
             Text('加载更多...')
               .fontSize(12)
-              .fontColor('#999999')
+              .fontColor($r('app.color.font_secondary'))
               .margin({ left: 8 })
           }
           .width('100%')
@@ -1174,7 +1174,7 @@ struct HomePage {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.media_overlay'))
           .onClick(() => { this.closeFilter(); })
           .transition(TransitionEffect.opacity(0).animation({ duration: 200, curve: Curve.EaseOut }))
 

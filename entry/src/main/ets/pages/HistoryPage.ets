@@ -158,9 +158,9 @@ struct HistoryPage {
                   }
                   if (rec.epName.length > 0) {
                     Text(rec.epName)
-                      .fontSize(11)
+                      .fontSize(12)
                       .fontColor(Palette.textPrimary(this.isDark))
-                      .backgroundColor('#99000000')
+                      .backgroundColor($r('app.color.media_gradient_start'))
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                       .borderRadius(4)
                       .margin({ left: 4, bottom: 4 })
@@ -172,7 +172,7 @@ struct HistoryPage {
                 .aspectRatio(0.72)
 
                 Text(rec.name)
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(Palette.textPrimary(this.isDark))
                   .maxLines(1)
                   .textAlign(TextAlign.Center)

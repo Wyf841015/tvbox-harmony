@@ -3,6 +3,7 @@
  * 全屏播放器 + 左侧频道列表 + 右上角频道号 + 底部控制栏
  * 修复: 播放器切换频道重新加载 / 按键事件 / onError / loading状态 / 生命周期清理
  */
+import { ColorHex } from '../utils/ColorHex';
 import { router, promptAction } from '@kit.ArkUI';
 import { LiveChannelItem, LiveChannelGroup } from '../model/LiveChannel';
 import { parseLiveContent } from '../api/LiveParser';
@@ -1366,7 +1367,7 @@ struct LivePlayPage {
       .width('100%')
       .height('100%')
       .clip(true)
-      .backgroundColor('#000000')
+      .backgroundColor($r('app.color.media_background'))
       .onAreaChange((_o: Area, n: Area) => { this.containerW = n.width as number; this.containerH = n.height as number; })
       .gesture(
         GestureGroup(GestureMode.Parallel,
@@ -1404,19 +1405,19 @@ struct LivePlayPage {
         Column({ space: 8 }) {
           Text('直播加载失败')
             .fontSize(18)
-            .fontColor('#FF4444')
+            .fontColor($r('app.color.warning'))
             .fontWeight(FontWeight.Bold)
           Text(this.errorMsg)
-            .fontSize(13)
-            .fontColor('#BBFFFFFF')
+            .fontSize(14)
+            .fontColor($r('app.color.media_text_secondary'))
             .textAlign(TextAlign.Center)
             .maxLines(3)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text('重试')
             .fontSize(14)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.media_text'))
             .backgroundColor(Palette.accent())
-            .borderRadius(6)
+            .borderRadius(8)
             .padding({ left: 24, right: 24, top: 10, bottom: 10 })
             .margin({ top: 12 })
             .onClick(() => this.loadLiveContent())
@@ -1429,7 +1430,7 @@ struct LivePlayPage {
       if (this.showChannelNumInput) {
         Text(this.channelNumInput)
           .fontSize(96)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.media_text'))
           .fontWeight(FontWeight.Bold)
           .position({ x: '100%', y: 20 })
           .markAnchor({ x: '100%', y: 0 })
@@ -1443,7 +1444,7 @@ struct LivePlayPage {
           // Group list (categories) - width ~220vp
           Column() {
             Text('频道分类')
-              .fontSize(15)
+              .fontSize(16)
               .fontColor(Palette.textPrimary(this.isDark))
               .fontWeight(FontWeight.Bold)
               .height(44)
@@ -1456,7 +1457,7 @@ struct LivePlayPage {
                     .fontSize(14)
                     .fontColor(gIndex === this.browsingGroupIndex ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark))
                     .fontWeight(gIndex === this.browsingGroupIndex ? FontWeight.Bold : FontWeight.Normal)
-                    .backgroundColor(gIndex === this.browsingGroupIndex ? (this.isDark ? '#22FFFFFF' : '#22000000') : '#00000000')
+                    .backgroundColor(gIndex === this.browsingGroupIndex ? ($r('app.color.overlay_subtle')) : $r('app.color.transparent'))
                     .height(48)
                     .width('100%')
                     .textAlign(TextAlign.Center)
@@ -1483,7 +1484,7 @@ struct LivePlayPage {
           // Channel list within selected group - width ~300vp
           Column() {
             Text(this.getBrowsingGroup()?.groupName ?? '')
-              .fontSize(15)
+              .fontSize(16)
               .fontColor(Palette.textPrimary(this.isDark))
               .fontWeight(FontWeight.Bold)
               .height(44)
@@ -1502,16 +1503,16 @@ struct LivePlayPage {
                       .layoutWeight(1)
                     if (item.sourceNum > 1) {
                       Text(String(item.sourceNum))
-                        .fontSize(11)
+                        .fontSize(12)
                         .fontColor(Palette.textSecondary(this.isDark))
-                        .backgroundColor(this.isDark ? '#22FFFFFF' : '#22000000')
+                        .backgroundColor($r('app.color.overlay_subtle'))
                         .borderRadius(4)
                         .padding({ left: 4, right: 4, top: 1, bottom: 1 })
                     }
                   }
                   .width('100%')
                   .height(48)
-                  .backgroundColor((this.browsingGroupIndex === this.currentGroupIndex && cIndex === this.currentChannelIndex) ? (this.isDark ? '#22FFFFFF' : '#22000000') : '#00000000')
+                  .backgroundColor((this.browsingGroupIndex === this.currentGroupIndex && cIndex === this.currentChannelIndex) ? ($r('app.color.overlay_subtle')) : $r('app.color.transparent'))
                   .borderRadius(8)
                   .padding({ left: 8, right: 8 })
                   .alignItems(VerticalAlign.Center)
@@ -1539,7 +1540,7 @@ struct LivePlayPage {
           Column()
             .layoutWeight(1)
             .height('100%')
-            .backgroundColor('#01000000')
+            .backgroundColor($r('app.color.transparent'))
             .onClick(() => this.toggleChannelList())
         }
         .width('100%')
@@ -1560,7 +1561,7 @@ struct LivePlayPage {
             Row() {
               SymbolGlyph($r('sys.symbol.chevron_left'))
                 .fontSize(24)
-                .fontColor(['#FFFFFF'])
+                .fontColor([$r('app.color.media_text')])
                 .renderingStrategy(SymbolRenderingStrategy.SINGLE)
             }
             .width(44)
@@ -1568,11 +1569,12 @@ struct LivePlayPage {
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .accessibilityDescription('退出播放')
             .onClick(() => this.exitPlayback())
 
             Text('直播')
               .fontSize(18)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.media_text'))
               .fontWeight(FontWeight.Bold)
               .margin({ left: 8 })
 
@@ -1586,14 +1588,14 @@ struct LivePlayPage {
             }
 
             Text(this.netSpeed)
-              .fontSize(13)
-              .fontColor('#BBFFFFFF')
+              .fontSize(14)
+              .fontColor($r('app.color.media_text_secondary'))
               .margin({ right: 12 })
 
             // 投屏按钮（AVCastPicker）：系统默认投播图标，支持 DLNA / Cast+
             AVCastPicker({
-              normalColor: '#FFFFFF',
-              activeColor: Palette.accent(),
+              normalColor: ColorHex.white,
+              activeColor: this.isDark ? ColorHex.brandDark : ColorHex.brand,
               sessionType: 'video',
               onStateChange: (state: AVCastPickerState): void => {
                 if (state === AVCastPickerState.STATE_APPEARING) {
@@ -1618,7 +1620,7 @@ struct LivePlayPage {
           .alignItems(VerticalAlign.Center)
           .linearGradient({
             direction: GradientDirection.Bottom,
-            colors: [['#99000000', 0.0], ['#00000000', 1.0]]
+            colors: [[$r('app.color.media_gradient_start'), 0.0], [$r('app.color.transparent'), 1.0]]
           })
 
           Blank()
@@ -1626,46 +1628,48 @@ struct LivePlayPage {
           // Bottom control bar: gradient #99000000 to transparent (bottom to top)
           Row() {
             SymbolGlyph(this.isPlaying ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'))
-              .fontSize(26)
-              .fontColor(['#FFFFFF'])
+              .fontSize(24)
+              .fontColor([$r('app.color.media_text')])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               .width(44)
               .height(44)
+              .accessibilityDescription(this.isPlaying ? '暂停' : '播放')
               .onClick(() => this.togglePlay())
 
             SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(22)
-              .fontColor(['#FFFFFF'])
+              .fontSize(24)
+              .fontColor([$r('app.color.media_text')])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               .width(44)
               .height(44)
+              .accessibilityDescription('重播当前频道')
               .onClick(() => this.playCurrentChannel())
 
             Text(this.channelName)
-              .fontSize(15)
-              .fontColor('#FFFFFF')
+              .fontSize(16)
+              .fontColor($r('app.color.media_text'))
               .margin({ left: 12 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
             Text(this.getScaleModeText())
-              .fontSize(13)
-              .fontColor('#FFFFFF')
-              .backgroundColor('#66000000')
-              .border({ width: 1, color: '#CCFFFFFF' })
-              .borderRadius(14)
+              .fontSize(14)
+              .fontColor($r('app.color.media_text'))
+              .backgroundColor($r('app.color.media_overlay'))
+              .border({ width: 1, color: $r('app.color.media_text_tertiary') })
+              .borderRadius(16)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .margin({ right: 8 })
               .onClick(() => this.onScaleModeClick())
 
             // 选择线路按钮：常显（无多线路时亦可展示）
             Text('线路' + (this.sourceNum > 1 ? ' ' + (this.sourceIndex + 1) + '/' + this.sourceNum : ''))
-              .fontSize(13)
-              .fontColor(this.showLinePicker ? Palette.accent() : '#FFFFFF')
-              .backgroundColor('#66000000')
-              .border({ width: 1, color: this.showLinePicker ? Palette.accent() : '#CCFFFFFF' })
-              .borderRadius(14)
+              .fontSize(14)
+              .fontColor(this.showLinePicker ? Palette.accent() : $r('app.color.media_text'))
+              .backgroundColor($r('app.color.media_overlay'))
+              .border({ width: 1, color: this.showLinePicker ? Palette.accent() : $r('app.color.media_text_tertiary') })
+              .borderRadius(16)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .margin({ right: 8 })
               .onClick(() => {
@@ -1682,11 +1686,11 @@ struct LivePlayPage {
               })
 
             Text('超时' + (this.timeoutEnabled ? this.timeoutSec + 's' : '关'))
-              .fontSize(13)
-              .fontColor(this.showTimeoutPicker ? Palette.accent() : '#FFFFFF')
-              .backgroundColor('#66000000')
-              .border({ width: 1, color: this.showTimeoutPicker ? Palette.accent() : '#CCFFFFFF' })
-              .borderRadius(14)
+              .fontSize(14)
+              .fontColor(this.showTimeoutPicker ? Palette.accent() : $r('app.color.media_text'))
+              .backgroundColor($r('app.color.media_overlay'))
+              .border({ width: 1, color: this.showTimeoutPicker ? Palette.accent() : $r('app.color.media_text_tertiary') })
+              .borderRadius(16)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .margin({ right: 8 })
               .onClick(() => {
@@ -1699,11 +1703,11 @@ struct LivePlayPage {
               })
 
             Text('直播源')
-              .fontSize(13)
-              .fontColor(this.showLiveSourceDialog ? Palette.accent() : '#FFFFFF')
-              .backgroundColor('#66000000')
-              .border({ width: 1, color: this.showLiveSourceDialog ? Palette.accent() : '#CCFFFFFF' })
-              .borderRadius(14)
+              .fontSize(14)
+              .fontColor(this.showLiveSourceDialog ? Palette.accent() : $r('app.color.media_text'))
+              .backgroundColor($r('app.color.media_overlay'))
+              .border({ width: 1, color: this.showLiveSourceDialog ? Palette.accent() : $r('app.color.media_text_tertiary') })
+              .borderRadius(16)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .margin({ right: 8 })
               .onClick(() => {
@@ -1720,31 +1724,33 @@ struct LivePlayPage {
               })
 
             Text('频道列表')
-              .fontSize(13)
-              .fontColor(this.showChannelList ? Palette.accent() : '#FFFFFF')
-              .backgroundColor('#66000000')
-              .border({ width: 1, color: this.showChannelList ? Palette.accent() : '#CCFFFFFF' })
-              .borderRadius(14)
+              .fontSize(14)
+              .fontColor(this.showChannelList ? Palette.accent() : $r('app.color.media_text'))
+              .backgroundColor($r('app.color.media_overlay'))
+              .border({ width: 1, color: this.showChannelList ? Palette.accent() : $r('app.color.media_text_tertiary') })
+              .borderRadius(16)
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .margin({ right: 8 })
               .onClick(() => this.toggleChannelList())
 
             SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(22)
-              .fontColor(['#FFFFFF'])
+              .fontSize(24)
+              .fontColor([$r('app.color.media_text')])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               .width(44)
               .height(44)
               .margin({ left: 8 })
+              .accessibilityDescription('上一个频道')
               .onClick(() => this.prevChannel())
 
             SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(22)
-              .fontColor(['#FFFFFF'])
+              .fontSize(24)
+              .fontColor([$r('app.color.media_text')])
               .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               .width(44)
               .height(44)
               .margin({ left: 8 })
+              .accessibilityDescription('下一个频道')
               .onClick(() => this.nextChannel())
 
           }
@@ -1754,7 +1760,7 @@ struct LivePlayPage {
           .alignItems(VerticalAlign.Center)
           .linearGradient({
             direction: GradientDirection.Top,
-            colors: [['#99000000', 0.0], ['#00000000', 1.0]]
+            colors: [[$r('app.color.media_gradient_start'), 0.0], [$r('app.color.transparent'), 1.0]]
           })
         }
         .width('100%')
@@ -1770,11 +1776,11 @@ struct LivePlayPage {
         Column() {
           Text(this.gestureHudText)
             .fontSize(16)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.media_text'))
         }
         .padding({ left: 22, right: 22, top: 12, bottom: 12 })
-        .backgroundColor('#B3000000')
-        .borderRadius(12)
+        .backgroundColor($r('app.color.media_overlay_strong'))
+        .borderRadius(16)
       }
 
       // 选择线路悬浮弹框：从底部控制栏上方弹出，不遮掩画面也不隐藏播放器UI
@@ -1798,7 +1804,7 @@ struct LivePlayPage {
                       .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                       .margin({ right: 10 })
                     Text(this.getLineName(idx))
-                      .fontSize(13)
+                      .fontSize(14)
                       .fontColor(idx === this.sourceIndex ? Palette.accent() : Palette.textPrimary(this.isDark))
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1820,8 +1826,8 @@ struct LivePlayPage {
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .borderRadius(12)
-          .shadow({ radius: 16, color: '#40000000', offsetX: 0, offsetY: 4 })
+          .borderRadius(16)
+          .shadow({ radius: 16, color: $r('app.color.shadow_medium'), offsetX: 0, offsetY: 4 })
           .padding({ top: 4, bottom: 6 })
           // 锚在底部控制栏正上方
           .margin({ bottom: 60 + this.bottomSafe, right: 100 })
@@ -1848,7 +1854,7 @@ struct LivePlayPage {
               .width('100%')
             Row() {
               Text('启用超时换线路')
-                .fontSize(13)
+                .fontSize(14)
                 .fontColor(Palette.textPrimary(this.isDark))
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.timeoutEnabled })
@@ -1863,11 +1869,11 @@ struct LivePlayPage {
               Row() {
                 ForEach(LIVE_TIMEOUT_OPTIONS, (sec: number, index: number) => {
                   Text(sec + 's')
-                    .fontSize(13)
+                    .fontSize(14)
                     .fontColor(sec === this.timeoutSec ? Palette.accent() : Palette.textSecondary(this.isDark))
                     .fontWeight(sec === this.timeoutSec ? FontWeight.Bold : FontWeight.Normal)
-                    .backgroundColor(sec === this.timeoutSec ? (this.isDark ? '#33FFFFFF' : '#22000000') : (this.isDark ? '#22FFFFFF' : '#11000000'))
-                    .borderRadius(6)
+                    .backgroundColor(sec === this.timeoutSec ? ($r('app.color.glass_border')) : ($r('app.color.overlay_subtle')))
+                    .borderRadius(8)
                     .padding({ left: 8, right: 8, top: 5, bottom: 5 })
                     .margin({ right: 4 })
                     .onClick(() => this.setTimeoutSec(sec))
@@ -1882,8 +1888,8 @@ struct LivePlayPage {
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .borderRadius(12)
-          .shadow({ radius: 16, color: '#40000000', offsetX: 0, offsetY: 4 })
+          .borderRadius(16)
+          .shadow({ radius: 16, color: $r('app.color.shadow_medium'), offsetX: 0, offsetY: 4 })
           // 锚在底部控制栏正上方（超时按钮附近）
           .margin({ bottom: 60 + this.bottomSafe, right: 20 })
           .onClick(() => {})
@@ -1917,7 +1923,7 @@ struct LivePlayPage {
                       .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                       .margin({ right: 10 })
                     Text(url)
-                      .fontSize(13)
+                      .fontSize(14)
                       .fontColor(url === this.liveUrl ? Palette.accent() : Palette.textPrimary(this.isDark))
                       .maxLines(2)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1939,8 +1945,8 @@ struct LivePlayPage {
           .backgroundColor(Palette.glass(this.isDark))
           .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
           .border({ width: 1, color: Palette.glassBorder(this.isDark) })
-          .borderRadius(12)
-          .shadow({ radius: 16, color: '#40000000', offsetX: 0, offsetY: 4 })
+          .borderRadius(16)
+          .shadow({ radius: 16, color: $r('app.color.shadow_medium'), offsetX: 0, offsetY: 4 })
           .padding({ top: 4, bottom: 6 })
           // 锚在底部控制栏"直播源"按钮正上方
           .margin({ bottom: 60 + this.bottomSafe, right: 160 })
@@ -1956,6 +1962,6 @@ struct LivePlayPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#000000')
+    .backgroundColor($r('app.color.media_background'))
       }
 }
