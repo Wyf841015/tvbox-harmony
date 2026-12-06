@@ -56,9 +56,21 @@ interface ConfigJson {
  * 解决源的 jar：优先用源自己的，没有则继承配置级 spider。
  * spider 字段常见形态 `url;md5;hash`，原样保留（下游会自己 split(';')）。
  */
+/**
+ * csp_XBPQ 是「明文规则源」：ext 里直接就是中文键名的解析规则，不用 jar。
+ * 判断必须大小写不敏感——不同订阅里写过 csp_XBPQ / csp_xbpq / CSP_XBPQ 都有。
+ */
+export function isXbpqApi(api: string): boolean {
+  return api.trim().toUpperCase().startsWith('CSP_XBPQ');
+}
+
 function resolveJar(s: Record<string, Object>, configSpider: string): string {
   const own: string = safeJsonString(s, 'jar', '').trim();
   if (own.length > 0 && own !== 'null') return own;
+  // csp_XBPQ 源不需要 jar。一旦给它继承配置级 spider，jar.length > 0 会让
+  // isCspSource / isGuard 这些判断把它当 jar 容器源，抢掉 XbpqSpider 的分发，
+  // 结果所有 XBPQ 源都退化成 Guard 模式解析不出来。
+  if (isXbpqApi(safeJsonString(s, 'api', ''))) return '';
   return configSpider;
 }
 
@@ -749,7 +761,7 @@ export class ApiConfig {
       if (!b.api.startsWith('csp_')) continue;
       if (b.jar.length === 0) continue;
       // csp_XBPQ 是明文规则源，不需要 jar 解析
-      if (b.api.startsWith('csp_XBPQ')) continue;
+      if (isXbpqApi(b.api)) continue;
       if (hasGuardRule(b)) continue;
       missing.push(b);
     }
@@ -806,10 +818,10 @@ export class ApiConfig {
       const isJs: boolean = api.endsWith('.js') || api.includes('.js?');
       const isHttp: boolean = api.startsWith('http://') || api.startsWith('https://');
       // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
-      const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || api.startsWith('csp_XBPQ');
+      const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || isXbpqApi(api);
       if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); return; }
       // Guard 源：jar 里是 .dex，没有规则时必然解析失败，失败不能判成空源
-      const isGuard: boolean = api.startsWith('csp_') && bean.jar.length > 0 && !api.startsWith('csp_XBPQ');
+      const isGuard: boolean = api.startsWith('csp_') && bean.jar.length > 0 && !isXbpqApi(api);
       let hasContent: boolean = false;
       try {
         const spider = this.getSpider(key);
@@ -931,7 +943,7 @@ export class ApiConfig {
         return t4sp;
       }
       // csp_XBPQ 规则源（无 JAR）：ext 是明文中文规则 JSON，用规则引擎解析
-      if (bean.api.startsWith('csp_XBPQ')) {
+      if (isXbpqApi(bean.api)) {
         let xsp = this.spiders.get(key);
         if (!xsp) {
           xsp = new XbpqSpider();
