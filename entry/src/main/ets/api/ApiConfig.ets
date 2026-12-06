@@ -606,6 +606,9 @@ export class ApiConfig {
   }
 
   private resetConfigData(): void {
+    // 先 destroy 所有 JS/QuickJS 上下文再清 Map，换配置时释放旧 VM，避免内存泄漏
+    this.spiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
+    this.jsSpiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
     this.sourceBeanList.clear();
     this.sourceKeyList = [];
     this.spiders.clear();
