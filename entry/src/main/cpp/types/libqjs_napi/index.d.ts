@@ -9,6 +9,6 @@ declare module 'libqjs_napi.so' {
   export function registerBridge(bridge: Object): void;
   /** QuickJS 内部调用桥函数（name + argsJson） */
   export function bridgeCall(name: string, argsJson: string): string;
-  /** 同步 HTTP（http 明文），返回响应 body */
+  /** 同步 HTTP（http/https，https 走 mbedtls），返回响应 body */
   export function httpSync(url: string, optionsJson: string): string;
 }
