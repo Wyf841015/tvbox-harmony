@@ -310,6 +310,35 @@ static int tlsRecv(void *ctx, unsigned char *buf, size_t len) {
     return n;
 }
 
+/**
+ * 按「DNS 解析后的地址」判私网 —— 只判字面 IP 挡不住 127.0.0.1.nip.io
+ * 这类指向内网的域名。书源脚本可控 URL，必须在 connect 之前拦住。
+ */
+static bool isPrivateAddr(const struct sockaddr *sa) {
+    if (sa == nullptr) return true;
+    if (sa->sa_family == AF_INET) {
+        const uint32_t ip = ntohl(reinterpret_cast<const struct sockaddr_in *>(sa)->sin_addr.s_addr);
+        const uint32_t a = ip >> 24, b = (ip >> 16) & 0xff;
+        if (a == 0 || a == 10 || a == 127) return true;        // 0/8, 10/8, 127/8
+        if (a == 172 && b >= 16 && b <= 31) return true;       // 172.16/12
+        if (a == 192 && b == 168) return true;                 // 192.168/16
+        if (a == 169 && b == 254) return true;                 // 169.254/16
+        if (a == 100 && b >= 64 && b <= 127) return true;      // 100.64/10 CGNAT
+        return false;
+    }
+    if (sa->sa_family == AF_INET6) {
+        const uint8_t *p = reinterpret_cast<const struct sockaddr_in6 *>(sa)->sin6_addr.s6_addr;
+        if (p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 0 && p[4] == 0 &&
+            p[5] == 0 && p[6] == 0 && p[7] == 0 && p[8] == 0 && p[9] == 0 &&
+            p[10] == 0 && p[11] == 0 && p[12] == 0 && p[13] == 0 && p[14] == 0 &&
+            (p[15] == 0 || p[15] == 1)) return true;           // :: / ::1
+        if ((p[0] & 0xfe) == 0xfc) return true;                // fc00::/7 ULA
+        if (p[0] == 0xfe && (p[1] & 0xc0) == 0x80) return true; // fe80::/10 link-local
+        return false;
+    }
+    return true;  // 未知地址族一律拒绝
+}
+
 /** 同步请求：tls=true 走 mbedtls，否则明文 socket */
 struct HttpResponse {
     int code = 0;
@@ -329,6 +358,8 @@ static HttpResponse fetchUrl(const std::string &hostport, const std::string &hos
     if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return hr;
     int fd = -1;
     for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        // 域名可能解析到内网地址，必须在 connect 前按解析结果拦截
+        if (isPrivateAddr(ai->ai_addr)) continue;
         fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
         struct timeval tv{};
@@ -339,7 +370,10 @@ static HttpResponse fetchUrl(const std::string &hostport, const std::string &hos
         close(fd); fd = -1;
     }
     freeaddrinfo(res);
-    if (fd < 0) return hr;
+    if (fd < 0) {
+        hr.body = "blocked: host resolves to a private address";
+        return hr;
+    }
 
     mbedtls_ssl_context ssl{};
     mbedtls_ssl_config conf{};
@@ -359,14 +393,28 @@ static HttpResponse fetchUrl(const std::string &hostport, const std::string &hos
         if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
                                         MBEDTLS_SSL_TRANSPORT_STREAM,
                                         MBEDTLS_SSL_PRESET_DEFAULT) != 0) goto cleanup;
-        // 加载系统 CA，失败则跳过校验（兼容内网自签）
-        if (mbedtls_x509_crt_parse_file(&cacert, "/etc/ssl/cert.pem") == 0 ||
-            mbedtls_x509_crt_parse_file(&cacert, "/etc/ssl/certs/ca-certificates.crt") == 0) {
-            mbedtls_ssl_conf_ca_chain(&conf, &cacert, nullptr);
-            mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
-        } else {
-            mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+        // CA 证书：逐个尝试 HarmonyOS 上可能出现的系统路径。
+        // 绝不能像以前那样加载失败就 VERIFY_NONE —— 那等于所有 HTTPS 都不校验证书，
+        // 恶意书源可中间人劫持。这里 fail-closed：找不到 CA 就拒绝握手。
+        static const char *CA_PATHS[] = {
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/system/etc/ssl/certs/ca-certificates.crt",
+            "/system/etc/ssl/cert.pem",
+        };
+        bool caLoaded = false;
+        for (const char *caPath : CA_PATHS) {
+            if (mbedtls_x509_crt_parse_file(&cacert, caPath) == 0) {
+                caLoaded = true;
+                break;
+            }
         }
+        if (!caLoaded) {
+            hr.body = "TLS CA not available: certificate verification refused";
+            goto cleanup;
+        }
+        mbedtls_ssl_conf_ca_chain(&conf, &cacert, nullptr);
+        mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
         mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
         mbedtls_ssl_set_bio(&ssl, &fd, tlsSend, tlsRecv, nullptr);
         mbedtls_ssl_set_hostname(&ssl, host.c_str());
