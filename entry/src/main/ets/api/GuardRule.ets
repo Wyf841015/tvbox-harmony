@@ -151,6 +151,27 @@ interface DetailOut {
 }
 
 /** 构造空字段规则 */
+/**
+ * 规则正则缓存：pickField→postProcess 会对"每个字段 × 每个条目"编译一次，
+ * 1000 条列表 × 4 字段就是 4000 次 new RegExp（含灾难性回溯模式的编译开销）。
+ * 上限 200，超出整体清空（规则集通常几十条，不会真的到 200）。
+ */
+const REGEX_CACHE: Map<string, RegExp> = new Map();
+
+function getCachedRegExp(pattern: string): RegExp | undefined {
+  const hit: RegExp | undefined = REGEX_CACHE.get(pattern);
+  if (hit !== undefined) return hit;
+  try {
+    const re: RegExp = new RegExp(pattern);
+    if (REGEX_CACHE.size >= 200) REGEX_CACHE.clear();
+    REGEX_CACHE.set(pattern, re);
+    return re;
+  } catch (_eRe) {
+    // 非法 pattern 直接返回 undefined，调用方按"不匹配"处理
+    return undefined;
+  }
+}
+
 export function emptyField(): GuardField {
   return { sel: '', attr: '', pattern: '', group: 1, replace: '', prefix: '' };
 }
@@ -219,7 +240,8 @@ export function postProcess(v: string, f: GuardField): string {
   let s: string = v ?? '';
   if (f.pattern && f.pattern.length > 0 && s.length > 0) {
     try {
-      const m = new RegExp(f.pattern).exec(s);
+      const re: RegExp | undefined = getCachedRegExp(f.pattern);
+      const m = re !== undefined ? re.exec(s) : null;
       if (m !== null) {
         const g = f.group > 0 ? f.group : 1;
         if (g < m.length && m[g] !== undefined) s = m[g];

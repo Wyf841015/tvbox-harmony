@@ -151,7 +151,7 @@ struct HomePage {
     this.recomputeLayout();
   }
   /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
-  private avoidCb: ((data: window.AvoidAreaOptions) => Promise<void>) | null = null;
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
   private avoidWin: window.Window | null = null;
 
@@ -207,12 +207,8 @@ struct HomePage {
   // 滚动方向控制底部 Tab 栏显隐：向下滚动累计超阈值隐藏，向上则显示
   private onContentScroll(dy: number): void {
     // 接近顶部时始终显示 Tab 栏，避免隐藏后找不回来
-    let curY = 0;
-    try {
-      curY = this.scroller.currentOffset().yOffset;
-    } catch (e) {
-      curY = 0;
-    }
+    // dy 就是 onDidScroll 给的 yOffset，不用再同步查一次 scroller（那是同步查询，每帧两次很浪费）
+    const curY: number = dy;
     if (curY <= 20) {
       this.scrollAccum = 0;
       if (!this.showTabBar) {
@@ -254,7 +250,21 @@ struct HomePage {
       this.applyWindowSize(rect.width, rect.height);
       win.on('windowSizeChange', this.winListener);
       this.avoidWin = win;
-      this.avoidCb = async (data): Promise<void> => {
+      this.avoidCb = (data: window.AvoidAreaOptions): void => {
+        this.onAvoidAreaChange(data);
+      };
+      win.on('avoidAreaChange', this.avoidCb);
+    } catch (e) {
+    }
+  }
+
+  /** 安全区变化回调：抽成独立方法再 bind —— ArkTS 不允许把 async 箭头函数赋给类字段
+   *  （arkts-no-standalone-this），直接写 this.xxx = async (d) => {...} 编译不过。 */
+  private onAvoidAreaChange(data: window.AvoidAreaOptions): void {
+    const win: window.Window | null = this.avoidWin;
+    if (win === null) return;
+    {
+      const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
         this.recomputeLayout();
         if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
           const h: number = data.area.bottomRect.height;
@@ -266,12 +276,15 @@ struct HomePage {
           if (th > 0) {
             this.topInset = th;
           }
-          this.leftInset = await getLeftSafeAreaVp(ctx) + DS.cornerInset(this.bp);
-          this.rightInset = await getRightSafeAreaVp(ctx) + DS.cornerInset(this.bp);
+          // 回调必须是同步的（on() 要 Callback<T> 即返回 void），
+          // 原 await 改成 then 回填，语义等价且不阻塞回调
+          getLeftSafeAreaVp(ctx).then((v: number): void => {
+            this.leftInset = v + DS.cornerInset(this.bp);
+          }).catch((e: Object): void => {});
+          getRightSafeAreaVp(ctx).then((v: number): void => {
+            this.rightInset = v + DS.cornerInset(this.bp);
+          }).catch((e: Object): void => {});
         }
-      };
-      win.on('avoidAreaChange', this.avoidCb);
-    } catch (e) {
     }
   }
 
@@ -445,12 +458,13 @@ struct HomePage {
     return rows;
   }
 
-  private checkReachEnd(): void {
+  private checkReachEnd(yOffset?: number): void {
     if (this.loadingMore || this.loading) return;
     if (this.scrollContentHeight <= 0 || this.scrollViewportHeight <= 0) return;
     try {
-      const offset = this.scroller.currentOffset();
-      if (offset.yOffset + this.scrollViewportHeight >= this.scrollContentHeight - 300) {
+      // 调用方已经把 yOffset 拿在手上时直接传进来，避免同一帧第二次同步查询 scroller
+      const y: number = yOffset !== undefined ? yOffset : this.scroller.currentOffset().yOffset;
+      if (y + this.scrollViewportHeight >= this.scrollContentHeight - 300) {
         this.loadMore();
       }
     } catch (e) {}
@@ -1090,7 +1104,7 @@ struct HomePage {
     })
     .onDidScroll((xOffset: number, yOffset: number): void => {
       this.onContentScroll(yOffset);
-      this.checkReachEnd();
+      this.checkReachEnd(yOffset);
     })
   }
 

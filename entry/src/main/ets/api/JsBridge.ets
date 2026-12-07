@@ -77,8 +77,15 @@ export function nativeHttpAsync(url: string, optionsJson: string): number {
     for (const k of Object.keys(headers)) { headerObj[k] = headers[k]; }
     const reqMethod: http.RequestMethod = method.toLowerCase() === 'post' ? http.RequestMethod.POST
       : (method.toLowerCase() === 'head' ? http.RequestMethod.HEAD : http.RequestMethod.GET);
-    const timeout: number = options['timeout'] !== undefined
-      ? Math.max(5000, Math.min(30000, parseInt(String(options['timeout'])))) : 10000;
+    // parseInt('abc') 得 NaN，Math.max/min 之后仍是 NaN，NaN 传给 connectTimeout
+    // 等于这次请求没有超时保护（会一直挂到系统层放弃）
+    let timeout: number = 10000;
+    if (options['timeout'] !== undefined) {
+      const t: number = parseInt(String(options['timeout']));
+      if (!Number.isNaN(t)) {
+        timeout = Math.max(5000, Math.min(30000, t));
+      }
+    }
     const opts: http.HttpRequestOptions = {
       method: reqMethod, header: headerObj,
       extraData: requestBody.length > 0 ? requestBody : undefined,
@@ -135,8 +142,10 @@ export function nativeJoinUrl(parent: string, child: string): string {
   if (parent.length === 0) return child;
   if (child.startsWith('http://') || child.startsWith('https://') || child.startsWith('//')) {
     if (child.startsWith('//')) {
-      const proto = parent.substring(0, parent.indexOf('://') + 3);
-      return proto + child.substring(2);
+      const sep: number = parent.indexOf('://');
+      // parent 不含 '://' 时 indexOf 返回 -1，+3 变 2，会把前两个字符当协议拼进 URL
+      if (sep < 0) return child.substring(2).length > 0 ? 'https:' + child : child;
+      return parent.substring(0, sep + 3) + child.substring(2);
     }
     return child;
   }

@@ -180,7 +180,13 @@ export class T4Spider extends Spider {
           : (parsed['msg'] !== undefined ? String(parsed['msg']) : '后端返回缺少 url 字段');
         throw new Error('后端解析失败：' + errMsg);
       } catch (pe) {
-        throw new Error('后端返回无法解析：' + (pe as Error).message);
+        // 上面那句 throw 也在 try 内，会被这里再包一层，
+        // 后端给的 error/msg 被埋成「后端返回无法解析：后端解析失败：…」。
+        const msg: string = (pe as Error).message;
+        if (msg.startsWith('后端解析失败：')) {
+          throw new Error(msg);
+        }
+        throw new Error('后端返回无法解析：' + msg);
       }
     }
 

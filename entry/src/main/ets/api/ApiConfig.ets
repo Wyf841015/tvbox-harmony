@@ -651,6 +651,8 @@ export class ApiConfig {
     this.liveChannelGroupList = [];
     this.vipParseFlags = [];
     this.myHosts.clear();
+    // adHosts 在 parseConfigJson 里只 add 不清：不在这里清会跨配置累积（isAdHost 目前 0 调用）
+    this.adHosts.clear();
     this.proxyRules = [];
     this.searchSourceBeanList = [];
     this.defaultParse = null;

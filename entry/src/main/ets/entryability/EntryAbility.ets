@@ -38,12 +38,24 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(DOMAIN, 'EntryAbility', 'onDestroy');
+    // 原来这里是空的：后台延时定时器不取消、静态回调不释放、
+    // mainWindow 不清，进程退出前一直持有已销毁的页面引用。
+    if (this.suspendTimer !== -1) {
+      clearTimeout(this.suspendTimer);
+      this.suspendTimer = -1;
+    }
+    try { PlaybackManager.setCallbacks(null, null); } catch (_eCb) {}
+    this.mainWindow = null;
   }
 
-  onWindowStageCreate(windowStage: window.WindowStage): void {
+  async onWindowStageCreate(windowStage: window.WindowStage): Promise<void> {
     hilog.info(DOMAIN, 'EntryAbility', 'onWindowStageCreate');
-    // 此时 ability context 已就绪，可安全读 Preferences 应用主题
-    this.applySavedTheme();
+    // 必须先 await 主题再 loadContent：原来是并行跑，深色用户冷启动会先看到浅色首帧再跳变
+    try {
+      await this.applySavedTheme();
+    } catch (_eTheme) {
+      // 主题读失败不能拦住启动
+    }
     windowStage.loadContent('pages/HomePage', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'EntryAbility', 'Failed to load content. %{public}s', JSON.stringify(err) ?? '');
@@ -55,6 +67,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   private mainWindow: window.Window | null = null;
+  /** 后台延时取消 suspendDelay 的定时器 id（onDestroy 要能清） */
+  private suspendTimer: number = -1;
 
   private enableImmersive(windowStage: window.WindowStage): void {
     try {
@@ -102,8 +116,12 @@ export default class EntryAbility extends UIAbility {
       });
       PlaybackManager.pauseForBackground();
       this.context.eventHub.emit('app-background');
-      setTimeout(() => {
-        backgroundTaskManager.cancelSuspendDelay(delayInfo.requestId);
+      if (this.suspendTimer !== -1) {
+        clearTimeout(this.suspendTimer);
+      }
+      this.suspendTimer = setTimeout(() => {
+        this.suspendTimer = -1;
+        try { backgroundTaskManager.cancelSuspendDelay(delayInfo.requestId); } catch (_eCancel) {}
       }, 3000);
     } catch (_e) {}
     if (AppStorage.get<boolean>('isCasting') === true) {

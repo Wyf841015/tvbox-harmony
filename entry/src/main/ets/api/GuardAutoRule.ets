@@ -547,11 +547,14 @@ export class GuardAutoRule {
   loadRules(path: string): string {
     const b = readIfExists(path);
     if (b.length === 0) return '';
-    let s = '';
-    for (let i = 0; i < b.length; i++) {
-      s += String.fromCharCode(b[i]);
+    // 原来用 String.fromCharCode(b[i]) 逐字节转字符：规则 JSON 里含中文键名，
+    // UTF-8 多字节字符会被拆成乱码，读回来直接不是合法 JSON。
+    try {
+      const decoder = util.TextDecoder.create('utf-8');
+      return decoder.decodeToString(b);
+    } catch (_eDec) {
+      return '';
     }
-    return s;
   }
 }
 
