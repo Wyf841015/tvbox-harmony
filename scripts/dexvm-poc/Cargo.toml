@@ -1,0 +1,19 @@
+[package]
+name = "dexvm-poc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dexvm = { version = "0.2", default-features = false, features = ["java"], path = "vendor/dexvm" }
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+scraper = "0.19"
+
+[lib]
+name = "dexvm_bridge"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+# 主机测试用真实 HTTP；OHOS 侧关掉，改走宿主 C++/ArkTS callback
+default = ["host-http"]
+host-http = ["dep:ureq"]

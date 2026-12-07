@@ -1,0 +1,7 @@
+{
+  "name": "libqjs_napi.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "QuickJS native bridge for HarmonyOS",
+  "main": ""
+}

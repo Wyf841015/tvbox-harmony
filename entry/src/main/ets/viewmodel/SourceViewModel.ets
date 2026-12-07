@@ -1,0 +1,357 @@
+﻿/**
+ * 源 ViewModel
+ * 业务逻辑层: 首页/分类/详情/搜索/播放
+ */
+import { AbsXml, VodInfo, VodItem, PlayInfo, emptyAbsXml, HomeResult } from '../model/Movie';
+import { MovieSort, SortData, applyCategoryOrder } from '../model/MovieSort';
+import { getApiConfig } from '../api/ApiConfig';
+import { parseXmlHome, parseXmlCategory, parseXmlDetail, parseXmlSearch } from '../api/XmlParser';
+import { parseJsonHome, parseJsonCategory, parseJsonDetail, parseJsonSearch } from '../api/JsonParser';
+import { formatError } from '../utils/HttpUtil';
+import { PanConfig } from '../utils/PanConfig';
+import { detectPanByFlag } from '../util/PanDetector';
+import { syncCredentialToBackend } from '../util/BackendSync';
+import { recordOk, recordFail } from '../api/ParseDiagnostic';
+
+export class SourceViewModel {
+
+  static async getHomeContent(sourceKey: string): Promise<HomeResult> {
+    const config = getApiConfig();
+    const spider = config.getSpider(sourceKey);
+    const bean = config.getSource(sourceKey);
+    if (!bean) throw new Error('源不存在');
+
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      content = await spider.homeContent(true);
+    } catch (e) {
+      recordFail(sourceKey, 'home', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'home', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'home', t0);
+    }
+    let result: HomeResult;
+
+    // JS sources (type=3 or api ends with .js) always return JSON
+    const isJsSource: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
+    if (bean.type === 0 && !isJsSource) {
+      result = parseXmlHome(content);
+    } else {
+      result = parseJsonHome(content);
+    }
+
+    result.list.sourceKey = sourceKey;
+    for (const v of result.list.videoList) {
+      v.sourceKey = sourceKey;
+    }
+
+    // 首页推荐: JS 源需要主动拉一次推荐列表
+    // real recommend list from homeVod() (e.g. Douban hot). home() usually only
+    // returns categories plus at most a placeholder item, so we must call homeVod
+    // whenever home() didn't return a proper recommend list (> 1 items).
+    // CMS 采集源(ac=list)只返回分类和无封面的列表，需要用 ac=detail 补全带封面的推荐。
+    const homeHasPic: boolean = result.list.videoList.some((v: VodItem): boolean => v.pic.length > 0);
+    const needRec: boolean = isJsSource || bean.type === 3 || !homeHasPic;
+    if (needRec && (result.list.videoList.length <= 1 || !homeHasPic)) {
+      try {
+        const t0: number = Date.now();
+    let recContent: string = '';
+    try {
+      recContent = await spider.homeVideoContent();
+    } catch (e) {
+      recordFail(sourceKey, 'homeVideo', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (recContent.trim().length === 0) {
+      recordFail(sourceKey, 'homeVideo', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'homeVideo', t0);
+    }
+        if (recContent.length > 0) {
+          const isXmlSource: boolean = bean.type === 0 && !isJsSource;
+          const recResult = isXmlSource ? parseXmlCategory(recContent) : parseJsonCategory(recContent);
+          recResult.sourceKey = sourceKey;
+          for (const rv of recResult.videoList) {
+            rv.sourceKey = sourceKey;
+          }
+          const recHasPic: boolean = recResult.videoList.some((v: VodItem): boolean => v.pic.length > 0);
+          // 推荐列表更长，或当前列表无封面而推荐有封面时，用推荐列表替换
+          if (recResult.videoList.length > result.list.videoList.length || (recHasPic && !homeHasPic)) {
+            result.list = recResult;
+          }
+        }
+      } catch (_e) {
+        console.warn('[SourceViewModel] homeVideoContent failed: ' + String(_e));
+      }
+    }
+
+    // 用 filter.init 作为每个分类的默认 filterSelect，避免所有分类都返回相同的默认列表
+    // (与 Android TVBox 一致：categoryContent 首次调用会带上 init 值)
+    for (const sd of result.sort.sortList) {
+      for (const fi of sd.filters) {
+        if (fi.init && fi.init.length > 0 && !sd.filterSelect.has(fi.key)) {
+          sd.filterSelect.set(fi.key, fi.init);
+        }
+      }
+    }
+
+    if (bean.categories && bean.categories.length > 0) {
+      applyCategoryOrder(result.sort, bean.categories);
+    }
+
+    return result;
+  }
+
+  static async getCategoryContent(
+    sourceKey: string,
+    tid: string,
+    page: number,
+    extend: Map<string, string>
+  ): Promise<AbsXml> {
+    const config = getApiConfig();
+    const spider = config.getSpider(sourceKey);
+    const bean = config.getSource(sourceKey);
+    if (!bean) throw new Error('源不存在');
+
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      content = await spider.categoryContent(tid, page, extend);
+    } catch (e) {
+      recordFail(sourceKey, 'category', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'category', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'category', t0);
+    }
+    let result: AbsXml;
+
+    const isJsSourceCat: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
+    if (bean.type === 0 && !isJsSourceCat) {
+      result = parseXmlCategory(content);
+    } else {
+      result = parseJsonCategory(content);
+    }
+
+    result.sourceKey = sourceKey;
+    for (const v of result.videoList) {
+      v.sourceKey = sourceKey;
+    }
+    return result;
+  }
+
+  static async getDetailContent(sourceKey: string, ids: string[]): Promise<VodInfo | null> {
+    const config = getApiConfig();
+    const spider = config.getSpider(sourceKey);
+    const bean = config.getSource(sourceKey);
+    if (!bean) throw new Error('源不存在');
+
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      content = await spider.detailContent(ids);
+    } catch (e) {
+      recordFail(sourceKey, 'detail', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'detail', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'detail', t0);
+    }
+    let info: VodInfo | null;
+
+    const isJsSourceDet: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
+    if (bean.type === 0 && !isJsSourceDet) {
+      info = parseXmlDetail(content);
+    } else {
+      info = parseJsonDetail(content);
+    }
+
+    if (info) {
+      info.sourceKey = sourceKey;
+    }
+    return info;
+  }
+
+  static async searchContent(
+    sourceKey: string,
+    keyword: string,
+    quick: boolean,
+    page?: number
+  ): Promise<AbsXml> {
+    const config = getApiConfig();
+    const spider = config.getSpider(sourceKey);
+    const bean = config.getSource(sourceKey);
+    if (!bean) throw new Error('源不存在');
+
+    const t0: number = Date.now();
+    let content: string = '';
+    try {
+      content = await spider.searchContent(keyword, quick, page);
+    } catch (e) {
+      recordFail(sourceKey, 'search', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+    if (content.trim().length === 0) {
+      recordFail(sourceKey, 'search', 'empty', t0, 0);
+    } else {
+      recordOk(sourceKey, 'search', t0);
+    }
+    let result: AbsXml;
+
+    const isJsSourceSch: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?');
+    if (bean.type === 0 && !isJsSourceSch) {
+      result = parseXmlSearch(content);
+    } else {
+      result = parseJsonSearch(content);
+    }
+
+    result.sourceKey = sourceKey;
+    for (const v of result.videoList) {
+      v.sourceKey = sourceKey;
+    }
+    return result;
+  }
+
+  static async multiSearch(
+    sourceKeys: string[],
+    keyword: string,
+    timeoutMs: number = 8000
+  ): Promise<AbsXml[]> {
+    const tasks: Promise<AbsXml>[] = [];
+    for (const key of sourceKeys) {
+      const task = SourceViewModel.searchWithTimeout(key, keyword, timeoutMs);
+      tasks.push(task);
+    }
+    const results = await Promise.allSettled(tasks);
+    const list: AbsXml[] = [];
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value.videoList.length > 0) {
+        list.push(r.value);
+      }
+    }
+    return list;
+  }
+
+  static multiSearchStream(
+    sourceKeys: string[],
+    keyword: string,
+    timeoutMs: number,
+    onEach: (key: string, xml: AbsXml, err: string) => void,
+    onDone: () => void
+  ): void {
+    let remaining: number = sourceKeys.length;
+    if (remaining === 0) { onDone(); return; }
+    // 并发窗口：全部源一次性并发会创建上百个 QuickJS VM，主线程/内存被打满导致界面卡死。
+    // 用固定数量 worker 共享游标，搜完一个立即释放该源的 spider。
+    const CONCURRENCY: number = 8;
+    let cursor: number = 0;
+    let doneCount: number = 0;
+    const config = getApiConfig();
+    const finishOne = (): void => {
+      doneCount++;
+      if (doneCount >= remaining) { try { onDone(); } catch (_e) {} }
+    };
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const i: number = cursor++;
+        if (i >= sourceKeys.length) break;
+        const key: string = sourceKeys[i];
+        try {
+          const xml: AbsXml = await SourceViewModel.searchWithTimeout(key, keyword, timeoutMs);
+          try { onEach(key, xml, ''); } catch (_e) {}
+        } catch (e) {
+          try { onEach(key, emptyAbsXml(), formatError(e as Object)); } catch (_e) {}
+        }
+        config.clearSpider(key);
+        finishOne();
+      }
+    };
+    const workers: number = Math.min(CONCURRENCY, sourceKeys.length);
+    for (let i: number = 0; i < workers; i++) { void worker(); }
+    // 不阻塞调用方（fire-and-forget），结果通过 onEach/onDone 回调流式返回
+  }
+
+  private static async searchWithTimeout(
+    sourceKey: string,
+    keyword: string,
+    timeoutMs: number
+  ): Promise<AbsXml> {
+    return new Promise<AbsXml>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(emptyAbsXml());
+      }, timeoutMs);
+
+      SourceViewModel.searchContent(sourceKey, keyword, false)
+        .then((result: AbsXml) => {
+          clearTimeout(timer);
+          resolve(result);
+        })
+        .catch(() => {
+          clearTimeout(timer);
+          resolve(emptyAbsXml());
+        });
+    });
+  }
+
+  /** App 优先时，确保 T4 后端使用 App 侧最新网盘凭证 */
+  private static async ensurePanCredential(flag: string): Promise<void> {
+    const hit = detectPanByFlag(flag);
+    if (!hit) return;
+    const source = await PanConfig.getCredentialSource(hit.kind);
+    if (source !== 'app') return;
+    const cred = await PanConfig.get(hit.kind);
+    const value: string = hit.kind === 'ali' ? cred.token : cred.cookie;
+    if (value.length === 0) return;
+    await syncCredentialToBackend(hit.kind, value);
+  }
+
+  static async getPlayContent(
+    sourceKey: string,
+    flag: string,
+    id: string
+  ): Promise<PlayInfo | null> {
+    await SourceViewModel.ensurePanCredential(flag);
+    const config = getApiConfig();
+    const spider = config.getSpider(sourceKey);
+    const t0: number = Date.now();
+    try {
+      const info = await spider.playerContent(flag, id);
+      recordOk(sourceKey, 'play', t0);
+      return info;
+    } catch (e) {
+      recordFail(sourceKey, 'play', formatError(e), t0, 0);
+      throw new Error(formatError(e));
+    }
+  }
+
+  private static pendingPlayPromise: Promise<PlayInfo | null> | null = null;
+
+  static prefetchPlayContent(sourceKey: string, flag: string, id: string): void {
+    SourceViewModel.pendingPlayPromise = SourceViewModel.getPlayContent(sourceKey, flag, id);
+  }
+
+  static async getPlayContentWithPrefetch(
+    sourceKey: string,
+    flag: string,
+    id: string
+  ): Promise<PlayInfo | null> {
+    if (SourceViewModel.pendingPlayPromise) {
+      const promise = SourceViewModel.pendingPlayPromise;
+      SourceViewModel.pendingPlayPromise = null;
+      try {
+        return await promise;
+      } catch (_e) {
+        // Fall through to fresh request
+      }
+    }
+    return await SourceViewModel.getPlayContent(sourceKey, flag, id);
+  }
+}

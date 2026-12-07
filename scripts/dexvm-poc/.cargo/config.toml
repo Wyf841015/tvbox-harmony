@@ -1,0 +1,7 @@
+[target.aarch64-unknown-linux-ohos]
+ar = "/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/native/llvm/bin/llvm-ar"
+linker = "/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/native/llvm/bin/clang"
+rustflags = [
+  "-C", "link-arg=--target=aarch64-linux-ohos",
+  "-C", "link-arg=--sysroot=/vol2/1000/DevEco/toolchains/v26/command-line-tools/sdk/default/openharmony/native/sysroot",
+]

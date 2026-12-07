@@ -1,0 +1,119 @@
+/**
+ * 解析诊断 —— 按源记录每次解析的耗时与失败原因。
+ *
+ * 为什么需要：Spider / CspSpider / JsSpider 里大量 catch 直接吞掉异常返回空列表，
+ * 用户只看到「0 条」，分不清是超时、403、格式不对还是脚本崩了。
+ * 这里把失败原因、耗时、发生时间集中记录，设置页「源状态」与「源检测」共用。
+ *
+ * 纯逻辑模块，不 import 任何 ArkUI 模块，可在 Node 里直接单测。
+ */
+
+export type ParseFailKind = 'timeout' | 'http' | 'format' | 'script' | 'empty' | 'unknown';
+
+export interface ParseRecord {
+  sourceKey: string;
+  method: string;
+  ok: boolean;
+  kind: ParseFailKind;
+  message: string;
+  costMs: number;
+  at: number;
+}
+
+const records: ParseRecord[] = [];
+const MAX_RECORDS: number = 200;
+
+/** 把异常文本归类，便于 UI 徽章显示 */
+export function classifyError(err: string, status: number): ParseFailKind {
+  const s: string = err.toLowerCase();
+  // ETIMEDOUT 是 Node/HarmonyOS 网络层最常见的超时文本，不能漏
+  if (status === 408 || status === 504 || s.indexOf('timeout') >= 0 ||
+      s.indexOf('timed out') >= 0 || s.indexOf('etimedout') >= 0) {
+    return 'timeout';
+  }
+  if (status > 0 && status !== 200 && status !== 206) {
+    return 'http';
+  }
+  if (s.indexOf('json') >= 0 || s.indexOf('xml') >= 0 || s.indexOf('syntaxerror') >= 0) {
+    return 'format';
+  }
+  if (s.indexOf('referenceerror') >= 0 || s.indexOf('typeerror') >= 0 || s.indexOf('not defined') >= 0) {
+    return 'script';
+  }
+  if (s.indexOf('empty') >= 0 || s.indexOf('无数据') >= 0) {
+    return 'empty';
+  }
+  return 'unknown';
+}
+
+export function recordFail(sourceKey: string, method: string, err: string, startMs: number, status: number): void {
+  push({
+    sourceKey: sourceKey,
+    method: method,
+    ok: false,
+    kind: classifyError(err, status),
+    message: err.length > 160 ? err.substring(0, 160) : err,
+    costMs: Date.now() - startMs,
+    at: Date.now()
+  });
+}
+
+export function recordOk(sourceKey: string, method: string, startMs: number): void {
+  push({
+    sourceKey: sourceKey,
+    method: method,
+    ok: true,
+    kind: 'unknown',
+    message: '',
+    costMs: Date.now() - startMs,
+    at: Date.now()
+  });
+}
+
+function push(r: ParseRecord): void {
+  records.push(r);
+  if (records.length > MAX_RECORDS) {
+    records.splice(0, records.length - MAX_RECORDS);
+  }
+}
+
+/** 某源最近的记录（最多 limit 条，新的在前） */
+export function getSourceRecords(sourceKey: string, limit: number): ParseRecord[] {
+  const out: ParseRecord[] = [];
+  for (let i: number = records.length - 1; i >= 0 && out.length < limit; i--) {
+    if (records[i].sourceKey === sourceKey) { out.push(records[i]); }
+  }
+  return out;
+}
+
+/** 某源汇总：成功数、失败数、最近一次错误 */
+export function summarize(sourceKey: string): string {
+  let ok: number = 0;
+  let fail: number = 0;
+  let lastErr: ParseFailKind = 'unknown';
+  let lastAt: number = 0;
+  for (const r of records) {
+    if (r.sourceKey !== sourceKey) { continue; }
+    if (r.ok) { ok++; } else { fail++; }
+    if (!r.ok && r.at >= lastAt) { lastAt = r.at; lastErr = r.kind; }
+  }
+  if (ok + fail === 0) { return '未检测'; }
+  return '成功 ' + ok + ' / 失败 ' + fail + (fail > 0 ? '（最近：' + kindLabel(lastErr) + '）' : '');
+}
+
+export function kindLabel(k: ParseFailKind): string {
+  switch (k) {
+    case 'timeout': return '超时';
+    case 'http': return 'HTTP 错误';
+    case 'format': return '格式错误';
+    case 'script': return '脚本异常';
+    case 'empty': return '返回空';
+    default: return '未知错误';
+  }
+}
+
+export function clearRecords(sourceKey: string): void {
+  for (let i: number = records.length - 1; i >= 0; i--) {
+    if (records[i].sourceKey === sourceKey) { records.splice(i, 1); }
+  }
+}
