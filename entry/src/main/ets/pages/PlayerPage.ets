@@ -158,6 +158,13 @@ struct PlayerPage {
   private brightWin: window.Window | null = null;
   /** 是否动过亮度（动过才需要在退出时复位，否则会把用户原设置改成 -1 语义） */
   private brightTouched: boolean = false;
+  /**
+   * app-background / app-foreground 的回调引用。
+   * off 时必须带上自己的回调 —— 不带会把同一个 context 上其他页面注册的
+   * 同名监听一起清掉（与下面 volumeChange 的处理是同一个道理）。
+   */
+  private appBgCb: (() => void) | null = null;
+  private appFgCb: (() => void) | null = null;
 
 
 
@@ -188,8 +195,10 @@ struct PlayerPage {
     this.loadDetail();
     this.checkResume();
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    ctx.eventHub.on('app-background', (): void => { this.onPageHide(); });
-    ctx.eventHub.on('app-foreground', (): void => { this.onPageShow(); });
+    this.appBgCb = (): void => { this.onPageHide(); };
+    this.appFgCb = (): void => { this.onPageShow(); };
+    ctx.eventHub.on('app-background', this.appBgCb);
+    ctx.eventHub.on('app-foreground', this.appFgCb);
     PlaybackManager.setCallbacks((): void => { this.onPageHide(); }, (): void => { this.onPageShow(); });
   }
 
@@ -377,8 +386,8 @@ struct PlayerPage {
     }
 
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    ctx.eventHub.off('app-background');
-    ctx.eventHub.off('app-foreground');
+    if (this.appBgCb !== null) { ctx.eventHub.off('app-background', this.appBgCb); this.appBgCb = null; }
+    if (this.appFgCb !== null) { ctx.eventHub.off('app-foreground', this.appFgCb); this.appFgCb = null; }
     PlaybackManager.setCallbacks(null, null);
     this.pausedForBackground = false;
     if (this.winInstance) { try { this.winInstance.off('windowEvent'); } catch (_e) {} this.winInstance = null; }

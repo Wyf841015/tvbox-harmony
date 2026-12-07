@@ -601,7 +601,7 @@ napi_value Eval(napi_env env, napi_callback_info info) {
     if (!c) return napiString(env, "{\"error\":\"invalid handle\"}");
     JSValue v = JS_Eval(c->ctx, code.c_str(), code.length(), "<spider>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(v)) {
-        return napiString(env, "{\"error\":\"" + getException(c->ctx) + "\"}");
+        return napiString(env, "{\"error\":\"" + escapeJson(getException(c->ctx)) + "\"}");
     }
     std::string out = jsToJsonString(c->ctx, v);
     JS_FreeValue(c->ctx, v);
@@ -643,7 +643,7 @@ napi_value Call(napi_env env, napi_callback_info info) {
     JS_FreeValue(c->ctx, argv);
     JS_FreeValue(c->ctx, fn);
     if (JS_IsException(ret)) {
-        return napiString(env, "{\"error\":\"" + getException(c->ctx) + "\"}");
+        return napiString(env, "{\"error\":\"" + escapeJson(getException(c->ctx)) + "\"}");
     }
     std::string out = jsToJsonString(c->ctx, ret);
     JS_FreeValue(c->ctx, ret);
