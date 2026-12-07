@@ -247,6 +247,44 @@ export function serializeRuleFile(rules: Object[], name: string): string {
   return head;
 }
 
+/**
+ * 读取 picker 返回的 uri 内容（用于「导入规则文件」）。
+ * 失败返回空串，由调用方给出提示。
+ */
+export function readRuleTextFromUri(uri: string): string {
+  if (!uri || uri.length === 0) return '';
+  try {
+    const st = fs.statSync(uri);
+    if (!st || st.size <= 0) return '';
+    const buf = new ArrayBuffer(st.size);
+    const f = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    try {
+      fs.readSync(f.fd, buf);
+    } finally {
+      fs.closeSync(f);
+    }
+    return new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buf));
+  } catch (_e) {
+    return '';
+  }
+}
+
+/** 把规则文本写到 picker 返回的目标 uri（用于「导出规则文件」） */
+export function writeRuleTextToUri(uri: string, text: string): boolean {
+  if (!uri || uri.length === 0 || !text || text.length === 0) return false;
+  try {
+    const f = fs.openSync(uri, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(f.fd, text);
+    } finally {
+      fs.closeSync(f);
+    }
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
 /** 用户规则文件路径（单文件） */
 export function userRulePath(filesDir: string): string {
   return filesDir + '/' + USER_RULE_FILE;
