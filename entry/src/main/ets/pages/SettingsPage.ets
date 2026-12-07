@@ -3,6 +3,11 @@
 import { router, promptAction } from '@kit.ArkUI';
 import { getApiConfig } from '../api/ApiConfig';
 import { regenerateAllGuardRules } from '../api/GuardAutoRule';
+import {
+  loadUserRules, saveUserRules, clearUserRules, exportUserRules, getRuleSummary,
+  readRuleTextFromUri, writeRuleTextToUri, GuardRuleStoreResult, GuardRuleSummary
+} from '../api/GuardRuleStore';
+import { picker } from '@kit.CoreFileKit';
 import { SourceBean } from '../model/SourceBean';
 import { ParseBean } from '../model/ParseBean';
 import { formatError } from '../utils/HttpUtil';
@@ -79,6 +84,8 @@ struct SettingsPage {
   @State diagRecords: ParseRecord[] = [];
   @State diagSummary: string = '未检测';
   @State guardRegenBusy: boolean = false;
+  @State guardRuleInfo: string = '';
+  @State guardRuleBusy: boolean = false;
   @StorageProp('guardRulePreparing') @Watch('onGuardPreparing') guardRulePreparing: boolean = false;
   @State guardPrepareMsg: string = '';
   @State guardRegenMsg: string = '';
@@ -188,6 +195,7 @@ struct SettingsPage {
     this.orientMode = OrientationManager.getSavedMode();
     try { display.on('change', this.displayListener); display.on('foldStatusChange', this.foldListener); } catch (e) {}
     this.loadData();
+    this.refreshGuardRuleInfo();
     this.initSafeArea();
   }
 
@@ -1273,6 +1281,107 @@ struct SettingsPage {
       : '';
   }
 
+  /**
+   * 刷新「外部规则文件」状态摘要（设置页显示）。
+   */
+  private refreshGuardRuleInfo(): void {
+    try {
+      const sum: GuardRuleSummary = getRuleSummary(getContext(this).filesDir);
+      if (sum.userCount > 0) {
+        this.guardRuleInfo = `外部规则 ${sum.userCount} 条（${sum.files.join('、')}）`;
+      } else {
+        this.guardRuleInfo = '当前没有外部规则文件，用的是内置 + 自动生成的规则';
+      }
+    } catch (e) {
+      this.guardRuleInfo = '读取状态失败: ' + formatError(e);
+    }
+  }
+
+  /** 摘取 picker 选择结果里的第一个 uri */
+  private pickRuleFileUri(uris: string[]): string {
+    if (!uris || uris.length === 0) return '';
+    return uris[0];
+  }
+
+  /**
+   * 导入规则文件：选一个 .json → 校验 → 落盘 filesDir/guard_rules.json → 立即注册生效。
+   * 校验不过的条目会被跳过并列出原因，坏条目不影响其余规则。
+   */
+  private async importGuardRuleFile(): Promise<void> {
+    if (this.guardRuleBusy) return;
+    this.guardRuleBusy = true;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const dp = new picker.DocumentViewPicker(ctx);
+      const opt = new picker.DocumentSelectOptions();
+      opt.maxSelectNumber = 1;
+      opt.fileSuffixFilters = ['.json'];
+      const uris: string[] = await dp.select(opt);
+      const uri: string = this.pickRuleFileUri(uris);
+      if (uri.length === 0) return;
+      const text: string = readRuleTextFromUri(uri);
+      if (text.length === 0) {
+        promptAction.showToast({ message: '文件读取失败或内容为空' });
+        return;
+      }
+      const r: GuardRuleStoreResult = saveUserRules(ctx.filesDir, text);
+      this.refreshGuardRuleInfo();
+      const lines: string[] = [];
+      if (r.ok && r.count > 0) {
+        lines.push(`已导入，当前生效 ${r.count} 条规则`);
+        promptAction.showToast({ message: `导入成功：${r.count} 条规则已生效` });
+      } else {
+        lines.push('导入失败');
+        promptAction.showToast({ message: '导入失败，详见规则说明' });
+      }
+      for (const e of r.errors.slice(0, 10)) lines.push('· ' + e);
+      this.guardRegenMsg = lines.join('\n');
+    } catch (e) {
+      this.guardRegenMsg = '导入异常: ' + formatError(e);
+      promptAction.showToast({ message: '导入异常' });
+    } finally {
+      this.guardRuleBusy = false;
+    }
+  }
+
+  /** 导出当前外部规则到用户选的 .json 文件，便于备份/分享给别人 */
+  private async exportGuardRules(): Promise<void> {
+    if (this.guardRuleBusy) return;
+    this.guardRuleBusy = true;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const sum: GuardRuleSummary = getRuleSummary(ctx.filesDir);
+      if (sum.userCount === 0) {
+        promptAction.showToast({ message: '当前没有外部规则可导出' });
+        return;
+      }
+      const text: string = exportUserRules(ctx.filesDir);
+      const dp = new picker.DocumentViewPicker(ctx);
+      const opt = new picker.DocumentSaveOptions();
+      opt.newFileNames = ['guard_rules.json'];
+      const uris: string[] = await dp.save(opt);
+      const uri: string = this.pickRuleFileUri(uris);
+      if (uri.length === 0) return;
+      const ok: boolean = writeRuleTextToUri(uri, text);
+      promptAction.showToast({ message: ok ? '已导出规则文件' : '导出写入失败' });
+      if (ok) this.guardRegenMsg = `已导出 ${sum.userCount} 条规则到所选文件`;
+    } catch (e) {
+      promptAction.showToast({ message: '导出异常: ' + formatError(e) });
+    } finally {
+      this.guardRuleBusy = false;
+    }
+  }
+
+  /** 清空外部规则，回到内置 + 运行时自动生成两层 */
+  private clearGuardRules(): void {
+    if (this.guardRuleBusy) return;
+    const ctx = getContext(this);
+    const ok: boolean = clearUserRules(ctx.filesDir);
+    this.refreshGuardRuleInfo();
+    this.guardRegenMsg = ok ? '已清空外部规则，改用内置规则' : '清空时有文件删除失败';
+    promptAction.showToast({ message: ok ? '已清空外部规则' : '部分文件删除失败' });
+  }
+
   private async regenGuardRules(): Promise<void> {
     if (this.guardRegenBusy) return;
     this.guardRegenBusy = true;
@@ -1604,18 +1713,21 @@ struct SettingsPage {
             })
         }
 
-        // csp_*Guard 规则自动生成：站点换域名/改版后点这里重新生成，
-        // 不需要重新打包。链路：下载 jar → 解密 payload → 抽 DEX 字符串
-        // → 探测真实站点 → 生成规则 → 注册到运行时规则表。
+        // Guard 规则：内置规则 + 运行时自动生成 + 外部规则文件三层。
+        // 外部规则文件优先级最高，改文件即生效，不用重新打包。
         Column({ space: 6 }) {
-          Text('Guard 规则自动生成')
+          Text('Guard 规则')
             .fontSize(DS.smallFont(this.bp))
             .fontColor(Palette.textPrimary(this.isDark))
             .fontWeight(FontWeight.Medium)
             .width('100%')
-          Text(this.guardRegenMsg.length > 0 ? this.guardRegenMsg : '站点换域名或改版后，点下面的按钮重新生成规则')
+          Text(this.guardRegenMsg.length > 0 ? this.guardRegenMsg : '站点换域名或改版后，可重新生成规则，或导入自己写的规则文件')
             .fontSize(DS.smallFont(this.bp) - 1)
             .fontColor(Palette.textSecondary(this.isDark))
+            .width('100%')
+          Text(this.guardRuleInfo.length > 0 ? this.guardRuleInfo : '正在读取规则状态…')
+            .fontSize(DS.smallFont(this.bp) - 2)
+            .fontColor(Palette.textTertiary(this.isDark))
             .width('100%')
           Button(this.guardRegenBusy ? '生成中…' : '重新生成 Guard 规则')
             .fontSize(DS.smallFont(this.bp))
@@ -1624,6 +1736,30 @@ struct SettingsPage {
             .fontColor(Palette.textPrimary(this.isDark))
             .enabled(!this.guardRegenBusy)
             .onClick((): void => { this.regenGuardRules(); })
+          Row({ space: 6 }) {
+            Button(this.guardRuleBusy ? '处理中…' : '导入规则文件')
+              .fontSize(DS.smallFont(this.bp) - 1)
+              .layoutWeight(1)
+              .backgroundColor($r('app.color.comp_background_chip'))
+              .fontColor(Palette.textPrimary(this.isDark))
+              .enabled(!this.guardRuleBusy)
+              .onClick((): void => { this.importGuardRuleFile(); })
+            Button('导出')
+              .fontSize(DS.smallFont(this.bp) - 1)
+              .layoutWeight(1)
+              .backgroundColor($r('app.color.comp_background_chip'))
+              .fontColor(Palette.textPrimary(this.isDark))
+              .enabled(!this.guardRuleBusy)
+              .onClick((): void => { this.exportGuardRules(); })
+            Button('清空')
+              .fontSize(DS.smallFont(this.bp) - 1)
+              .layoutWeight(1)
+              .backgroundColor($r('app.color.comp_background_chip'))
+              .fontColor(Palette.textSecondary(this.isDark))
+              .enabled(!this.guardRuleBusy)
+              .onClick((): void => { this.clearGuardRules(); })
+          }
+          .width('100%')
         }
         .width('100%')
 
