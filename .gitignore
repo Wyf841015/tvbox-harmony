@@ -20,3 +20,4 @@ __pycache__/
 *.pyc
 # dexvm-poc 测试用 jar（12MB，不入库）
 scripts/dexvm-poc/fixtures/jars/
+.decompiled/
