@@ -448,6 +448,15 @@ struct HomePage {
     return '全部';
   }
 
+  /** 行数据缓存：原来 build 每次 state 变化都调 getRows() 重新 slice 全部数组，
+   *  几百条时每次都重建整棵卡片树。现在只在 videoList 真正变化时才重算。 */
+  private cachedRows: RowData[] = [];
+
+  /** videoList 变化后必须调这个刷新行缓存 */
+  private refreshRows(): void {
+    this.cachedRows = this.getRows();
+  }
+
   private getRows(): RowData[] {
     const cols: number = this.gridCols();
     const rows: RowData[] = [];
@@ -495,6 +504,7 @@ struct HomePage {
         this.homeTid = this.sortList[0].id;
         this.homeVideoList = result.list.videoList.length > 0 ? result.list.videoList : [];
         this.videoList = result.list.videoList.length > 0 ? result.list.videoList : [];
+        this.refreshRows();
         preloadImages(this.videoList.map((v: VodItem): string => v.pic));
         this.currentPage = 1;
         this.pagecount = result.list.pagecount;
@@ -545,6 +555,7 @@ struct HomePage {
       // 棣栦釜鍒嗙被(濡?鎴戠殑璞嗙摚)鏃犵瓫閫夋椂锛屽唴瀹规潵鑷?getHomeContent 缂撳瓨锛岄伩鍏嶇┖鐧?
       if (isRefresh && tid === this.homeTid && extend.size === 0 && this.homeVideoList.length > 0) {
         this.videoList = this.homeVideoList;
+        this.refreshRows();
         this.currentPage = 1;
         this.pagecount = 1;
         this.loading = false;
@@ -553,9 +564,11 @@ struct HomePage {
       const result = await SourceViewModel.getCategoryContent(this.sourceKey, tid, page, extend);
       if (isRefresh) {
         this.videoList = result.videoList;
+        this.refreshRows();
         this.currentPage = 1;
       } else {
         this.videoList = this.videoList.concat(result.videoList);
+        this.refreshRows();
         this.currentPage = page;
       }
       this.pagecount = result.pagecount;
@@ -633,6 +646,7 @@ struct HomePage {
     // 首个分类(如"我的豆瓣")内容来自首页推荐，切回时用缓存恢复，避免空白
     if (this.currentTid === this.homeTid && this.homeVideoList.length > 0) {
       this.videoList = this.homeVideoList;
+      this.refreshRows();
       this.currentPage = 1;
       this.hasError = false;
       return;
@@ -810,6 +824,7 @@ struct HomePage {
     this.sourceName = bean ? bean.name : '';
     this.sortList = [];
     this.videoList = [];
+    this.refreshRows();
     this.homeVideoList = [];
     this.currentPage = 1;
     this.pagecount = 0;
@@ -1068,7 +1083,7 @@ struct HomePage {
         } else {
           this.SectionTitle(this.currentTidName(), this.videoList.length + ' 部')
         }
-        ForEach(this.getRows(), (rowData: RowData) => {
+        ForEach(this.cachedRows, (rowData: RowData) => {
           Row() {
             ForEach(rowData.items, (item: VodItem) => {
               Column() {

@@ -24,7 +24,7 @@
 import fs from '@ohos.file.fs';
 import zlib from '@ohos.zlib';
 import util from '@ohos.util';
-import { httpGetBytes } from '../utils/HttpUtil';
+import { httpGetBytes, isPublicHttpUrl } from '../utils/HttpUtil';
 import { WexDecrypt } from '../utils/WexDecrypt';
 import { DexStrings, DexExtractResult, RuleHints, inferRuleHints } from '../utils/DexStrings';
 import { probeRule, ProbeResult } from './RuleProbe';
@@ -437,7 +437,7 @@ export class GuardAutoRule {
     for (const h of hints) {
       if (!isSiteSpider(h.cls)) continue;
       const site0 = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
-      if (site0 === undefined) continue;
+      if (site0 === undefined || !isPublicHttpUrl(site0)) continue;
       todo.push(h);
       if (todo.length >= MAX_PROBE_SITES) break;
     }
@@ -449,6 +449,12 @@ export class GuardAutoRule {
     const probeOne = async (h: RuleHints): Promise<void> => {
       const site = h.hosts.find((x: string) => x.startsWith('http') && x.length > 10 && !x.endsWith('//'));
       if (site === undefined) return;
+      // 这个 host 是从第三方 jar 的 DEX 里抽出来的，不能无条件信任：
+      // 挡掉回环 / 私网 / 云元数据，避免恶意 jar 借 App 探测内网
+      if (!isPublicHttpUrl(site)) {
+        log.push('跳过内网/非法站点: ' + site);
+        return;
+      }
       const name = shortName(h.cls);
       const cands: string[] = [];
       for (const sel of h.selectors) cands.push(sel);

@@ -4,7 +4,7 @@
  */
 import { Spider } from './Spider';
 import { SourceBean } from '../model/SourceBean';
-import { httpGet } from '../utils/HttpUtil';
+import { httpGet, isPublicHttpUrl } from '../utils/HttpUtil';
 import { recordFail, recordOk } from './ParseDiagnostic';
 import {
   XbpqCategory, XbpqVideo,
@@ -157,6 +157,11 @@ export class XbpqSpider extends Spider {
     if (ids.length === 0) return '{"list":[]}';
     if (!await this.ensureLoaded() || this.rule === null) return '{"list":[]}';
     try {
+      // ids[0] 来自规则抽取（可能是相对 href 甚至内网地址），必须校验协议与公网归属
+      if (!isPublicHttpUrl(ids[0])) {
+        console.error('[XbpqSpider] 详情页地址非法或指向内网: ' + ids[0]);
+        return '{"list":[]}';
+      }
       const html = await httpGet(ids[0]);
       // 播放链接规则：先按 播放链接 / 链接 在详情 HTML 里抽取
       const expr = this.rv(this.rule, ['播放链接', '播放数组', '链接']);

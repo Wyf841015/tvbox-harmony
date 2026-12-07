@@ -165,6 +165,7 @@ struct SearchPage {
       this.errorMsg = '暂无可用的搜索源';
       this.hasSearched = true;
       this.searchResults = [];
+      this.filterDirty = true;
       this.hitCounts = new Map();
       return;
     }
@@ -173,8 +174,10 @@ struct SearchPage {
       this.loading = true;
       this.hasSearched = true;
       this.searchResults = [];
+      this.filterDirty = true;
       this.hitCounts = new Map();
       this.selectedSourceKey = ALL_SOURCE_KEY;
+      this.filterDirty = true;
       this.syncVisibleSourceKeys();
     });
     this.saveSearchHistory(kw).then((): void => {}).catch((): void => {});
@@ -192,6 +195,7 @@ struct SearchPage {
         const merged: VodItem[] = this.searchResults.slice();
         for (const v of pendingResults) { merged.push(v); }
         this.searchResults = merged;
+        this.filterDirty = true;
         const counts: Map<string, number> = new Map(this.hitCounts);
         pendingCounts.forEach((v: number, k: string): void => { counts.set(k, v); });
         this.hitCounts = counts;
@@ -237,10 +241,25 @@ struct SearchPage {
       });
   }
 
+  /** 结果过滤缓存：一次 build 内原来要调 4~5 次 filteredResults()，
+   *  每次都新分配一个 filter 数组（选中具体源时），Grid 还全量渲染。 */
+  private cachedFiltered: VodItem[] = [];
+  private filterDirty: boolean = true;
+
+  /** 搜索结果或选中源变化时调一次，build 只读缓存 */
+  private refreshFiltered(): void {
+    if (this.selectedSourceKey === ALL_SOURCE_KEY) {
+      this.cachedFiltered = this.searchResults;
+    } else {
+      const key: string = this.selectedSourceKey;
+      this.cachedFiltered = this.searchResults.filter((v: VodItem): boolean => v.sourceKey === key);
+    }
+    this.filterDirty = false;
+  }
+
   filteredResults(): VodItem[] {
-    if (this.selectedSourceKey === ALL_SOURCE_KEY) return this.searchResults;
-    const key: string = this.selectedSourceKey;
-    return this.searchResults.filter((v: VodItem): boolean => v.sourceKey === key);
+    if (this.filterDirty) this.refreshFiltered();
+    return this.cachedFiltered;
   }
 
   totalHits(): number { return this.searchResults.length; }
@@ -302,6 +321,7 @@ struct SearchPage {
     // 当前选中的源如果没结果被移除，回到"全部来源"
     if (this.selectedSourceKey !== ALL_SOURCE_KEY && out.indexOf(this.selectedSourceKey) < 0) {
       this.selectedSourceKey = ALL_SOURCE_KEY;
+      this.filterDirty = true;
     }
   }
 

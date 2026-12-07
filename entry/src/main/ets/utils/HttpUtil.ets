@@ -3,6 +3,7 @@
  * 基于 @ohos.net.http (HarmonyOS NEXT)
  */
 import { http } from '@kit.NetworkKit';
+import { url } from '@kit.ArkTS';
 
 const DEFAULT_TIMEOUT = 20000;
 const DEFAULT_RETRY = 2;
@@ -205,6 +206,43 @@ function encodeUrl(rawUrl: string): string {
   } catch (_e) {
     return rawUrl;
   }
+}
+
+
+/**
+ * 公网 HTTP(S) URL 校验：配置或第三方 jar 里抽出的地址必须先过这一关。
+ * 只放行 http/https，并挡掉回环 / 私网 / 链路本地 / 云元数据地址 ——
+ * 否则一个恶意订阅配置就能让 App 去打 127.0.0.1 或内网的路由器管理页。
+ * 返回 true 表示可安全请求。
+ */
+export function isPublicHttpUrl(raw: string): boolean {
+  const target: string = raw.trim();
+  if (!target.startsWith('http://') && !target.startsWith('https://')) return false;
+  let u: url.URL;
+  try {
+    u = url.URL.parseURL(target);
+  } catch (_e) {
+    return false;
+  }
+  const h: string = u.hostname.toLowerCase();
+  if (h.length === 0 || h === 'localhost' || h.endsWith('.localhost')) return false;
+  if (h === '127.0.0.1' || h.startsWith('127.')) return false;
+  if (h === '::1' || h.startsWith('[')) return false;       // IPv6 字面量一律挡掉
+  if (h.endsWith('.local') || h.endsWith('.internal')) return false;
+  if (h === '169.254.169.254' || h.startsWith('169.254.')) return false;  // 云元数据
+  // IPv4 私网段
+  const parts: string[] = h.split('.');
+  if (parts.length === 4) {
+    const a: number = parseInt(parts[0], 10);
+    const b: number = parseInt(parts[1], 10);
+    if (Number.isNaN(a) || Number.isNaN(b)) return false;
+    if (a === 10) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 0) return false;
+    if (a >= 224) return false;                 // 组播 / 保留
+  }
+  return true;
 }
 
 /**
