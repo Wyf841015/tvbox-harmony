@@ -21,6 +21,7 @@ import { CspSpider } from './CspSpider';
 import { XbpqSpider } from './XbpqSpider';
 import { GuardRuleSpider, hasGuardRule } from './GuardRuleSpider';
 import { regenerateAllGuardRules, loadPersistedRules, hasRuntimeRuleFor, AutoBatchResult } from './GuardAutoRule';
+import { loadUserRules, GuardRuleStoreResult } from './GuardRuleStore';
 import { getInjectedContext } from '../utils/PreferencesUtil';
 import { common } from '@kit.AbilityKit';
 
@@ -762,6 +763,16 @@ export class ApiConfig {
   async ensureGuardRules(filesDir: string): Promise<boolean> {
     // 冷启动读回上次生成的规则
     loadPersistedRules(filesDir);
+
+    // 外部规则文件（用户导入 / guard_rules 目录）优先级最高，最后加载以覆盖前两层。
+    // 站点改版或换域名时，用户只改规则文件即可，不用重新打包。
+    const ext: GuardRuleStoreResult = loadUserRules(filesDir);
+    if (ext.count > 0) {
+      hilog.info(0x0001, 'YSC', 'ensureGuardRules: 外部规则生效 %{public}d 条, 来源 %{public}s',
+        ext.count, ext.source);
+    } else if (ext.errors.length > 0) {
+      hilog.warn(0x0001, 'YSC', 'ensureGuardRules: 外部规则未生效: %{public}s', ext.errors.join('; '));
+    }
 
     // 必须遍历「全部源」，不能用 getSources()——后者会按「隐藏空源」把已判成
     // 空源的过滤掉。而 Guard 源恰恰因为没规则早就被判成空源了，用 getSources()

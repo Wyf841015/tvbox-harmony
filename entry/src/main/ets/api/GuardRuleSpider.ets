@@ -34,8 +34,11 @@ const homeCache: Map<string, HomeCache> = new Map();
 
 const HOME_TTL_MS: number = 10 * 60 * 1000;
 
-/** 运行时自动生成的规则（来自 GuardAutoRule，优先级高于内置预制规则） */
+/** 运行时自动生成的规则（来自 GuardAutoRule，只补内置未覆盖的源） */
 let runtimeRulesJson: string = '';
+
+/** 外部规则文件（用户导入 / 公共目录），优先级最高，可覆盖前两者 */
+let userRulesJson: string = '';
 
 /**
  * 注册自动生成的规则。
@@ -54,6 +57,20 @@ export function registerRuntimeRules(json: string): number {
   if (!json || json.length === 0) return 0;
   runtimeRulesJson = json;
   // 强制重建索引
+  rulesByKey = null;
+  rulesByApi = null;
+  const built: Map<string, GuardRule> = buildRuleIndex();
+  rulesByKey = built;
+  return built.size;
+}
+
+/**
+ * 注册外部规则文件里的规则（来自 GuardRuleStore 读取的用户规则）。
+ * 优先级最高：可覆盖内置预制规则与运行时自动生成的规则，
+ * 这样用户只要更新规则文件就能修正失效站点、补充新站点，不用重新打包。
+ */
+export function registerUserRules(json: string): number {
+  userRulesJson = json ? json : '';
   rulesByKey = null;
   rulesByApi = null;
   const built: Map<string, GuardRule> = buildRuleIndex();
@@ -82,12 +99,18 @@ function fillIndex(raw: string, byKey: Map<string, GuardRule>, byApi: Map<string
   }
 }
 
-/** 建立索引：内置预制规则优先，运行时规则只补缺 */
+/**
+ * 建立索引，三层规则按优先级从低到高叠加：
+ *   1) GUARD_RULES_JSON —— 编译期内置（手工核对过，作为兜底）
+ *   2) runtimeRulesJson —— 运行时探测自动生成，只补内置没覆盖的源
+ *   3) userRulesJson    —— 外部规则文件，可覆盖上面两层（改文件即生效）
+ */
 function buildRuleIndex(): Map<string, GuardRule> {
   const byKey: Map<string, GuardRule> = new Map();
   const byApi: Map<string, GuardRule> = new Map();
   fillIndex(GUARD_RULES_JSON, byKey, byApi, true);
   fillIndex(runtimeRulesJson, byKey, byApi, false);
+  fillIndex(userRulesJson, byKey, byApi, true);
   rulesByApi = byApi;
   return byKey;
 }
