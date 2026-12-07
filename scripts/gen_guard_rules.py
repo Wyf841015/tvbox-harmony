@@ -102,15 +102,40 @@ RULES.append(rule(
 ))
 
 
+EXTRACTED = 'docs/guard-rules-extracted.json'
+
+
+def load_extracted():
+    """读取经真实站点验证过的提取规则（scripts/probe_from_sites.py 产出）。
+
+    这些规则每条都通过了联网验证：列表页里条目数、链接数、封面数、片名数、
+    详情链接数全部达标。手工核对过的 RULES 优先级更高（按 api 去重）。
+    """
+    try:
+        d = json.load(open(EXTRACTED, encoding='utf-8'))
+    except Exception:
+        return []
+    rules = d.get('rules') if isinstance(d, dict) else d
+    return rules or []
+
+
 def build(out_path):
-    payload = json.dumps(RULES, ensure_ascii=False, indent=1)
+    manual_apis = {r['api'] for r in RULES}
+    extra = [r for r in load_extracted() if r.get('api') not in manual_apis]
+    all_rules = list(RULES) + extra
+    payload = json.dumps(all_rules, ensure_ascii=False, indent=1)
     content = (
         '/**\n'
         ' * GuardRulesData —— 自动生成，勿手改（改生成器 scripts/gen_guard_rules.py）\n'
         ' *\n'
         ' * csp_*Guard 源的数据规则：站点 + URL 模板 + CSS 选择器。\n'
         ' * 站点换域名时改 site/altDomains 即可，不需要改代码。\n'
-        f' * 规则条数：{len(RULES)}\n'
+        f' * 规则条数：{len(all_rules)}（手工核对 {len(RULES)} + 提取验证 {len(extra)}）\n'
+        ' *\n'
+        ' * 提取验证的规则来自 docs/guard-rules-extracted.json，由\n'
+        ' * scripts/probe_from_sites.py 从反编译源码 + 真实站点生成并逐条联网验证。\n'
+        ' * 想改规则不用改这里：把外部规则文件放进 filesDir/guard_rules.json\n'
+        ' * 或在设置页「导入规则文件」即可覆盖，详见 docs/guard-rule-file-format.md\n'
         ' */\n\n'
         'export const GUARD_RULES_JSON: string = '
         + json.dumps(payload, ensure_ascii=False) +
@@ -119,9 +144,12 @@ def build(out_path):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as fp:
         fp.write(content)
-    print(f'写入 {out_path}，规则 {len(RULES)} 条，{os.path.getsize(out_path)} 字节')
-    for r in RULES:
-        print(f"  {r['key']:8s} {r['api']:30s} {r['site']}")
+    print(f'写入 {out_path}，规则 {len(all_rules)} 条'
+          f'（手工 {len(RULES)} + 提取 {len(extra)}），{os.path.getsize(out_path)} 字节')
+    for r in all_rules:
+        tag = '手工' if r in RULES else '提取'
+        print(f"  [{tag}] {r['key']:20s} [{r.get('mode') or 'css':4s}] "
+              f"{r['api']:32s} {r['site'][:40]}")
 
 
 if __name__ == '__main__':
