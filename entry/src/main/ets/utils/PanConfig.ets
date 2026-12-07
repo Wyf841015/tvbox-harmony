@@ -1,9 +1,13 @@
 /**
  * PanConfig - 网盘凭证仓
- * 每种网盘一段独立配置，落到 PreferencesUtil。所有 Pan Client 共享读写。
- * 支持的类型：ali(阿里云盘) / quark(夸克) / uc(UC 网盘) / s115(115) / baidu(百度网盘)
+ * 主凭证（refresh_token / Cookie）落到系统 AssetStoreKit 加密存储，
+ * 不再明文写 Preferences（root / 备份 / 调试包可以直接读出）。
+ * Preferences 只保留非敏感的"凭证来源"偏好。
+ * 支持的类型：ali / quark / uc / s115 / baidu
  */
 import { PreferencesUtil } from './PreferencesUtil';
+import { asset } from '@kit.AssetStoreKit';
+import { util } from '@kit.ArkTS';
 
 export type PanKind = 'ali' | 'quark' | 'uc' | 's115' | 'baidu';
 
@@ -35,48 +39,114 @@ export function emptyCredential(kind: PanKind): PanCredential {
   };
 }
 
-const PREF_KEY_PREFIX: string = 'pan_config_';
+const PREF_KEY_PREFIX: string = 'pan_config_';   // 仅用于迁移旧明文，迁移完就删
 const PREF_SOURCE_PREFIX: string = 'pan_credential_source_';
 const KINDS: PanKind[] = ['ali', 'quark', 'uc', 's115', 'baidu'];
+
+/** 进程内凭证缓存：AssetStoreKit 只有异步 API，getSync 从缓存读 */
+const credCache: Map<PanKind, PanCredential> = new Map();
+
+function assetAlias(kind: PanKind): Uint8Array {
+  return util.TextEncoder.create().encodeInto('pan_cred_' + kind);
+}
+
+/** 从 AssetStoreKit 读一条凭证（不存在返回空凭证） */
+async function readAsset(kind: PanKind): Promise<PanCredential> {
+  try {
+    const q: asset.AssetMap = new Map();
+    q.set(asset.Tag.ALIAS, assetAlias(kind));
+    const found: Array<asset.AssetMap> = await asset.query(q);
+    if (found.length === 0) return emptyCredential(kind);
+    const secret = found[0].get(asset.Tag.SECRET);
+    if (secret === undefined || !(secret instanceof Uint8Array)) return emptyCredential(kind);
+    const raw: string = util.TextDecoder.create('utf-8').decodeToString(secret);
+    const obj = JSON.parse(raw) as Record<string, Object>;
+    const cred: PanCredential = emptyCredential(kind);
+    if (obj['token'] !== undefined) cred.token = String(obj['token']);
+    if (obj['cookie'] !== undefined) cred.cookie = String(obj['cookie']);
+    if (obj['accessToken'] !== undefined) cred.accessToken = String(obj['accessToken']);
+    if (obj['accessExpireAt'] !== undefined) cred.accessExpireAt = Number(obj['accessExpireAt']);
+    if (obj['ua'] !== undefined) cred.ua = String(obj['ua']);
+    if (obj['extra'] !== undefined) cred.extra = String(obj['extra']);
+    if (obj['updatedAt'] !== undefined) cred.updatedAt = Number(obj['updatedAt']);
+    return cred;
+  } catch (_e) {
+    return emptyCredential(kind);
+  }
+}
+
+/** 写一条凭证到 AssetStoreKit；已存在则 update，否则 add */
+async function writeAsset(cred: PanCredential): Promise<boolean> {
+  try {
+    const payload: Record<string, Object> = {
+      'token': cred.token,
+      'cookie': cred.cookie,
+      'accessToken': cred.accessToken,
+      'accessExpireAt': cred.accessExpireAt,
+      'ua': cred.ua,
+      'extra': cred.extra,
+      'updatedAt': cred.updatedAt
+    };
+    const secret: Uint8Array = util.TextEncoder.create().encodeInto(JSON.stringify(payload));
+    const attrs: asset.AssetMap = new Map();
+    attrs.set(asset.Tag.ALIAS, assetAlias(cred.kind));
+    attrs.set(asset.Tag.SECRET, secret);
+    attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_POWERED_ON);
+    // 先试着 update；不存在再 add（asset 没有 upsert）
+    try {
+      await asset.update(attrs, attrs);
+    } catch (_eUpdate) {
+      try { await asset.add(attrs); } catch (_eAdd) { return false; }
+    }
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
 
 export class PanConfig {
   /** 读取指定网盘凭证；不存在返回空凭证 */
   static async get(kind: PanKind): Promise<PanCredential> {
-    const raw: string = await PreferencesUtil.get(PREF_KEY_PREFIX + kind, '');
-    if (raw.length === 0) return emptyCredential(kind);
-    try {
-      const obj = JSON.parse(raw) as Record<string, Object>;
-      const cred: PanCredential = emptyCredential(kind);
-      if (obj['token'] !== undefined) cred.token = String(obj['token']);
-      if (obj['cookie'] !== undefined) cred.cookie = String(obj['cookie']);
-      if (obj['accessToken'] !== undefined) cred.accessToken = String(obj['accessToken']);
-      if (obj['accessExpireAt'] !== undefined) cred.accessExpireAt = Number(obj['accessExpireAt']);
-      if (obj['ua'] !== undefined) cred.ua = String(obj['ua']);
-      if (obj['extra'] !== undefined) cred.extra = String(obj['extra']);
-      if (obj['updatedAt'] !== undefined) cred.updatedAt = Number(obj['updatedAt']);
-      return cred;
-    } catch (_e) {
-      return emptyCredential(kind);
+    const cached = credCache.get(kind);
+    if (cached !== undefined) return cached;
+    let cred: PanCredential = await readAsset(kind);
+    // 迁移：老版本把明文 JSON 写进了 Preferences，读一次并搬到 Asset，然后删掉明文
+    if (cred.token.length === 0 && cred.cookie.length === 0) {
+      const legacy: string = await PreferencesUtil.get(PREF_KEY_PREFIX + kind, '');
+      if (legacy.length > 0) {
+        try {
+          const obj = JSON.parse(legacy) as Record<string, Object>;
+          const old: PanCredential = emptyCredential(kind);
+          if (obj['token'] !== undefined) old.token = String(obj['token']);
+          if (obj['cookie'] !== undefined) old.cookie = String(obj['cookie']);
+          if (obj['accessToken'] !== undefined) old.accessToken = String(obj['accessToken']);
+          if (obj['accessExpireAt'] !== undefined) old.accessExpireAt = Number(obj['accessExpireAt']);
+          if (obj['ua'] !== undefined) old.ua = String(obj['ua']);
+          if (obj['extra'] !== undefined) old.extra = String(obj['extra']);
+          if (obj['updatedAt'] !== undefined) old.updatedAt = Number(obj['updatedAt']);
+          if (await writeAsset(old)) {
+            await PreferencesUtil.delete(PREF_KEY_PREFIX + kind);  // 明文必须抹掉
+            cred = old;
+          }
+        } catch (_eLegacy) {}
+      }
     }
+    credCache.set(kind, cred);
+    return cred;
   }
 
-  /** 同步读取；仅在 PreferencesUtil 已初始化后有效，否则返回空凭证 */
+  /**
+   * 同步读取：只从进程内缓存取。AssetStoreKit 只有异步 API，
+   * 所以调用方要先 await get(kind) 或 loadAll() 预热缓存。
+   */
   static getSync(kind: PanKind): PanCredential {
-    const raw: string = PreferencesUtil.getSync(PREF_KEY_PREFIX + kind, '');
-    if (raw.length === 0) return emptyCredential(kind);
-    try {
-      const obj = JSON.parse(raw) as Record<string, Object>;
-      const cred: PanCredential = emptyCredential(kind);
-      if (obj['token'] !== undefined) cred.token = String(obj['token']);
-      if (obj['cookie'] !== undefined) cred.cookie = String(obj['cookie']);
-      if (obj['accessToken'] !== undefined) cred.accessToken = String(obj['accessToken']);
-      if (obj['accessExpireAt'] !== undefined) cred.accessExpireAt = Number(obj['accessExpireAt']);
-      if (obj['ua'] !== undefined) cred.ua = String(obj['ua']);
-      if (obj['extra'] !== undefined) cred.extra = String(obj['extra']);
-      if (obj['updatedAt'] !== undefined) cred.updatedAt = Number(obj['updatedAt']);
-      return cred;
-    } catch (_e) {
-      return emptyCredential(kind);
+    return credCache.get(kind) ?? emptyCredential(kind);
+  }
+
+  /** App 启动时预热所有凭证到内存缓存（getSync 才有数据） */
+  static async loadAll(): Promise<void> {
+    for (const k of KINDS) {
+      await PanConfig.get(k);
     }
   }
 
@@ -92,18 +162,15 @@ export class PanConfig {
   }
 
   /** 写回整份凭证；调用方通常先 get 再改再 set */
-  static async set(cred: PanCredential): Promise<void> {
+  static async set(cred: PanCredential): Promise<boolean> {
     cred.updatedAt = Date.now();
-    const payload: Record<string, Object> = {
-      'token': cred.token,
-      'cookie': cred.cookie,
-      'accessToken': cred.accessToken,
-      'accessExpireAt': cred.accessExpireAt,
-      'ua': cred.ua,
-      'extra': cred.extra,
-      'updatedAt': cred.updatedAt
-    };
-    await PreferencesUtil.put(PREF_KEY_PREFIX + cred.kind, JSON.stringify(payload));
+    const ok: boolean = await writeAsset(cred);
+    if (ok) {
+      credCache.set(cred.kind, cred);
+      // 确保明文不残留在 Preferences（老版本写过）
+      await PreferencesUtil.delete(PREF_KEY_PREFIX + cred.kind);
+    }
+    return ok;
   }
 
   /** 部分更新：仅更新调用方传入的字段 */
@@ -120,8 +187,15 @@ export class PanConfig {
   }
 
   /** 清空指定网盘凭证 */
-  static async clear(kind: PanKind): Promise<void> {
-    await PreferencesUtil.delete(PREF_KEY_PREFIX + kind);
+  static async clear(kind: PanKind): Promise<boolean> {
+    try {
+      const q: asset.AssetMap = new Map();
+      q.set(asset.Tag.ALIAS, assetAlias(kind));
+      await asset.remove(q);
+    } catch (_e) {}
+    credCache.delete(kind);
+    await PreferencesUtil.delete(PREF_KEY_PREFIX + kind);  // 顺手抹掉老版本可能残留的明文
+    return true;
   }
 
   /** 是否已有可用主凭证 */

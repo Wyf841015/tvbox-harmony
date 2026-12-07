@@ -7,6 +7,7 @@ import { window } from '@kit.ArkUI';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent } from '@kit.AbilityKit';
 import { PlaybackManager } from '../utils/PlaybackManager';
+import { PanConfig } from '../utils/PanConfig';
 
 const DOMAIN: number = 0x0001;
 
@@ -56,6 +57,8 @@ export default class EntryAbility extends UIAbility {
     } catch (_eTheme) {
       // 主题读失败不能拦住启动
     }
+    // 预热网盘凭证到内存：AssetStoreKit 只有异步 API，getSync 依赖这个缓存
+    try { await PanConfig.loadAll(); } catch (_ePan) {}
     windowStage.loadContent('pages/HomePage', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'EntryAbility', 'Failed to load content. %{public}s', JSON.stringify(err) ?? '');

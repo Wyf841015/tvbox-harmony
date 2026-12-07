@@ -14,7 +14,7 @@ import { http } from '@kit.NetworkKit';
 import { JsSpider } from './JsSpider';
 import { DexVmEngine, DexVmCallResult } from './DexVmEngine';
 import { SourceBean } from '../model/SourceBean';
-import { formatError } from '../utils/HttpUtil';
+import { formatError, isPublicHttpUrl } from '../utils/HttpUtil';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { recordFail } from './ParseDiagnostic';
 
@@ -195,6 +195,12 @@ export class CspSpider extends JsSpider {
       if (st && st.size > 100000) return true;
     } catch (_e) {
       // 未缓存
+    }
+    // 远端 jar 地址由第三方配置提供，必须确认是公网 http(s)，
+    // 否则配置作者可以让 App 去请求 127.0.0.1 / 内网路由器管理页
+    if (!isPublicHttpUrl(jarUrl)) {
+      console.error('[CspSpider] jar 地址非法或指向内网: ' + jarUrl);
+      return false;
     }
     let req: http.HttpRequest | null = null;
     try {
