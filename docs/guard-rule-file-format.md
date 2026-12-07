@@ -219,14 +219,46 @@ URL 拼接顺序和正则。
 
 | 项 | 数量 |
 |---|---|
-| 反编译可得 spider 类文件 | 318 |
-| 能提取出要素的 | 88 |
-| 能确定站点域名的 | 49 |
-| **站点 + URL 模板/选择器都齐（可直接出完整规则）** | **26** |
-| 目前内置可用规则 | 2（花卷、玩偶，均已真实站点验证） |
+| 反编译可得 spider 类文件 | 318（其中主类 135、`merge/` 工具类 836） |
+| 有站点域名的主类 | 78 |
+| **最终内置可用规则** | **11**（手工核对 2 + 从反编译提取并联网验证 9） |
+| 其中 css 模式 | 10 |
+| 其中 json 模式 | 1（mdzyapi，实测返回 20 条真实片源） |
 
-剩下的源交给运行时 `GuardAutoRule`：它会下载 jar、解密、抽 DEX、
+其余源交给运行时 `GuardAutoRule`：它会下载 jar、解密、抽 DEX、
 按父类继承推断，再真实探测站点自动生成规则并落盘到 `guard_runtime_rules.json`。
+
+未能产出的 126 个，原因分布（都是站点侧问题，不是规则写错）：
+
+| 原因 | 数量 |
+|---|---|
+| 源码里没有站点域名（基类 / 内部类 / 依赖运行时配置） | 58 |
+| 三条生成路径都失败（站点结构不支持通用 CSS 列表） | 47 |
+| HTML 反推成功但验证不过（标题不像片名 / 缺封面） | 7 |
+| 站点不可达（SSL / 连接失败 / 超时） | 14 |
+
+### 8.1 提取与验证脚本链
+
+```bash
+# 1) dex → jar → Java 源码（一次性）
+unzip -o config.db classes.dex
+d2j-dex2jar.sh -f -o guard.jar classes.dex
+java -jar cfr.jar guard.jar --outputdir .decompiled/guard
+
+# 2) 源码提取 + HTML 反推 + 联网验证，产出规则文件
+python3 scripts/probe_from_sites.py --out docs/guard-rules-extracted.json
+
+# 3) 把验证过的规则并进内置（生成 GuardRulesData.ets）
+python3 scripts/gen_guard_rules.py
+```
+
+| 脚本 | 职责 |
+|---|---|
+| `scripts/extract_guard_rules.py` | 从 Java 源码提 site / URL 模板 / 正则 / 选择器池 / json 字段 |
+| `scripts/html_probe.py` | 从真实 HTML 反推列表容器与字段选择器 |
+| `scripts/verify_guard_rules.py` | 联网验证：条目数 / 链接覆盖 / 封面 / 片名 / 详情链接是否达标 |
+| `scripts/probe_from_sites.py` | 三条路径依次尝试，产出只含「真能抓到数据」的规则文件 |
+| `scripts/gen_guard_rules.py` | 生成内置 `GuardRulesData.ets` |
 
 ---
 
