@@ -16,6 +16,7 @@
 #include <string>
 #include <map>
 #include <mutex>
+#include <memory>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/socket.h>
@@ -36,9 +37,15 @@ namespace {
 struct Ctx {
     JSRuntime *rt;
     JSContext *ctx;
+    ~Ctx() {
+        if (ctx) JS_FreeContext(ctx);
+        if (rt) JS_FreeRuntime(rt);
+    }
 };
 
-std::map<int, Ctx> g_contexts;
+// shared_ptr 保活：Eval/Call 取出后即使别的线程 Destroy 了，
+// 上下文也不会在调用过程中被释放（以前是裸指针 + 无锁 → UAF）。
+std::map<int, std::shared_ptr<Ctx>> g_contexts;
 std::mutex g_mutex;
 int g_next = 1;
 napi_ref g_bridgeRef = nullptr;
@@ -471,9 +478,10 @@ static HttpResponse fetchUrl(const std::string &hostport, const std::string &hos
             body = out;
         }
         if (tlsReady) mbedtls_ssl_close_notify(&ssl);
-        close(fd);
         hr.body = body;
-        return hr;
+        // 必须统一走 cleanup：ssl/conf/drbg/entropy/cacert 都要释放。
+        // 以前这里直接 return，正常 HTTPS 请求每次都泄漏这五个上下文。
+        goto cleanup;
     }
 cleanup:
     if (tlsReady) mbedtls_ssl_free(&ssl);
@@ -556,7 +564,7 @@ napi_value Create(napi_env env, napi_callback_info info) {
     registerQuickJsBridge(ctx, env);
     std::lock_guard<std::mutex> lk(g_mutex);
     int h = g_next++;
-    g_contexts[h] = Ctx{rt, ctx};
+    g_contexts[h] = std::make_shared<Ctx>(Ctx{rt, ctx});
     // 注入全局函数：QuickJS 脚本通过这些函数回调 NAPI 桥与同步 HTTP
     const char *boot =
       "function __nativeBridge(n, a) { return __napiBridge(n, a); }\n"
@@ -570,9 +578,10 @@ napi_value Create(napi_env env, napi_callback_info info) {
     return out;
 }
 
-Ctx *findCtx(int h) {
+std::shared_ptr<Ctx> findCtx(int h) {
+    std::lock_guard<std::mutex> lk(g_mutex);
     auto it = g_contexts.find(h);
-    return it == g_contexts.end() ? nullptr : &it->second;
+    return it == g_contexts.end() ? nullptr : it->second;
 }
 
 napi_value Eval(napi_env env, napi_callback_info info) {
@@ -588,7 +597,7 @@ napi_value Eval(napi_env env, napi_callback_info info) {
     napi_get_value_string_utf8(env, args[1], &code[0], len + 1, nullptr);
     code.resize(len);
 
-    Ctx *c = findCtx(h);
+    std::shared_ptr<Ctx> c = findCtx(h);
     if (!c) return napiString(env, "{\"error\":\"invalid handle\"}");
     JSValue v = JS_Eval(c->ctx, code.c_str(), code.length(), "<spider>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(v)) {
@@ -616,7 +625,7 @@ napi_value Call(napi_env env, napi_callback_info info) {
     napi_get_value_string_utf8(env, args[2], &aj[0], alen + 1, nullptr);
     aj.resize(alen);
 
-    Ctx *c = findCtx(h);
+    std::shared_ptr<Ctx> c = findCtx(h);
     if (!c) return napiString(env, "{\"error\":\"invalid handle\"}");
     JSValue global = JS_GetGlobalObject(c->ctx);
     JSValue fn = JS_GetPropertyStr(c->ctx, global, name.c_str());
@@ -643,17 +652,21 @@ napi_value Call(napi_env env, napi_callback_info info) {
 
 napi_value Destroy(napi_env env, napi_callback_info info) {
     size_t argc = 1;
-    napi_value args[1];
+    napi_value args[1] = {nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    if (argc < 1 || args[0] == nullptr) return nullptr;
     int32_t h = 0;
     napi_get_value_int32(env, args[0], &h);
-    std::lock_guard<std::mutex> lk(g_mutex);
-    auto it = g_contexts.find(h);
-    if (it != g_contexts.end()) {
-        JS_FreeContext(it->second.ctx);
-        JS_FreeRuntime(it->second.rt);
+    std::shared_ptr<Ctx> target;
+    {
+        std::lock_guard<std::mutex> lk(g_mutex);
+        auto it = g_contexts.find(h);
+        if (it == g_contexts.end()) return nullptr;
+        target = it->second;   // 保活：正在 Eval/Call 的线程仍安全
         g_contexts.erase(it);
     }
+    // 锁外释放；若还有使用者，shared_ptr 引用计数 >1，析构会等它们结束
+    target.reset();
     return nullptr;
 }
 
@@ -664,9 +677,10 @@ napi_value Version(napi_env env, napi_callback_info info) {
 /** NAPI 导出：同步 HTTP（供 ArkTS 直接调用） */
 napi_value HttpSync(napi_env env, napi_callback_info info) {
     size_t argc = 2;
-    napi_value args[2];
+    napi_value args[2] = {nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-    if (argc < 1) return napiString(env, "");
+    if (argc < 1 || args[0] == nullptr) return napiString(env, "");
+    if (argc < 2 || args[1] == nullptr) return napiString(env, "");
     size_t len = 0;
     napi_get_value_string_utf8(env, args[0], nullptr, 0, &len);
     std::string url(len + 1, '\0');
