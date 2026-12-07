@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="hs" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A59F7"/>
+      <stop offset="0.52" stop-color="#317AF7"/>
+      <stop offset="1" stop-color="#13D2C0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#hs)"/>
+  <path fill-rule="evenodd" fill="#FFFFFF" d="
+    M 232 292 H 792 Q 832 292 832 332 V 692 Q 832 732 792 732 H 232 Q 192 732 192 692 V 332 Q 192 292 232 292 Z
+    M 444 404 L 648 512 L 444 620 Z"/>
+</svg>

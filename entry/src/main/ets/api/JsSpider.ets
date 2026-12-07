@@ -1,0 +1,452 @@
+// 修改（2026-12-06）：ensureLoaded 改 protected + preloadedCode；引擎从 ArkWeb V8 切到 native QuickJS。
+/**
+ * JsSpider - Spider implementation for type=3 (JS) sources
+ * JS 源 Spider 实现
+ *
+ * Uses QuickJsEngine (native QuickJS) to execute JS spider code.
+ * All Spider interface methods delegate to the JS spider object
+ * loaded in the native QuickJS runtime.
+ *
+ * Method mapping (ArkTS -> JS spider):
+ *   homeContent(filter)     -> spider.home(filter)
+ *   homeVideoContent()      -> spider.homeVod()
+ *   categoryContent(tid,pg) -> spider.category(tid, pg, filter, extend)
+ *   detailContent(ids)      -> spider.detail(ids[0])
+ *   searchContent(key,quick)-> spider.search(key, quick)
+ *   playerContent(flag,id)  -> spider.play(flag, id, vipFlags)
+ *   isVideoFormat(url)      -> spider.isVideo(url)
+ *   manualVideoCheck()      -> spider.sniffer()
+ *   liveContent(url)        -> spider.live(url)
+ */
+import { PlayInfo } from '../model/Movie';
+import { SourceBean } from '../model/SourceBean';
+import { httpGet } from '../utils/HttpUtil';
+import { VideoParseRulerManager, SniffResult, checkVideoFormat } from '../util/VideoParseRuler';
+import { isVipUrl } from '../util/DefaultConfig';
+import { getApiConfig } from './ApiConfig';
+import * as QuickJsEngine from './QuickJsEngine';
+import * as DrpyEngine from './DrpyEngine';
+import { Spider } from './Spider';
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
+
+/** 引擎/站点脚本源码缓存（按 URL）——151 源检测时避免重复下载同一份引擎 */
+const engineCache: Map<string, string> = new Map();
+/** 缓存条目上限：drpy2.min.js 约 1MB/份，不设上限时每换一次配置就永久多留几份 */
+const ENGINE_CACHE_MAX: number = 8;
+
+/** 写缓存（超上限按插入顺序淘汰最旧的） */
+function putEngineCache(key: string, code: string): void {
+  if (code.length === 0) return;
+  if (engineCache.size >= ENGINE_CACHE_MAX && !engineCache.has(key)) {
+    const first = engineCache.keys().next().value as string | undefined;
+    if (first !== undefined) engineCache.delete(first);
+  }
+  engineCache.set(key, code);
+}
+
+/** 配置切换时清空引擎缓存，避免旧配置的引擎脚本跨配置常驻 */
+export function clearEngineCache(): void {
+  engineCache.clear();
+}
+
+/** 统一调用结果（drpy / 标准 spider 共用） */
+interface JsCallOut {
+  success: boolean;
+  result: string;
+  error: string;
+}
+
+/** 影视仓 APK 内置的 drpy 引擎脚本：配置 api 形态 ./lib/drpy2.min.js 等 */
+function bundledEngineName(api: string): string {
+  const lower: string = api.toLowerCase();
+  if (lower.indexOf('drpy2') >= 0) return 'js/lib/drpy2.min.js';
+  if (lower.indexOf('drpy') >= 0) return 'js/lib/drpy.min.js';
+  return '';
+}
+
+/** 读 rawfile 里的本地引擎；缺失返回空串交给网络兜底 */
+function loadBundledEngine(fileName: string): string {
+  if (fileName.length === 0) return '';
+  try {
+    const ctx = getContext() as common.UIAbilityContext;
+    const data: Uint8Array = ctx.resourceManager.getRawFileContentSync(fileName);
+    const decoder: util.TextDecoder = new util.TextDecoder('utf-8');
+    const code: string = decoder.decodeToString(data);
+    console.info('[JsSpider] 本地引擎已加载: ' + fileName + ' (' + code.length + ' chars)');
+    return code;
+  } catch (e) {
+    console.warn('[JsSpider] 本地引擎不可用: ' + fileName + ' ' + String(e));
+    return '';
+  }
+}
+
+export class JsSpider extends Spider {
+  private initialized: boolean = false;
+  /**
+   * 已取得的 JS 源码（csp_ 源从 jar 解出后填入）。
+   * 非空时不再从 api URL 拉取脚本 —— csp_xxx 不是 URL。
+   */
+  protected preloadedCode: string = '';
+  init(bean: SourceBean): void {
+    super.init(bean);
+  }
+
+  /** 是否 drpy 规则源：api 指向 drpy2.min.js 引擎，站点脚本在 ext */
+  private isDrpyMode(): boolean {
+    return DrpyEngine.isDrpyApi(this.siteApi);
+  }
+
+  /**
+   * 加载 drpy 源：引擎脚本来自 api，站点规则脚本来自 ext。
+   * ext 可能是 "url$$$参数" 形式，只取第一段；非 .js 说明该源不是脚本式 drpy。
+   */
+  private async ensureDrpyLoaded(): Promise<boolean> {
+    if (this.initialized && DrpyEngine.isLoaded(this.siteKey)) {
+      return true;
+    }
+    // 回归修复：网络优先，本地 rawfile 只在网络失败时兜底。
+    // 影视仓 APK 里的 drpy2.min.js 版本可能与站点脚本不匹配，优先用会破坏原本能用的源。
+    let engineCode: string = engineCache.get(this.siteApi) ?? '';
+    if (engineCode.length === 0) {
+      try {
+        engineCode = await httpGet(this.siteApi);
+        if (engineCode.length > 0) putEngineCache(this.siteApi, engineCode);
+      } catch (e) {
+        console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
+        engineCode = loadBundledEngine(bundledEngineName(this.siteApi));
+        if (engineCode.length > 0) putEngineCache(this.siteApi, engineCode);
+      }
+    }
+    if (engineCode.length === 0) {
+      console.error('[JsSpider] drpy 引擎加载失败（网络+本地均不可用）');
+      return false;
+    }
+
+    let siteCode: string = this.preloadedCode;
+    if (siteCode.length === 0) {
+      const ext: string = this.sourceBean !== null ? this.sourceBean.ext : '';
+      const extUrl: string = ext.split('$$$')[0].trim();
+      if (extUrl.length === 0 || !/\.js(\?|#|$)/i.test(extUrl)) {
+        console.error('[JsSpider] drpy ext 不是脚本地址: ' + ext);
+        return false;
+      }
+      siteCode = engineCache.get(extUrl) ?? '';
+      if (siteCode.length === 0) {
+        try {
+          siteCode = await httpGet(extUrl);
+          if (siteCode.length > 0) putEngineCache(extUrl, siteCode);
+        } catch (e) {
+          console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
+          return false;
+        }
+      }
+    }
+    if (siteCode.length === 0) return false;
+
+    const res: DrpyEngine.DrpyCallResult = DrpyEngine.loadSource(this.siteKey, engineCode, siteCode);
+    if (!res.success) {
+      console.error('[JsSpider] drpy 初始化失败: ' + res.error);
+      return false;
+    }
+    this.initialized = true;
+    return true;
+  }
+
+  /** 统一调用：drpy 源走 DrpyEngine，标准 spider 走 QuickJsEngine */
+  private callJsResult(method: string, args: Object[]): JsCallOut {
+    if (this.isDrpyMode()) {
+      const r: DrpyEngine.DrpyCallResult = DrpyEngine.call(this.siteKey, method, args);
+      if (!r.success) {
+        console.error('[JsSpider] drpy.' + method + ' 失败: ' + r.error);
+        return { success: false, result: '', error: r.error };
+      }
+      try {
+        const o: Record<string, Object> = JSON.parse(r.data) as Record<string, Object>;
+        const v: Object | undefined = o['v'];
+        if (v === undefined || v === null) {
+          return { success: false, result: '', error: 'null' };
+        }
+        const text: string = typeof v === 'string' ? String(v) : JSON.stringify(v);
+        return { success: true, result: text, error: '' };
+      } catch (e) {
+        return { success: false, result: '', error: String(e) };
+      }
+    }
+    const res = QuickJsEngine.callSpider(this.siteKey, method, JSON.stringify(args));
+    return { success: res.success, result: res.result, error: res.error };
+  }
+
+  /** 用 QuickJS native 引擎加载 spider（同步；脚本从 api URL 或 preloadedCode 取） */
+  protected async ensureLoaded(): Promise<boolean> {
+    if (this.isDrpyMode()) {
+      return await this.ensureDrpyLoaded();
+    }
+    if (this.initialized && QuickJsEngine.isLoaded(this.siteKey)) {
+      return true;
+    }
+    let code: string = this.preloadedCode;
+    if (code.length === 0) {
+      try {
+        code = await httpGet(this.siteApi);
+      } catch (e) {
+        console.error('[JsSpider] 拉取脚本失败: ' + String(e));
+        return false;
+      }
+    }
+    if (code.length === 0) return false;
+    const success: boolean = QuickJsEngine.loadSpider(this.siteKey, code);
+    if (success) {
+      this.initialized = true;
+    }
+    return success;
+  }
+
+  /** Home content - calls spider.home(filter) */
+  async homeContent(filter: boolean): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const result = this.callJsResult('home', [filter]);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  /** Home video content - calls spider.homeVod() */
+  async homeVideoContent(): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const result = this.callJsResult('homeVod', []);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  /** Category content - calls spider.category(tid, pg, filter, extend) */
+  async categoryContent(tid: string, pg: number, extend: Map<string, string>): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const extendObj: Record<string, string> = {};
+    extend.forEach((v: string, k: string) => { extendObj[k] = v; });
+
+    const result = this.callJsResult('category', [tid, String(pg), true, extendObj]);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  /** Detail content - calls spider.detail(id) */
+  async detailContent(ids: string[]): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const id = ids.length > 0 ? ids[0] : '';
+    const result = this.callJsResult('detail', [id]);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  /** Search content - calls spider.search(key, quick) */
+  async searchContent(key: string, quick: boolean, pg?: number): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const page = pg ?? 1;
+    const result = this.callJsResult('search', [key, quick, String(page)]);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  /** Player content - calls spider.play(flag, id, vipFlags) */
+  async playerContent(flag: string, id: string): Promise<PlayInfo | null> {
+    const loaded = await this.ensureLoaded();
+
+    // Try JS spider play method first
+    if (loaded) {
+      const config = getApiConfig();
+      const vipFlags = config.getVipParseFlags();
+      const result = this.callJsResult('play', [flag, id, vipFlags]);
+
+      if (result.success && result.result.length > 0) {
+        try {
+          const parsed = JSON.parse(result.result) as Record<string, Object>;
+          const playUrl: string = parsed['url'] !== undefined ? String(parsed['url']) : id;
+          const parse: number = parsed['parse'] !== undefined ? Number(parsed['parse']) : 0;
+          const jx: number = parsed['jx'] !== undefined ? Number(parsed['jx']) : 0;
+          const headers: Map<string, string> = new Map();
+          const headerObj = parsed['header'];
+          if (headerObj !== undefined && headerObj !== null) {
+            const hdrRecord = headerObj as Record<string, Object>;
+            for (const k of Object.keys(hdrRecord)) {
+              headers.set(k, String(hdrRecord[k]));
+            }
+          }
+
+          // If parse or jx is set, or URL is not a direct video, do sniffing
+          if (jx === 1 || parse === 1) {
+            const defaultParse = config.getDefaultParse();
+            const isAuto: boolean = !!defaultParse && defaultParse.type === -1;
+            const parseUrl: string = defaultParse ? defaultParse.url : '';
+            const autoUrls: string[] = [];
+            if (isAuto) {
+              for (const pb of config.getParseBeanList()) {
+                if (pb.type !== -1 && pb.url.length > 0) autoUrls.push(pb.url);
+              }
+            }
+            if (parseUrl.length > 0 || isAuto) {
+              const sniffResult: SniffResult = isAuto
+                ? await VideoParseRulerManager.resolveVideoUrlAuto(playUrl, autoUrls, headers)
+                : await VideoParseRulerManager.resolveVideoUrl(playUrl, parseUrl, headers);
+              if (sniffResult.url.length > 0 && sniffResult.isVideo) {
+                const playInfo: PlayInfo = {
+                  url: sniffResult.url,
+                  header: sniffResult.headers.size > 0 ? sniffResult.headers : headers,
+                  parse: 0,
+                  jx: 0
+                };
+                return playInfo;
+              }
+            }
+          }
+
+          const playInfo: PlayInfo = { url: playUrl, header: headers, parse: parse, jx: jx };
+          return playInfo;
+        } catch (_e) {
+          // Fall through to default behavior
+        }
+      }
+    }
+
+    // Fallback: use sniffing/parse like the base Spider
+    const headers: Map<string, string> = new Map();
+    let playUrl: string = id;
+    let parse: number = 0;
+    let jx: number = 0;
+
+    const isVideo: boolean = checkVideoFormat(id);
+    const isVip: boolean = isVipUrl(id);
+
+    if (!isVideo || isVip) {
+      const cfg2 = getApiConfig();
+      const defaultParse = cfg2.getDefaultParse();
+      const isAuto: boolean = !!defaultParse && defaultParse.type === -1;
+      const parseUrl: string = defaultParse ? defaultParse.url : '';
+      const autoUrls: string[] = [];
+      if (isAuto) {
+        for (const pb of cfg2.getParseBeanList()) {
+          if (pb.type !== -1 && pb.url.length > 0) autoUrls.push(pb.url);
+        }
+      }
+      if (parseUrl.length > 0 || isAuto) { jx = 1; }
+
+      try {
+        const sniffResult: SniffResult = isAuto
+          ? await VideoParseRulerManager.resolveVideoUrlAuto(id, autoUrls, headers)
+          : await VideoParseRulerManager.resolveVideoUrl(id, parseUrl, headers);
+        if (sniffResult.url.length > 0) { playUrl = sniffResult.url; }
+        if (sniffResult.headers.size > 0) {
+          sniffResult.headers.forEach((v: string, k: string) => { headers.set(k, v); });
+        }
+        if (!sniffResult.isVideo && (parseUrl.length > 0 || isAuto)) { parse = 1; }
+      } catch (_e) {
+        // ignore
+      }
+    }
+
+    const result: PlayInfo = { url: playUrl, header: headers, parse: parse, jx: jx };
+    return result;
+  }
+
+  /** Is video format - calls spider.isVideo(url) */
+  isVideoFormat(url: string): boolean {
+    return checkVideoFormat(url);
+  }
+
+  /** Manual video check (sniffer) - calls spider.sniffer() */
+  manualVideoCheck(): boolean {
+    return false;
+  }
+
+  /** Live content - calls spider.live(url) */
+  async liveContent(url: string): Promise<string> {
+    const loaded = await this.ensureLoaded();
+    if (!loaded) return '';
+
+    const result = this.callJsResult('live', [url]);
+    if (result.success && result.result.length > 0) {
+      try {
+        const raw: string = result.result;
+        const trimmed: string = raw.trim();
+        if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+          return String(JSON.parse(raw));
+        }
+        return raw;
+      } catch (_e) {
+        return result.result;
+      }
+    }
+    return '';
+  }
+
+  destroy(): void {
+    this.initialized = false;
+    QuickJsEngine.destroySpider(this.siteKey);
+    DrpyEngine.destroy(this.siteKey);
+    super.destroy();
+  }
+}

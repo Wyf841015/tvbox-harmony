@@ -1,0 +1,22 @@
+**/oh_modules/
+/.idea/
+/build/
+/entry/build/
+/entry/.cxx/
+/.hvigor/
+*.log
+.DS_Store
+local.properties
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks
+*.keystore
+/config_remote*.json
+/source_probe*.json
+/source_probe_report.txt
+__pycache__/
+*.pyc
+# dexvm-poc 测试用 jar（12MB，不入库）
+scripts/dexvm-poc/fixtures/jars/

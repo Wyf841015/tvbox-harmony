@@ -1,0 +1,1452 @@
+/**
+ * 首页
+ * 顶部栏(应用名+时钟) + 横向分类滚动条 + 用户面板/视频网格
+ */
+import { NetworkImage } from '../components/NetworkImage';
+import { router, promptAction } from '@kit.ArkUI';
+import { curves } from '@kit.ArkUI';
+import { getApiConfig } from '../api/ApiConfig';
+import { SourceViewModel } from '../viewmodel/SourceViewModel';
+import { AbsXml, VodItem, emptyAbsXml, HomeResult } from '../model/Movie';
+import { MovieSort, SortData, SortFilter, applyCustomOrder } from '../model/MovieSort';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { SourceBean } from '../model/SourceBean';
+import { VodCard } from '../components/VodCard';
+import { preloadImages } from '../components/NetworkImage';
+import { LoadingIndicator } from '../components/LoadingIndicator';
+import { EmptyState } from '../components/EmptyState';
+import { formatError } from '../utils/HttpUtil';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { common, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { getBottomSafeAreaVp, getTopSafeAreaVp, getTopSafeAreaSync, getLeftSafeAreaVp, getRightSafeAreaVp, getBreakpoint, getBreakpointByWidth, Breakpoint, BP_SM, isWide, isLandscape } from '../utils/ScreenAdapter';
+import { DS, Motion } from '../utils/DesignSystem';
+import { Palette } from '../utils/ThemeManager';
+import { display } from '@kit.ArkUI';
+const WEEK_DAYS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+interface RowData {
+  rowIndex: number;
+  items: VodItem[];
+}
+
+@Entry
+@Component
+struct HomePage {
+  @State sortList: SortData[] = [];
+  @State currentTid: string = '';
+  @State currentTidIndex: number = 0;
+  /** 独立「推荐」页：不占用 sortList 的任何原分类 */
+  @State isRecommendTab: boolean = true;
+  private swiperController: SwiperController = new SwiperController();
+  @State videoList: VodItem[] = [];
+  @State currentPage: number = 1;
+  @State pagecount: number = 0;
+  @State loading: boolean = false;
+  @State loadingMore: boolean = false;
+  @State hasError: boolean = false;
+  @State errorMsg: string = '';
+  @State sourceName: string = '';
+  @State configLoaded: boolean = false;
+  @State hasHomeSource: boolean = false;
+  @State currentDate: string = '';
+  private sourceKey: string = '';
+  private homeTid: string = '';
+  private homeVideoList: VodItem[] = [];
+  private scroller: Scroller = new Scroller();
+  @State bottomInset: number = 0;
+  @State topInset: number = 0;
+  @State leftInset: number = 0;
+  @State rightInset: number = 0;
+  @State showTabBar: boolean = true;
+  @State showFilter: boolean = false;
+  @State filterVersion: number = 0;
+  // 面板内暂存的筛选选择，点击 完成 后才会提交到 sd.filterSelect 并触发拉取
+  @State pendingFilterSelect: Map<string, string> = new Map();
+  private scrollAccum: number = 0;
+  private categoryScroller: Scroller = new Scroller();
+  private clockTimer: number = -1;
+  private lastBackTime: number = 0;
+  @State bp: Breakpoint = BP_SM;
+  @State isLand: boolean = false;
+  @State scrollContentHeight: number = 0;
+  @State scrollViewportHeight: number = 0;
+  @StorageProp('isDarkMode') isDark: boolean = true;
+  @StorageProp('emptyProbing') emptyProbing: boolean = false;
+  @StorageProp('emptyProbeDone') emptyProbeDone: number = 0;
+  @StorageProp('emptyProbeTotal') emptyProbeTotal: number = 0;
+  @StorageProp('emptyProbeFound') emptyProbeFound: number = 0;
+  @StorageProp('emptyProbeOk') emptyProbeOk: number = 0;
+  @StorageProp('emptyProbePending') emptyProbePending: number = 0;
+  @StorageProp('emptyProbeShowResult') emptyProbeShowResult: boolean = false;
+  @StorageProp('emptyProbeDialogText') @Watch('onProbeDialogText') emptyProbeDialogText: string = '';
+
+    private foldListener: (s: display.FoldStatus) => void = (_s: display.FoldStatus): void => { this.recomputeLayout(); };
+  private displayListener: (id: number) => void = (_id: number): void => { this.recomputeLayout(); };
+  private winListener: (size: window.Size) => void = (size: window.Size): void => { this.applyWindowSize(size.width, size.height); };
+  private winInstance: window.Window | null = null;
+  @State winW: number = 0;
+  @State winH: number = 0;
+
+  private densityVp(): number {
+    try {
+      const d = display.getDefaultDisplaySync();
+      return d.densityPixels > 0 ? d.densityPixels : 1;
+    } catch (e) {
+      return 1;
+    }
+  }
+
+  private applyWindowSize(widthPx: number, heightPx: number): void {
+    const den: number = this.densityVp();
+    const newIsLand: boolean = widthPx > heightPx;
+    const orientationChanged: boolean = newIsLand !== this.isLand;
+    this.winW = widthPx / den;
+    this.winH = heightPx / den;
+    this.bp = getBreakpointByWidth(widthPx);
+    this.isLand = newIsLand;
+    if (orientationChanged) {
+      setTimeout((): void => {
+        try { this.scroller.scrollTo({ xOffset: 0, yOffset: 1 }); } catch (e) {}
+        setTimeout((): void => {
+          try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (e) {}
+        }, 50);
+      }, 120);
+    }
+  }
+
+  /** 全源检测完成后弹窗汇报（成功/失败数来自 ApiConfig.probeEmptySources） */
+  onProbeDialogText(): void {
+    const txt: string = this.emptyProbeDialogText;
+    if (!txt || txt.length === 0) return;
+    try {
+      this.getUIContext().getPromptAction().showDialog({
+        title: '源检测结果',
+        message: txt,
+        buttons: [{ text: '知道了', color: $r('app.color.brand') }]
+      }).catch((_e: Error): void => {});
+    } catch (_e) {
+      // 弹窗失败不影响主流程
+    }
+  }
+
+  private recomputeLayout(): void {
+    try {
+      if (this.winInstance) {
+        const rect = this.winInstance.getWindowProperties().windowRect;
+        this.applyWindowSize(rect.width, rect.height);
+        return;
+      }
+    } catch (e) {}
+    try {
+      const d = display.getDefaultDisplaySync();
+      this.applyWindowSize(d.width, d.height);
+    } catch (e) {
+      this.bp = getBreakpoint();
+      this.isLand = isLandscape();
+    }
+  }
+
+  private initBreakpoint(): void {
+    this.recomputeLayout();
+  }
+  /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
+  private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
+  /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
+  private avoidWin: window.Window | null = null;
+
+
+  async aboutToAppear() {
+    this.initBreakpoint();
+    try { display.on('change', this.displayListener); display.on('foldStatusChange', this.foldListener); } catch (e) {}
+    await this.initInset();
+    this.initApp();
+  }
+
+  // 从设置页返回时，如果订阅源发生变化（或此前未配置），重新加载首页数据
+  onPageShow(): void {
+    const config = getApiConfig();
+    const currentKey: string = config.getHomeSourceKey();
+    const bean = config.getHomeSource();
+    const hasSource: boolean = bean !== null || currentKey.length > 0;
+    if (!hasSource) return;
+    // 订阅源变化，或此前未成功加载过首页数据时，重新加载
+    const keyChanged: boolean = currentKey !== this.sourceKey;
+    const notLoaded: boolean = this.sortList.length === 0;
+    if (keyChanged || notLoaded) {
+      this.configLoaded = true;
+      this.hasHomeSource = true;
+      this.sourceKey = currentKey;
+      this.sourceName = bean ? bean.name : '';
+      this.loadHomeContent();
+    }
+  }
+
+  onPageHide(): void {
+    // 离开首页时自动收起筛选面板，回来时不残留
+    this.showFilter = false;
+  }
+
+  // 返回键：先收起频道/面板类状态，否则双击退出
+  onBackPress(): boolean {
+    const now: number = Date.now();
+    if (now - this.lastBackTime < 2000) {
+      // 2 秒内再次按下：退出应用
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      ctx.terminateSelf();
+      return true;
+    }
+    this.lastBackTime = now;
+    try {
+      promptAction.showToast({ message: '再按一次返回键退出', duration: 2000 });
+    } catch (e) {
+    }
+    return true;
+  }
+
+  // 滚动方向控制底部 Tab 栏显隐：向下滚动累计超阈值隐藏，向上则显示
+  private onContentScroll(dy: number): void {
+    // 接近顶部时始终显示 Tab 栏，避免隐藏后找不回来
+    // dy 就是 onDidScroll 给的 yOffset，不用再同步查一次 scroller（那是同步查询，每帧两次很浪费）
+    const curY: number = dy;
+    if (curY <= 20) {
+      this.scrollAccum = 0;
+      if (!this.showTabBar) {
+        this.showTabBar = true;
+      }
+      return;
+    }
+    if (Math.abs(dy) < 1) {
+      return;
+    }
+    // 方向反转时清零累计，避免抖动
+    if ((dy > 0 && this.scrollAccum < 0) || (dy < 0 && this.scrollAccum > 0)) {
+      this.scrollAccum = 0;
+    }
+    this.scrollAccum += dy;
+    const threshold = 12;
+    if (this.scrollAccum > threshold && this.showTabBar) {
+      this.showTabBar = false;
+      this.scrollAccum = 0;
+    } else if (this.scrollAccum < -threshold && !this.showTabBar) {
+      this.showTabBar = true;
+      this.scrollAccum = 0;
+    }
+  }
+
+  private async initInset() {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.bottomInset = await getBottomSafeAreaVp(ctx) + DS.cornerInset(this.bp);
+    this.topInset = await getTopSafeAreaVp(ctx);
+    this.leftInset = await getLeftSafeAreaVp(ctx) + DS.cornerInset(this.bp);
+    this.rightInset = await getRightSafeAreaVp(ctx) + DS.cornerInset(this.bp);
+    this.isLand = isLandscape();
+    this.bp = getBreakpoint();
+    // 监听安全区变化：横竖屏/导航条模式切换时动态更新，避免 Tab 栏压住小白条
+    try {
+      const win: window.Window = await window.getLastWindow(ctx);
+      this.winInstance = win;
+      const rect = win.getWindowProperties().windowRect;
+      this.applyWindowSize(rect.width, rect.height);
+      win.on('windowSizeChange', this.winListener);
+      this.avoidWin = win;
+      this.avoidCb = (data: window.AvoidAreaOptions): void => {
+        this.onAvoidAreaChange(data);
+      };
+      win.on('avoidAreaChange', this.avoidCb);
+    } catch (e) {
+    }
+  }
+
+  /** 安全区变化回调：抽成独立方法再 bind —— ArkTS 不允许把 async 箭头函数赋给类字段
+   *  （arkts-no-standalone-this），直接写 this.xxx = async (d) => {...} 编译不过。 */
+  private onAvoidAreaChange(data: window.AvoidAreaOptions): void {
+    const win: window.Window | null = this.avoidWin;
+    if (win === null) return;
+    {
+      const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        this.recomputeLayout();
+        if (data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
+          const h: number = data.area.bottomRect.height;
+          if (h > 0) {
+            this.bottomInset = px2vp(h) + DS.cornerInset(this.bp);
+          }
+        } else if (data.type === window.AvoidAreaType.TYPE_SYSTEM || data.type === window.AvoidAreaType.TYPE_CUTOUT) {
+          const th: number = getTopSafeAreaSync(win);
+          if (th > 0) {
+            this.topInset = th;
+          }
+          // 回调必须是同步的（on() 要 Callback<T> 即返回 void），
+          // 原 await 改成 then 回填，语义等价且不阻塞回调
+          getLeftSafeAreaVp(ctx).then((v: number): void => {
+            this.leftInset = v + DS.cornerInset(this.bp);
+          }).catch((e: Object): void => {});
+          getRightSafeAreaVp(ctx).then((v: number): void => {
+            this.rightInset = v + DS.cornerInset(this.bp);
+          }).catch((e: Object): void => {});
+        }
+    }
+  }
+
+  aboutToDisappear() {
+    if (this.avoidWin && this.avoidCb) {
+      try { this.avoidWin.off('avoidAreaChange', this.avoidCb); } catch (_eOff) {}
+      this.avoidCb = null;
+      this.avoidWin = null;
+    }
+
+    try { display.off('change', this.displayListener); display.off('foldStatusChange', this.foldListener); } catch (e) {}
+    if (this.winInstance) { try { this.winInstance.off('windowSizeChange', this.winListener); } catch (e) {} this.winInstance = null; }
+    if (this.clockTimer !== -1) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = -1;
+    }
+  }
+
+  updateClock(): void {
+    const now: Date = new Date();
+    const y: number = now.getFullYear();
+    const m: number = now.getMonth() + 1;
+    const d: number = now.getDate();
+    const w: string = WEEK_DAYS[now.getDay()];
+    const hh: number = now.getHours();
+    const mm: number = now.getMinutes();
+    const hhStr: string = hh < 10 ? '0' + hh : '' + hh;
+    const mmStr: string = mm < 10 ? '0' + mm : '' + mm;
+    this.currentDate = y + '/' + (m < 10 ? '0' + m : '' + m) + '/' + (d < 10 ? '0' + d : '' + d) + '  ' + w + '  ' + hhStr + ':' + mmStr;
+  }
+
+  async initApp() {
+    hilog.info(0x0001, 'YSC', 'initApp started');
+    const config = getApiConfig();
+    const restored = await config.restoreConfig();
+    hilog.info(0x0001, 'YSC', 'restoreConfig result: %{public}s', String(restored));
+    this.configLoaded = true;
+    if (restored) {
+      this.sourceKey = config.getHomeSourceKey();
+      const bean = config.getHomeSource();
+      this.sourceName = bean ? bean.name : '';
+      this.hasHomeSource = bean !== null || this.sourceKey.length > 0;
+      hilog.info(0x0001, 'YSC', 'sourceKey=%{public}s sourceName=%{public}s api=%{public}s type=%{public}d',
+        this.sourceKey, this.sourceName, bean ? bean.api : 'null', bean ? bean.type : -1);
+      await this.loadHomeContent();
+      // 启动后后台刷新配置（联网重新拉取，检测失效地址）
+      this.refreshConfigInBackground();
+    }
+  }
+
+  private async refreshConfigInBackground(): Promise<void> {
+    try {
+      const config = getApiConfig();
+      const savedUrl: string = await config.getSavedConfigUrl();
+      if (savedUrl.length === 0) return;
+
+      const urls: string[] = [];
+      const parts: string[] = savedUrl.split('\n');
+      for (const p of parts) {
+        const t: string = p.trim();
+        if (t.length > 0) urls.push(t);
+      }
+      if (urls.length === 0) return;
+
+      const prevHomeKey: string = this.sourceKey;
+      let success: boolean = false;
+      try {
+        success = await config.loadConfigs(urls);
+      } catch (_e) {
+        this.showConfigFailedToast(urls, urls.length);
+        return;
+      }
+      if (!success) return;
+
+      const failed: string[] = config.getLastFailedConfigUrls();
+      if (failed.length > 0) {
+        this.showConfigFailedToast(failed, urls.length);
+      }
+
+      const newHomeKey: string = config.getHomeSourceKey();
+      if (newHomeKey !== prevHomeKey) {
+        this.sourceKey = newHomeKey;
+        const bean = config.getHomeSource();
+        this.sourceName = bean ? bean.name : '';
+        this.hasHomeSource = bean !== null || this.sourceKey.length > 0;
+        await this.loadHomeContent();
+      }
+      // 空源检测统一由设置页的 scanAllSources 执行（配置加载后自动弹出检测界面），
+      // 首页不再分头探测，避免与设置页检测互相覆盖 emptySourceKeys。
+
+    } catch (e) {
+      hilog.error(0x0001, 'YSC', 'refreshConfigInBackground error: %{public}s', formatError(e));
+    }
+  }
+
+  private showConfigFailedToast(failedUrls: string[], total: number): void {
+    const displayUrls: string[] = [];
+    for (const u of failedUrls) {
+      if (u.length > 45) {
+        displayUrls.push(u.substring(0, 45) + '...');
+      } else {
+        displayUrls.push(u);
+      }
+    }
+    let msg: string;
+    if (failedUrls.length === total) {
+      msg = '配置地址全部失效：' + displayUrls.join('；');
+    } else {
+      msg = failedUrls.length + '/' + total + ' 个配置地址失效：' + displayUrls.join('；');
+    }
+    promptAction.showToast({ message: msg, duration: 5000 });
+  }
+
+  private isPhoneClass(): boolean {
+    if (this.winW > 0 && this.winH > 0) {
+      return Math.min(this.winW, this.winH) < 600;
+    }
+    try {
+      const d = display.getDefaultDisplaySync();
+      const density: number = d.densityPixels > 0 ? d.densityPixels : 1;
+      const shortEdge: number = Math.min(d.width, d.height) / density;
+      return shortEdge < 600;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  private gridCols(): number {
+    if (this.isPhoneClass()) {
+      if (!this.isLand) {
+        return 3;
+      }
+      const wVp: number = this.winW > 0 ? this.winW : 800;
+      const hVp: number = this.winH > 0 ? this.winH : 400;
+      const availW: number = wVp - 124;
+      const availH: number = hVp - 130;
+      const gap: number = DS.gridGap(this.bp);
+      const targetPosterH: number = availH / 2 - 46;
+      if (targetPosterH > 0) {
+        const targetCardW: number = targetPosterH * 0.72;
+        let cols: number = Math.ceil(availW / (targetCardW + gap));
+        if (cols < 4) { cols = 4; }
+        if (cols > 12) { cols = 12; }
+        return cols;
+      }
+      return 6;
+    }
+    const wVp: number = this.winW > 0 ? this.winW : 800;
+    const availW: number = wVp - DS.hPadding(this.bp) * 2 - (this.isLand ? 88 : 0);
+    // 主流影视 App 手机竖屏 3 列大图（2:3 海报），不再挤成 4 列小图
+    let cols: number = Math.round(availW / 180);
+    if (cols < 3) { cols = 3; }
+    if (cols > 8) { cols = 8; }
+    return cols;
+  }
+
+  private currentTidName(): string {
+    if (this.currentTidIndex >= 0 && this.currentTidIndex < this.sortList.length) {
+      return this.sortList[this.currentTidIndex].name;
+    }
+    return '全部';
+  }
+
+  /** 行数据缓存：原来 build 每次 state 变化都调 getRows() 重新 slice 全部数组，
+   *  几百条时每次都重建整棵卡片树。现在只在 videoList 真正变化时才重算。 */
+  private cachedRows: RowData[] = [];
+
+  /** videoList 变化后必须调这个刷新行缓存 */
+  private refreshRows(): void {
+    this.cachedRows = this.getRows();
+  }
+
+  private getRows(): RowData[] {
+    const cols: number = this.gridCols();
+    const rows: RowData[] = [];
+    const list: VodItem[] = this.videoList;
+    for (let i = 0; i < list.length; i += cols) {
+      rows.push({ rowIndex: i / cols, items: list.slice(i, i + cols) });
+    }
+    return rows;
+  }
+
+  private checkReachEnd(yOffset?: number): void {
+    if (this.loadingMore || this.loading) return;
+    if (this.scrollContentHeight <= 0 || this.scrollViewportHeight <= 0) return;
+    try {
+      // 调用方已经把 yOffset 拿在手上时直接传进来，避免同一帧第二次同步查询 scroller
+      const y: number = yOffset !== undefined ? yOffset : this.scroller.currentOffset().yOffset;
+      if (y + this.scrollViewportHeight >= this.scrollContentHeight - 300) {
+        this.loadMore();
+      }
+    } catch (e) {}
+  }
+
+  async loadHomeContent() {
+    hilog.info(0x0001, 'YSC', 'loadHomeContent started, sourceKey=%{public}s', this.sourceKey);
+    this.loading = true;
+    this.hasError = false;
+    try {
+      const result = await SourceViewModel.getHomeContent(this.sourceKey);
+      hilog.info(0x0001, 'YSC', 'loadHomeContent result: sortList=%{public}d videoList=%{public}d',
+        result.sort.sortList.length, result.list.videoList.length);
+      let loadedSort: SortData[] = result.sort.sortList;
+      const orderStr: string = PreferencesUtil.getSync('home_sort_' + this.sourceKey, '');
+      if (orderStr.length > 0 && loadedSort.length > 1) {
+        const orderIds: string[] = orderStr.split(',');
+        // 保持首个分类(推荐/豆瓣)不参与排序，其余按保存顺序
+        const head: SortData[] = loadedSort.slice(0, 1);
+        const rest: SortData[] = applyCustomOrder(loadedSort.slice(1), orderIds);
+        loadedSort = head.concat(rest);
+      }
+      this.sortList = loadedSort;
+      if (this.sortList.length > 0) {
+        this.hasHomeSource = true;
+        this.currentTid = this.sortList[0].id;
+        this.currentTidIndex = 0;
+        this.homeTid = this.sortList[0].id;
+        this.homeVideoList = result.list.videoList.length > 0 ? result.list.videoList : [];
+        this.videoList = result.list.videoList.length > 0 ? result.list.videoList : [];
+        this.refreshRows();
+        preloadImages(this.videoList.map((v: VodItem): string => v.pic));
+        this.currentPage = 1;
+        this.pagecount = result.list.pagecount;
+        if (this.videoList.length === 0) {
+          await this.loadCategoryContent(this.currentTid, 1, true);
+        }
+      } else {
+        const bean = getApiConfig().getSource(this.sourceKey);
+        if (bean && bean.type === 3) {
+          const isJar: boolean = !bean.api.startsWith('http://') && !bean.api.startsWith('https://') && !bean.api.endsWith('.js') && !bean.api.includes('.js?');
+          if (isJar) {
+            this.hasError = true;
+            this.errorMsg = '当前源为JAR源(' + bean.api + ')，鸿蒙暂不支持\n请在设置中切换HTTP或JS类型的源';
+          } else {
+            this.hasError = true;
+            this.errorMsg = '首页无数据，请检查源配置';
+          }
+        } else {
+          this.hasError = true;
+          this.errorMsg = '首页无数据，请检查源配置';
+        }
+      }
+    } catch (e) {
+      this.hasError = true;
+      this.errorMsg = formatError(e);
+      hilog.error(0x0001, 'YSC', 'loadHomeContent error: %{public}s', formatError(e));
+    } finally {
+      this.loading = false;
+      hilog.info(0x0001, 'YSC', 'loadHomeContent finished, loading=false');
+    }
+  }
+
+  async loadCategoryContent(tid: string, page: number, isRefresh: boolean) {
+    if (isRefresh) {
+      this.loading = true;
+    } else {
+      this.loadingMore = true;
+    }
+    this.hasError = false;
+    try {
+      const extend = new Map<string, string>();
+      const curSort: SortData | undefined = this.sortList[this.currentTidIndex];
+      if (curSort && curSort.filterSelect) {
+        curSort.filterSelect.forEach((v: string, k: string): void => {
+          if (v && v.length > 0) extend.set(k, v);
+        });
+      }
+      // 棣栦釜鍒嗙被(濡?鎴戠殑璞嗙摚)鏃犵瓫閫夋椂锛屽唴瀹规潵鑷?getHomeContent 缂撳瓨锛岄伩鍏嶇┖鐧?
+      if (isRefresh && tid === this.homeTid && extend.size === 0 && this.homeVideoList.length > 0) {
+        this.videoList = this.homeVideoList;
+        this.refreshRows();
+        this.currentPage = 1;
+        this.pagecount = 1;
+        this.loading = false;
+        return;
+      }
+      const result = await SourceViewModel.getCategoryContent(this.sourceKey, tid, page, extend);
+      if (isRefresh) {
+        this.videoList = result.videoList;
+        this.refreshRows();
+        this.currentPage = 1;
+      } else {
+        this.videoList = this.videoList.concat(result.videoList);
+        this.refreshRows();
+        this.currentPage = page;
+      }
+      this.pagecount = result.pagecount;
+      preloadImages(result.videoList.map((v: VodItem): string => v.pic));
+    } catch (e) {
+      this.hasError = true;
+      this.errorMsg = formatError(e);
+    } finally {
+      this.loading = false;
+      this.loadingMore = false;
+    }
+  }
+
+  toggleFilter(): void {
+    if (!this.showFilter) { this.seedPendingFilter(); }
+    this.animateFilter(!this.showFilter);
+  }
+
+  closeFilter(): void {
+    this.animateFilter(false);
+  }
+
+  /** 打开面板前，把当前生效的筛选拷贝一份作为待编辑草稿 */
+  private seedPendingFilter(): void {
+    const sd: SortData | undefined = this.sortList[this.currentTidIndex];
+    const map: Map<string, string> = new Map();
+    if (sd && sd.filterSelect) {
+      sd.filterSelect.forEach((v: string, k: string): void => { map.set(k, v); });
+    }
+    this.pendingFilterSelect = map;
+    this.filterVersion++;
+  }
+
+  /** 点击"完成"：把草稿提交，重新拉取该分类 */
+  applyFilter(): void {
+    const sd: SortData | undefined = this.sortList[this.currentTidIndex];
+    if (sd) {
+      const map: Map<string, string> = new Map();
+      this.pendingFilterSelect.forEach((v: string, k: string): void => { map.set(k, v); });
+      sd.filterSelect = map;
+      this.loadCategoryContent(this.currentTid, 1, true);
+    }
+    this.closeFilter();
+  }
+
+  private animateFilter(next: boolean): void {
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
+      this.showFilter = next;
+    });
+  }
+
+  /** 切到独立推荐页：原分类一个都不占用 */
+  onRecommendTab(): void {
+    if (this.isRecommendTab) return;
+    this.isRecommendTab = true;
+    this.animateFilter(false);
+    if (this.homeVideoList.length > 0) { this.videoList = this.homeVideoList; }
+    try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (e) {}
+  }
+
+    onCategoryClick(index: number) {
+    this.isRecommendTab = false;
+    // 点击当前分类且带筛选项时，切换筛选面板显示
+    if (index === this.currentTidIndex) {
+      const cur = this.sortList[index];
+      if (cur && cur.filters && cur.filters.length > 0) {
+        this.animateFilter(!this.showFilter);
+      }
+      return;
+    }
+    this.animateFilter(false);
+    this.currentTidIndex = index;
+    this.currentTid = this.sortList[index].id;
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    // 首个分类(如"我的豆瓣")内容来自首页推荐，切回时用缓存恢复，避免空白
+    if (this.currentTid === this.homeTid && this.homeVideoList.length > 0) {
+      this.videoList = this.homeVideoList;
+      this.refreshRows();
+      this.currentPage = 1;
+      this.hasError = false;
+      return;
+    }
+    this.loadCategoryContent(this.currentTid, 1, true);
+  }
+
+  /** 左右滑动切换标签页（跳过筛选面板/未加载完成的情况）*/
+  switchTabRelative(delta: number): void {
+    if (!this.configLoaded || !this.hasHomeSource) return;
+    // 推荐页是第 0 页：向右进第一个原分类，向左已到头
+    if (this.isRecommendTab) {
+      if (delta > 0) { this.swiperController.showNext(); }
+      return;
+    }
+    // 第一个原分类向左回推荐页
+    if (delta < 0 && this.currentTidIndex === 0) {
+      this.swiperController.showPrevious();
+      return;
+    }
+    if (this.sortList.length <= 1) return;
+    const next: number = this.currentTidIndex + delta;
+    if (next < 0 || next >= this.sortList.length) return;
+    if (delta > 0) { this.swiperController.showNext(); }
+    else { this.swiperController.showPrevious(); }
+  }
+
+  loadMore() {
+    if (this.loadingMore || this.loading) return;
+    // pagecount 大于 0 时按 pagecount 判断；
+    // pagecount 为 0/1 但当前已加载的数量是 20 的倍数（drpy 常见页大小），继续尝试加载下一页
+    // 直到某一页返回空为止（result.videoList.length === 0 表示到底）
+    if (this.pagecount > 1 && this.currentPage >= this.pagecount) return;
+    if (this.pagecount <= 1 && this.videoList.length > 0 && this.videoList.length % 20 !== 0) return;
+    this.loadCategoryContent(this.currentTid, this.currentPage + 1, false);
+  }
+
+  /** 底部「主页」：回到默认推荐页并滚到顶部 */
+  goHomeTab(): void {
+    if (this.currentTidIndex !== 0) { this.onCategoryClick(0); }
+    this.isRecommendTab = true;
+    try {
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: { duration: 200, curve: Curve.FastOutSlowIn } });
+    } catch (e) {}
+  }
+
+  goSearch() {
+    this.animateFilter(false);
+    router.pushUrl({ url: 'pages/SearchPage' });
+  }
+
+  goSettings() {
+    this.animateFilter(false);
+    router.pushUrl({ url: 'pages/SettingsPage' });
+  }
+
+  
+
+  
+
+  goLive() {
+    this.animateFilter(false);
+    router.pushUrl({ url: 'pages/LivePlayPage' });
+  }
+
+  goHistory() {
+    this.animateFilter(false);
+    router.pushUrl({ url: 'pages/HistoryPage' });
+  }
+
+  goCollect() {
+    this.animateFilter(false);
+    router.pushUrl({ url: 'pages/FavoritePage' });
+  }
+
+  goDetail(item: VodItem) {
+    this.animateFilter(false);
+    router.pushUrl({
+      url: 'pages/DetailPage',
+      params: {
+        vodId: item.id,
+        sourceKey: item.sourceKey,
+        name: item.name
+      }
+    });
+  }
+
+  @Builder
+  TopBar() {
+    Row() {
+      // 品牌标识：色块 + 应用名（影视类 App 的视觉锤）
+      Row({ space: 8 }) {
+        Image($r('app.media.app_icon'))
+          .width(28)
+          .height(28)
+          .borderRadius(8)
+          .objectFit(ImageFit.Cover)
+        Text('鸿视')
+          .fontSize(DS.titleFont(this.bp) - 4)
+          .fontColor(Palette.textPrimary(this.isDark))
+          .fontWeight(FontWeight.Bold)
+          .maxLines(1)
+      }
+
+      Blank()
+
+      // 当前源 chip：品牌色淡底 + 下拉箭头
+      if (this.sourceName.length > 0) {
+        Row({ space: 4 }) {
+          Text(this.sourceName)
+            .fontSize(DS.smallFont(this.bp))
+            .fontColor(Palette.accent())
+            .fontWeight(FontWeight.Medium)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 160 })
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(12)
+            .fontColor([Palette.accent()])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .padding({ left: 12, right: 10, top: 6, bottom: 6 })
+        .borderRadius(999)
+        .backgroundColor($r('app.color.brand_container'))
+        .bindMenu(this.SourceSwitchMenu())
+      }
+
+      // 搜索入口：视觉 36vp / 热区 44vp
+      Stack() {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(20)
+          .fontColor([Palette.textPrimary(this.isDark)])
+          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      }
+      .width(DS.iconButtonSize)
+      .height(DS.iconButtonSize)
+      .borderRadius(DS.iconButtonSize / 2)
+      .alignContent(Alignment.Center)
+      .backgroundColor($r('app.color.comp_background_chip'))
+      .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+      .accessibilityDescription('搜索')
+      .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+      .margin({ left: 12 })
+      .onClick(() => this.goSearch())
+    }
+    .width('100%')
+    .height((isWide(this.bp) ? 44 : DS.topBarHeight(this.bp)) + this.topInset)
+    .padding({ left: DS.hPadding(this.bp) + this.leftInset,
+               right: (this.isLand ? 88 : DS.hPadding(this.bp)) + this.rightInset,
+               top: this.topInset })
+    .alignItems(VerticalAlign.Center)
+  }
+  @Builder
+  SourceSwitchMenu() {
+    Menu() {
+      ForEach(getApiConfig().getSources(), (bean: SourceBean, index: number) => {
+        MenuItem({ content: bean.name.length > 0 ? bean.name : bean.key })
+          .selected(bean.key === this.sourceKey)
+          .contentFontColor(bean.key === this.sourceKey ? Palette.textPrimary(this.isDark) : Palette.textPrimary(this.isDark))
+          .onClick((): void => { this.switchHomeSource(bean.key); })
+      }, (bean: SourceBean, index: number): string => bean.key + '_' + index)
+    }
+    .backgroundColor(Palette.surface(this.isDark))
+    .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+    .radius(12)
+  }
+
+  async switchHomeSource(key: string): Promise<void> {
+    if (key === this.sourceKey) return;
+    const config = getApiConfig();
+    await config.setHomeSource(key);
+    config.clearSpider(key);
+    this.sourceKey = key;
+    const bean = config.getHomeSource();
+    this.sourceName = bean ? bean.name : '';
+    this.sortList = [];
+    this.videoList = [];
+    this.refreshRows();
+    this.homeVideoList = [];
+    this.currentPage = 1;
+    this.pagecount = 0;
+    this.currentTid = '';
+    this.currentTidIndex = 0;
+    this.homeTid = '';
+    this.hasError = false;
+    this.errorMsg = '';
+    await this.loadHomeContent();
+  }
+
+  @Builder
+  CategoryBar() {
+    Row() {
+      Scroll(this.categoryScroller) {
+        Row() {
+          // 独立「推荐」入口：排在分类栏最前，不占用 sortList 中的任何分类
+          Column() {
+            Row() {
+              Text('推荐')
+                .fontSize(DS.categoryFont(this.bp))
+                .fontColor(this.isRecommendTab ? Palette.accent() : Palette.textSecondary(this.isDark))
+                .fontWeight(this.isRecommendTab ? FontWeight.Medium : FontWeight.Normal)
+                .maxLines(1)
+            }
+            if (this.isRecommendTab) {
+              Row()
+                .width(DS.indicatorWidth)
+                .height(DS.indicatorHeight)
+                .borderRadius(DS.indicatorHeight / 2)
+                .backgroundColor(Palette.accent())
+                .margin({ top: 6 })
+            } else {
+              Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
+            }
+          }
+          .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+          .accessibilityDescription('推荐')
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .onClick(() => this.onRecommendTab())
+
+          ForEach(this.sortList, (item: SortData, index: number) => {
+            Column() {
+              Row() {
+                Text(item.name)
+                  .fontSize(DS.categoryFont(this.bp))
+                  .fontColor(!this.isRecommendTab && index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark))
+                  .fontWeight(!this.isRecommendTab && index === this.currentTidIndex ? FontWeight.Medium : FontWeight.Normal)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (item.filters.length > 0) {
+                  SymbolGlyph((!this.isRecommendTab && index === this.currentTidIndex && this.showFilter) ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                    .fontSize(12)
+                    .fontColor([!this.isRecommendTab && index === this.currentTidIndex ? Palette.accent() : Palette.textSecondary(this.isDark)])
+                    .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+                    .margin({ left: 4 })
+                }
+              }
+              // 选中下划线：20×2vp 品牌色（低对比主题下也能看清）
+              if (!this.isRecommendTab && index === this.currentTidIndex) {
+                Row()
+                  .width(DS.indicatorWidth)
+                  .height(DS.indicatorHeight)
+                  .borderRadius(DS.indicatorHeight / 2)
+                  .backgroundColor(Palette.accent())
+                  .margin({ top: 6 })
+              } else {
+                Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
+              }
+            }
+            .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+            .accessibilityDescription(item.name)
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+            .onClick(() => this.onCategoryClick(index))
+          }, (item: SortData, index: number): string => item.id + index)
+        }
+        .padding({ left: DS.hPadding(this.bp) + this.leftInset, right: DS.hPadding(this.bp) })
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .clip(true)
+      .layoutWeight(1)
+      .height(isWide(this.bp) ? 44 : DS.categoryBarHeight(this.bp))
+    }
+    .width('100%')
+    .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
+    .padding({ right: (this.isLand ? 88 : 0) + this.rightInset })
+    .height(isWide(this.bp) ? 44 : DS.categoryBarHeight(this.bp))
+  }
+  @Builder
+  TabItem(label: string, icon: Resource, action: () => void) {
+    Column({ space: 3 }) {
+      SymbolGlyph(icon)
+        .fontSize(24)
+        .fontColor([Palette.textPrimary(this.isDark)])
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      Text(label)
+        .fontSize(12)
+        .fontColor(Palette.textSecondary(this.isDark))
+    }
+    .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .accessibilityDescription(label)
+    .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+    .onClick(() => action())
+  }
+
+  // 悬浮胶囊玻璃 Tab 栏（历史/直播/搜索/收藏/设置）
+  // 竖屏：底部横排；横屏/平板：屏幕左侧竖排
+  @Builder
+  BottomTabBar() {
+    if (this.isLand) {
+      // 横屏：右侧竖排胶囊，垂直居中常驻
+      Column() {
+        Column() {
+          this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
+          this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
+          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
+          this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
+          this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
+        }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .width(72)
+        .padding({ top: 10, bottom: 10 })
+        .backgroundColor(Palette.glass(this.isDark))
+        .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+        .borderRadius(32)
+        .border({ width: 1, color: Palette.glassBorder(this.isDark) })
+        .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.End)
+      .padding({ right: 8 + this.rightInset })
+      .hitTestBehavior(HitTestMode.Transparent)
+    } else {
+      // 竖屏：底部横排胶囊
+      Row() {
+        Row() {
+          this.TabItem('主页', $r('sys.symbol.house'), (): void => { this.goHomeTab() })
+          this.TabItem('直播', $r('sys.symbol.video'), (): void => { this.goLive() })
+          this.TabItem('历史', $r('sys.symbol.clock'), (): void => { this.goHistory() })
+          this.TabItem('收藏', $r('sys.symbol.star'), (): void => { this.goCollect() })
+          this.TabItem('设置', $r('sys.symbol.gearshape'), (): void => { this.goSettings() })
+        }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .height(64)
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(Palette.glass(this.isDark))
+        .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+        .borderRadius(32)
+        .border({ width: 1, color: Palette.glassBorder(this.isDark) })
+        .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ bottom: Math.max(this.bottomInset - DS.cornerInset(this.bp) - 6, 0) })
+      .opacity(this.showTabBar ? 1 : 0)
+      .translate({ y: this.showTabBar ? 0 : 160 })
+      .animation({ duration: Motion.DUR_BASE, curve: Motion.spring() })
+      .hitTestBehavior(this.showTabBar ? HitTestMode.Transparent : HitTestMode.None)
+    }
+  }
+
+  @Builder
+  UserDashboard() {
+    this.GridContent()
+  }
+
+  @Builder
+  HomeBanner() {
+    if (this.videoList.length >= 3) {
+      Swiper() {
+        ForEach(this.videoList.slice(0, 5), (item: VodItem) => {
+          Stack({ alignContent: Alignment.BottomStart }) {
+            NetworkImage({ imageUrl: item.pic, imageFit: ImageFit.Cover })
+            // 底部渐变遮罩：透明 → 黑，保证标题可读
+            Column()
+              .width('100%')
+              .height('55%')
+              .alignItems(HorizontalAlign.Start)
+              .linearGradient({
+                angle: 180,
+                colors: [[$r('app.color.transparent'), 0.0], [$r('app.color.scrim'), 1.0]]
+              })
+              .hitTestBehavior(HitTestMode.Transparent)
+            Column({ space: 6 }) {
+              Text(item.name)
+                .fontSize(DS.titleFont(this.bp) - 4)
+                .fontColor($r('app.color.media_text'))
+                .fontWeight(FontWeight.Bold)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .textAlign(TextAlign.Start)
+              if (item.note.length > 0) {
+                Text(item.note)
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor($r('app.color.media_text_secondary'))
+                  .maxLines(1)
+              }
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, bottom: 20 })
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
+          .width('100%')
+          .height(DS.bannerHeight(this.bp))
+          .borderRadius(16)
+          .clip(true)
+          .accessibilityDescription('轮播推荐：' + item.name)
+          .onClick(() => this.goDetail(item))
+        }, (item: VodItem): string => 'banner_' + item.id + '_' + item.sourceKey)
+      }
+      .autoPlay(true)
+      .interval(4000)
+      .loop(true)
+      .duration(400)
+      .curve(Curve.FastOutSlowIn)
+      .indicator(true)
+      .width('100%')
+      .margin({ bottom: DS.sectionGap })
+    }
+  }
+
+  @Builder
+  SectionTitle(title: string, subtitle: string) {
+    Row() {
+      Text(title)
+        .fontSize(DS.sectionTitleFont(this.bp))
+        .fontColor(Palette.textPrimary(this.isDark))
+        .fontWeight(FontWeight.Bold)
+        .maxLines(1)
+      Blank()
+      if (subtitle.length > 0) {
+        Text(subtitle)
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+          .maxLines(1)
+      }
+    }
+    .width('100%')
+    .margin({ bottom: 12 })
+  }
+
+  @Builder
+  GridContent() {
+    Scroll(this.scroller) {
+      Column({ space: DS.gridGap(this.bp) }) {
+        if (this.isRecommendTab) {
+          this.HomeBanner()
+          this.SectionTitle('为你推荐', this.videoList.length + ' 部')
+        } else {
+          this.SectionTitle(this.currentTidName(), this.videoList.length + ' 部')
+        }
+        ForEach(this.cachedRows, (rowData: RowData) => {
+          Row() {
+            ForEach(rowData.items, (item: VodItem) => {
+              Column() {
+                VodCard({
+                  item: item,
+                  bp: this.bp,
+                  onItemClick: (vod: VodItem): void => { this.goDetail(vod) }
+                })
+              }
+              .layoutWeight(1)
+              .padding({ left: DS.gridGap(this.bp) / 2, right: DS.gridGap(this.bp) / 2 })
+            }, (item: VodItem): string => item.id + '_' + item.sourceKey)
+          }
+          .width('100%')
+          .margin({ left: -(DS.gridGap(this.bp) / 2), right: -(DS.gridGap(this.bp) / 2) })
+        }, (rowData: RowData): string => 'row_' + rowData.rowIndex + '_c' + rowData.items.length)
+      }
+      .width('100%')
+      .padding({ left: DS.hPadding(this.bp) + this.leftInset, right: (this.isLand ? 88 : DS.hPadding(this.bp)) + this.rightInset, top: 12, bottom: 80 + this.bottomInset })
+      .onAreaChange((_: Area, newArea: Area): void => {
+        this.scrollContentHeight = newArea.height as number;
+        this.checkReachEnd();
+      })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .key('homeScroll_' + this.isLand + '_' + this.bp)
+    .onAreaChange((_: Area, newArea: Area): void => {
+      this.scrollViewportHeight = newArea.height as number;
+      this.checkReachEnd();
+    })
+    .onDidScroll((xOffset: number, yOffset: number): void => {
+      this.onContentScroll(yOffset);
+      this.checkReachEnd(yOffset);
+    })
+  }
+
+  @Builder
+  VideoGrid() {
+    if (this.loading && this.videoList.length === 0) {
+      LoadingIndicator()
+        .layoutWeight(1)
+    } else if (this.hasError && this.videoList.length === 0) {
+      EmptyState({ text: this.errorMsg, onRetry: (): void => { this.loadCategoryContent(this.currentTid, 1, true) } })
+        .layoutWeight(1)
+    } else if (this.videoList.length === 0 && !this.loading) {
+      Column() {
+        Text('暂无数据')
+          .fontSize(16)
+          .fontColor(Palette.textSecondary(this.isDark))
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .layoutWeight(1)
+    } else {
+      this.GridContent()
+    }
+  }
+
+  // 分类筛选面板（年份/地区/类型/排序等）
+  @Builder
+  FilterPanel() {
+    Column() {
+      Scroll() {
+        Column() {
+          ForEach(this.sortList[this.currentTidIndex].filters, (filter: SortFilter, fIndex: number) => {
+            Column() {
+              Text(filter.name)
+                .fontSize(DS.smallFont(this.bp))
+                .fontWeight(FontWeight.Bold)
+                .fontColor(Palette.textPrimary(this.isDark))
+                .margin({ bottom: 8 })
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.filterKeys(filter), (key: string, kIndex: number) => {
+                  Text(this.filterLabel(filter, key))
+                    .fontSize(this.isFilterSelected(filter.key, key) ? DS.smallFont(this.bp) + 1 : DS.smallFont(this.bp))
+                    .fontWeight(this.isFilterSelected(filter.key, key) ? FontWeight.Bold : FontWeight.Normal)
+                    .fontColor(this.isFilterSelected(filter.key, key) ? Palette.textPrimary(this.isDark) : Palette.textSecondary(this.isDark))
+                    .backgroundColor(this.isFilterSelected(filter.key, key) ? ($r('app.color.glass_border')) : ($r('app.color.comp_background_chip')))
+                    .borderRadius(16)
+                    .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+                    .margin({ right: 8, bottom: 8 })
+                    .onClick(() => { this.onFilterSelect(filter.key, key); })
+                }, (key: string, kIndex: number): string => filter.key + key + kIndex)
+              }
+              .width('100%')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+            .margin({ bottom: 12 })
+          }, (filter: SortFilter, fIndex: number): string => filter.key + fIndex + '_' + this.filterVersion)
+        }
+        .width('100%')
+        .padding({ left: 20, right: 20, top: 16, bottom: 8 })
+      }
+      .scrollBar(BarState.Off)
+      .constraintSize({ maxHeight: '55%' })
+
+      // 完成 / 收起 操作条
+      Row() {
+        Blank()
+        Text('重置')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .backgroundColor($r('app.color.overlay_subtle'))
+          .borderRadius(16)
+          .padding({ left: 18, right: 18, top: 8, bottom: 8 })
+          .margin({ right: 10 })
+          .onClick(() => {
+            this.pendingFilterSelect = new Map();
+            this.filterVersion++;
+            this.applyFilter();
+          })
+        Text('筛选')
+          .fontSize(DS.smallFont(this.bp))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Palette.textPrimary(this.isDark))
+          .backgroundColor(Palette.accent())
+          .borderRadius(16)
+          .padding({ left: 22, right: 22, top: 8, bottom: 8 })
+          .onClick(() => { this.applyFilter(); })
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 4, bottom: 14 })
+    }
+    .margin({
+      left: DS.hPadding(this.bp) + this.leftInset,
+      right: (this.isLand ? 88 : DS.hPadding(this.bp)) + this.rightInset
+    })
+    .backgroundColor(Palette.glass(this.isDark))
+    .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+    .border({ width: 1, color: Palette.glassBorder(this.isDark) })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: $r('app.color.overlay_subtle'), offsetY: 6 })
+  }
+
+  private filterKeys(filter: SortFilter): string[] {
+    const keys: string[] = [];
+    if (filter.values) {
+      const entries: Array<[string, string]> = Array.from(filter.values.entries());
+      for (const entry of entries) { keys.push(entry[0]); }
+    }
+    return keys;
+  }
+
+  private filterLabel(filter: SortFilter, key: string): string {
+    if (filter.values) {
+      const val: string | undefined = filter.values.get(key);
+      return val !== undefined ? val : key;
+    }
+    return key;
+  }
+
+  private isFilterSelected(filterKey: string, value: string): boolean {
+    const sd: SortData | undefined = this.sortList[this.currentTidIndex];
+    if (!sd) return false;
+    // 面板打开时以草稿为准，关闭时以已提交的选择为准
+    const src: Map<string, string> = this.showFilter ? this.pendingFilterSelect : sd.filterSelect;
+    const sel: string | undefined = src.get(filterKey);
+    if (sel === undefined || sel === '') {
+      // 未选择时，默认高亮"全部"(空值)对应项
+      const f: SortFilter | undefined = sd.filters.find((x: SortFilter): boolean => x.key === filterKey);
+      return f !== undefined && (value === f.init || value === '');
+    }
+    return sel === value;
+  }
+
+  private onFilterSelect(filterKey: string, value: string): void {
+    // 仅更新草稿，不立即刷新；点击"完成"后再统一提交
+    this.pendingFilterSelect.set(filterKey, value);
+    this.filterVersion++;
+  }
+
+  
+
+  build() {
+    Stack() {
+      Column() {
+        // 顶部栏：应用名 + 时钟
+        this.TopBar()
+
+        // 空源检测提示条
+        if (this.emptyProbing || this.emptyProbeShowResult) {
+          Row() {
+            Text(this.emptyProbing
+              ? ('正在检测 ' + this.emptyProbeDone + '/' + this.emptyProbeTotal +
+                 '  ·  成功 ' + this.emptyProbeOk + '  ·  失败 ' + this.emptyProbeFound)
+              : ('检测完成，成功 ' + this.emptyProbeOk + ' 个，失败 ' + this.emptyProbeFound + ' 个'))
+              .fontSize(12)
+              .fontColor(Palette.textPrimary(this.isDark))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 6, bottom: 6 })
+          .backgroundColor(Palette.glass(this.isDark))
+          .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+          .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
+          .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -8 })).animation({ duration: 220, curve: Curve.EaseOut }))
+        }
+
+        // 分类横向滚动条
+        this.CategoryBar()
+
+        // 内容区域
+        if (!this.configLoaded) {
+          Column() {
+            LoadingProgress()
+              .width(48)
+              .height(48)
+              .color(Palette.textPrimary(this.isDark))
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (!this.hasHomeSource) {
+          // 未配置订阅
+          Column() {
+            Text('请先在设置中配置订阅地址')
+              .fontSize(18)
+              .fontColor(Palette.textPrimary(this.isDark))
+              .margin({ bottom: 20 })
+            Button('去设置')
+              .fontSize(16)
+              .fontColor(Palette.textPrimary(this.isDark))
+              .backgroundColor(Palette.glass(this.isDark))
+              .backgroundBlurStyle(BlurStyle.Regular, { colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
+              .borderRadius(20)
+              .border({ width: 1, color: Palette.glassBorder(this.isDark) })
+              .padding({ left: 32, right: 32, top: 12, bottom: 12 })
+              .animation({ duration: 180, curve: Curve.EaseOut })
+              .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.96 })
+              .onClick(() => {
+                this.getUIContext()?.animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.goSettings(); });
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else {
+          // Swiper：原生 GPU 合成的水平滑动，代替手动 translate 动画
+          Swiper(this.swiperController) {
+            // 第 0 页：独立「推荐」，sortList 的所有原分类完整保留在第 1..N 页
+            Column() {
+              if (this.isRecommendTab) {
+                this.UserDashboard()
+              }
+            }
+            .width('100%')
+            .height('100%')
+            .key('recommend_page')
+
+            ForEach(this.sortList, (sd: SortData, idx: number) => {
+              Column() {
+                if (!this.isRecommendTab && idx === this.currentTidIndex) {
+                  this.VideoGrid()
+                } else {
+                  LoadingProgress()
+                    .width(48)
+                    .height(48)
+                    .color(Palette.textPrimary(this.isDark))
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+            }, (sd: SortData, idx: number): string => 'tab_' + idx + '_' + sd.id + '_' + this.isLand)
+          }
+          .index(this.isRecommendTab ? 0 : this.currentTidIndex + 1)
+          .loop(false)
+          .indicator(false)
+          .autoPlay(false)
+          .duration(300)
+          .curve(Curve.FastOutSlowIn)
+          .layoutWeight(1)
+          .width('100%')
+          .onChange((index: number): void => {
+            if (index === 0) { this.onRecommendTab(); return; }
+            const ci: number = index - 1;
+            this.isRecommendTab = false;
+            if (ci !== this.currentTidIndex) { this.onCategoryClick(ci); }
+          })
+        }
+
+        // 底部加载更多 / 已到底提示
+        if (this.loadingMore) {
+          Row() {
+            LoadingProgress()
+              .width(20)
+              .height(20)
+              .color(Palette.textPrimary(this.isDark))
+            Text('加载更多...')
+              .fontSize(12)
+              .fontColor($r('app.color.font_secondary'))
+              .margin({ left: 8 })
+          }
+          .width('100%')
+          .height(36)
+          .justifyContent(FlexAlign.Center)
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(Palette.bg(this.isDark))
+
+      // 首页内容加载指示（无内容时中央显示 spinner）
+      if (this.configLoaded && this.hasHomeSource && this.loading
+          && this.videoList.length === 0 && this.homeVideoList.length === 0) {
+        Column() {
+          LoadingProgress()
+            .width(48)
+            .height(48)
+            .color(Palette.textPrimary(this.isDark))
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.Transparent)
+        .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
+      }
+
+      // 分类筛选面板（全屏遮罩 + 顶部下拉卡片 + 动画）
+      if (!this.isRecommendTab && this.showFilter && this.sortList.length > this.currentTidIndex
+          && this.sortList[this.currentTidIndex].filters.length > 0) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor($r('app.color.media_overlay'))
+          .onClick(() => { this.closeFilter(); })
+          .transition(TransitionEffect.opacity(0).animation({ duration: 200, curve: Curve.EaseOut }))
+
+        Column() {
+          Column()
+            .width('100%')
+            .height((isWide(this.bp) ? 30 : DS.topBarHeight(this.bp)) + this.topInset + (isWide(this.bp) ? 38 : DS.categoryBarHeight(this.bp)))
+            .hitTestBehavior(HitTestMode.Transparent)
+          this.FilterPanel()
+        }
+        .width('100%')
+        .height('100%')
+        .alignItems(HorizontalAlign.Start)
+        .hitTestBehavior(HitTestMode.Transparent)
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -20 })).animation({ duration: 220, curve: Curve.EaseOut }))
+      }
+
+      // 底部悬浮玻璃 Tab 栏
+      if (this.configLoaded) {
+        this.BottomTabBar()
+      }
+    }
+    .alignContent(Alignment.BottomStart)
+    .width('100%')
+    .height('100%')
+
+  
+  }
+}

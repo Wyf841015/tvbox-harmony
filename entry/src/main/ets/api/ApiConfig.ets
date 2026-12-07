@@ -1,0 +1,1148 @@
+// 修改（2026-12-06）：getSpider 增加 type 2 (T2Spider) 与 csp_ jar 容器 (CspSpider) 分发。
+/**
+ * API 配置管理
+ * 加?解?管理视频源、解析规则、直播配置、代理规
+ */
+import { SourceBean, isSearchable } from '../model/SourceBean';
+import { ParseBean } from '../model/ParseBean';
+import { ProxyRule, parseProxyRules } from '../model/ProxyRule';
+import { IJKCode } from '../model/IJKCode';
+import { LiveChannelGroup } from '../model/LiveChannel';
+import { httpGet, formatError } from '../utils/HttpUtil';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { findResult, isJson } from '../util/AESUtil';
+import { safeJsonString, safeJsonInt, safeJsonStringList, safeJsonObject, safeJsonArray, trimJsonObject, fixContentPath } from '../util/DefaultConfig';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Spider } from './Spider';
+import { JsSpider } from './JsSpider';
+import { T4Spider } from './T4Spider';
+import { T2Spider } from './T2Spider';
+import { CspSpider } from './CspSpider';
+import { XbpqSpider } from './XbpqSpider';
+import { GuardRuleSpider, hasGuardRule } from './GuardRuleSpider';
+import { regenerateAllGuardRules, loadPersistedRules, hasRuntimeRuleFor, AutoBatchResult } from './GuardAutoRule';
+import { getInjectedContext } from '../utils/PreferencesUtil';
+import { common } from '@kit.AbilityKit';
+
+const PREF_KEY_CONFIG_URL = 'config_url';
+const PREF_KEY_CURRENT_SOURCE = 'current_source_key';
+const PREF_KEY_CONFIG_JSON = 'config_json';
+const PREF_KEY_DEFAULT_PARSE = 'default_parse';
+const PREF_KEY_LIVE_API_URL = 'live_api_url';
+const PREF_KEY_HOME_API = 'home_api';
+const PREF_KEY_FILTER_NONVIDEO = 'filter_nonvideo';
+const PREF_KEY_SOURCE_FILTER_KEYWORDS = 'source_filter_keywords';
+const PREF_KEY_HIDE_EMPTY_SOURCES = 'hide_empty_sources';
+const PREF_KEY_EMPTY_SOURCE_KEYS = 'empty_source_keys';
+
+interface ConfigJson {
+  spider: string;
+  jarCache: string;
+  wallpaper: string;
+  homepage: string;
+  sites: SourceBean[];
+  parses: ParseBean[];
+  flags: string[];
+  hosts: Map<string, string>;
+  lives: Object[];
+  doh: Object[];
+  ads: string[];
+  rules: Object[];
+  proxyRules: ProxyRule[];
+}
+
+
+/**
+ * 解决源的 jar：优先用源自己的，没有则继承配置级 spider。
+ * spider 字段常见形态 `url;md5;hash`，原样保留（下游会自己 split(';')）。
+ */
+/**
+ * csp_XBPQ 是「明文规则源」：ext 里直接就是中文键名的解析规则，不用 jar。
+ * 判断必须大小写不敏感——不同订阅里写过 csp_XBPQ / csp_xbpq / CSP_XBPQ 都有。
+ */
+export function isXbpqApi(api: string): boolean {
+  return api.trim().toUpperCase().startsWith('CSP_XBPQ');
+}
+
+function resolveJar(s: Record<string, Object>, configSpider: string): string {
+  const own: string = safeJsonString(s, 'jar', '').trim();
+  if (own.length > 0 && own !== 'null') return own;
+  // csp_XBPQ 源不需要 jar。一旦给它继承配置级 spider，jar.length > 0 会让
+  // isCspSource / isGuard 这些判断把它当 jar 容器源，抢掉 XbpqSpider 的分发，
+  // 结果所有 XBPQ 源都退化成 Guard 模式解析不出来。
+  if (isXbpqApi(safeJsonString(s, 'api', ''))) return '';
+  return configSpider;
+}
+
+export class ApiConfig {
+  /** loadConfig 递归深度（urls 型配置取第一条时会自调用，需限深防自引用死循环） */
+  private loadDepth: number = 0;
+
+  private static instance: ApiConfig | null = null;
+  private sourceBeanList: Map<string, SourceBean> = new Map();
+  private sourceKeyList: string[] = [];
+  private homeSourceKey: string = '';
+  private spiders: Map<string, Spider> = new Map();
+  private jsSpiders: Map<string, JsSpider> = new Map();
+  private configLoaded: boolean = false;
+  private wallpaper: string = '';
+  private homepageConfig: string = '';
+  private spider: string = '';
+  private jarCache: string = 'true';
+  private vipParseFlags: string[] = [];
+  private parseBeanList: ParseBean[] = [];
+  private defaultParse: ParseBean | null = null;
+  private myHosts: Map<string, string> = new Map();
+  private liveChannelGroupList: LiveChannelGroup[] = [];
+  private proxyRules: ProxyRule[] = [];
+  private ijkCodes: IJKCode[] = [];
+  private searchSourceBeanList: SourceBean[] = [];
+  private loadedLiveConfigUrl: string = '';
+  private adHosts: Set<string> = new Set();
+  private liveUrl: string = '';
+  private emptySourceKeys: Set<string> = new Set<string>();
+  private emptyKeysLoaded: boolean = false;
+  private lastFailedConfigUrls: string[] = [];
+
+  private constructor() {}
+
+  static getInstance(): ApiConfig {
+    if (!ApiConfig.instance) {
+      ApiConfig.instance = new ApiConfig();
+    }
+    return ApiConfig.instance;
+  }
+
+  /** Check if a source api is usable on HarmonyOS (HTTP CMS or JS file, not JAR/csp_) */
+  private isUsableSource(bean: SourceBean): boolean {
+    const api: string = bean.api;
+    if (api.startsWith('http://') || api.startsWith('https://')) {
+      return true;
+    }
+    if (api.endsWith('.js') || api.includes('.js?')) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Default config URL (empty means require user input) */
+  private getDefaultConfigUrl(): string {
+    return '';
+  }
+
+  /** 解析配置 URL, 提?;pk; 密?*/
+  private tempKey: string | null = null;
+
+  /** 规范化用户输入的 URL：修正全??中文标点、零宽字符、首尾空白?*/
+  private normalizeUrl(raw: string): string {
+    let s: string = raw;
+    // 去除零宽字符BOM
+    s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+    // 去除所有空??含中间意外空换?
+    s = s.replace(/\s+/g, '');
+    // 全角字?-> 半?
+    s = s.replace(/\uFF1A/g, ':');   // ??> :
+    s = s.replace(/\uFF1B/g, ':');   // ??全角分号误? 在URL里应:
+    s = s.replace(/\uFF1F/g, '?');   // ??> ?
+    s = s.replace(/\uFF0F/g, '/');   // ??> /
+    s = s.replace(/\uFF0E/g, '.');   // ??> .
+    s = s.replace(/\u3002/g, '.');   // ??> .
+    s = s.replace(/\uFF1D/g, '=');   // ??> =
+    s = s.replace(/\uFF06/g, '&');   // ??> &
+    s = s.replace(/\uFF05/g, '%');   // ??> %
+    // 修?scheme 里被误输成分号的冒? http;// ??https;// -> http:// 
+    s = s.replace(/^(https?);\/\//i, '$1://');
+    // 修正端口前误输的分? 域名与数字端口间??; -> :
+    s = s.replace(/([A-Za-z0-9\.\-]);(\d{2,5})(\/|\?|$)/g, '$1:$2$3');
+    return s;
+  }
+
+  private configUrl(apiUrl: string): string {
+    this.tempKey = null;
+    let url = this.normalizeUrl(apiUrl).replace('file://', 'clan://localhost/');
+    const pk = ';pk;';
+    if (url.includes(pk)) {
+      const parts = url.split(pk);
+      this.tempKey = parts[1];
+      url = parts[0];
+    }
+    if (url.startsWith('clan')) {
+      // clan:// 协议暂不支持，降级?http
+      return url.replace('clan://localhost/', 'http://127.0.0.1/');
+    }
+    if (!url.startsWith('http')) {
+      url = 'http://' + url;
+    }
+    return url;
+  }
+
+  /** 加载配置 (主入 */
+  async loadConfig(configUrlStr: string): Promise<boolean> {
+    try {
+      let jsonStr = '';
+      const url = configUrlStr.trim();
+
+      if (url.startsWith('{') || url.startsWith('[')) {
+        jsonStr = url;
+      } else {
+        const resolvedUrl = this.configUrl(url);
+        const configKey = this.tempKey;
+        const rawResponse = await httpGet(resolvedUrl);
+
+        // 解?
+        jsonStr = await findResult(rawResponse, configKey);
+
+        // 修复相对路?
+        jsonStr = fixContentPath(resolvedUrl, jsonStr);
+      }
+
+      // 检查是否为 API 集?(??urls 数组sites)
+      jsonStr = trimJsonObject(jsonStr);
+      const trimmed = jsonStr.trim();
+      if (isJson(trimmed)) {
+        const checkObj = JSON.parse(trimmed) as Record<string, Object>;
+        if (checkObj['urls'] !== undefined && checkObj['sites'] === undefined) {
+          // API 集? 取第一URL
+          const urls = checkObj['urls'] as Object[];
+          if (urls && urls.length > 0) {
+            const first = urls[0] as Record<string, Object>;
+            const firstUrl = first['url'] !== undefined ? String(first['url']) : String(first);
+            // 递归取第一条：必须限深，否则自引用 urls 配置会无限发请求
+            // （同文件 fetchConfigObject 已有 depth>3 保护，这里之前漏了）
+            if (this.loadDepth >= 3) {
+              throw new Error('配置 urls 嵌套过深（>3），疑似自引用: ' + firstUrl);
+            }
+            this.loadDepth = this.loadDepth + 1;
+            try {
+              return await this.loadConfig(firstUrl);
+            } finally {
+              this.loadDepth = this.loadDepth - 1;
+            }
+          }
+        }
+      }
+
+      this.parseConfigJson(jsonStr);
+
+      const prevUrl: string = await PreferencesUtil.get(PREF_KEY_CONFIG_URL, '');
+      const configUrlChanged: boolean = prevUrl !== url;
+      if (configUrlChanged) {
+        try { await this.clearEmptySourceKeys(); } catch (_e) {}
+      }
+      await PreferencesUtil.put(PREF_KEY_CONFIG_URL, url);
+      await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, jsonStr);
+      // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
+
+      this.configLoaded = true;
+      return true;
+    } catch (e) {
+      const errMsg: string = formatError(e);
+      console.error('loadConfig error: ' + errMsg);
+      throw new Error(errMsg);
+    }
+  }
+
+  /** 抓取并解析单个配置地址，返回配置对象（跟随 urls 重定向） */
+  private async fetchConfigObject(url: string, depth: number = 0): Promise<Record<string, Object> | null> {
+    if (depth > 3) return null;
+    let jsonStr = '';
+    if (url.startsWith('{') || url.startsWith('[')) {
+      jsonStr = url;
+    } else {
+      const resolvedUrl = this.configUrl(url);
+      const configKey = this.tempKey;
+      const rawResponse = await httpGet(resolvedUrl);
+      jsonStr = await findResult(rawResponse, configKey);
+      jsonStr = fixContentPath(resolvedUrl, jsonStr);
+    }
+    jsonStr = trimJsonObject(jsonStr);
+    const trimmed = jsonStr.trim();
+    if (!isJson(trimmed)) return null;
+    const obj = JSON.parse(trimmed) as Record<string, Object>;
+    if (obj['urls'] !== undefined && obj['sites'] === undefined) {
+      const urls = obj['urls'] as Object[];
+      if (urls && urls.length > 0) {
+        const first = urls[0] as Record<string, Object>;
+        const firstUrl = first['url'] !== undefined ? String(first['url']) : String(first);
+        return await this.fetchConfigObject(firstUrl, depth + 1);
+      }
+      return null;
+    }
+    return obj;
+  }
+
+  /** 加载并聚合多个配置地址，合并所有源 */
+  async loadConfigs(configUrls: string[]): Promise<boolean> {
+    try {
+      const validUrls: string[] = [];
+      for (const u of configUrls) {
+        const t = u.trim();
+        if (t.length > 0 && validUrls.indexOf(t) < 0) validUrls.push(t);
+      }
+      if (validUrls.length === 0) {
+        throw new Error('请输入配置地址');
+      }
+
+      this.lastFailedConfigUrls = [];
+
+      const autoSwitch: boolean = PreferencesUtil.getBoolSync('history_auto_switch', false);
+      let historyUrls: string[] = [];
+      if (autoSwitch) {
+        const historyRaw: string = PreferencesUtil.getSync('config_history', '');
+        if (historyRaw.length > 0) {
+          try {
+            historyUrls = JSON.parse(historyRaw) as string[];
+          } catch (_e) {
+            historyUrls = [];
+          }
+        }
+      }
+
+      const configObjs: Record<string, Object>[] = [];
+      const usedUrls: Set<string> = new Set<string>();
+
+      for (const url of validUrls) {
+        usedUrls.add(url);
+        let obj: Record<string, Object> | null = null;
+        try {
+          obj = await this.fetchConfigObject(url);
+        } catch (err) {
+          hilog.warn(0x0001, 'YSC', 'loadConfigs: skip failed url=%{public}s err=%{public}s', url, formatError(err));
+        }
+        if (obj !== null) {
+          configObjs.push(obj);
+        } else {
+          this.lastFailedConfigUrls.push(url);
+          if (autoSwitch) {
+            for (const hUrl of historyUrls) {
+              if (usedUrls.has(hUrl)) continue;
+              usedUrls.add(hUrl);
+              try {
+                const hObj = await this.fetchConfigObject(hUrl);
+                if (hObj !== null) {
+                  configObjs.push(hObj);
+                  break;
+                }
+              } catch (_he) {
+                hilog.warn(0x0001, 'YSC', 'loadConfigs: skip history url=%{public}s', hUrl);
+              }
+            }
+          }
+        }
+      }
+
+      if (configObjs.length === 0) {
+        throw new Error('所有配置地址加载失败');
+      }
+
+      const allSites: Object[] = [];
+      const allLives: Object[] = [];
+      const allParses: Object[] = [];
+      const allFlags: string[] = [];
+      const allHosts: string[] = [];
+      const allAds: string[] = [];
+      const siteKeys: Set<string> = new Set<string>();
+      const seenParses: Set<string> = new Set<string>();
+      const seenFlags: Set<string> = new Set<string>();
+      const seenHosts: Set<string> = new Set<string>();
+      const seenAds: Set<string> = new Set<string>();
+
+      let spider: string = '';
+      let jarCache: string = 'true';
+      let wallpaper: string = '';
+      let homepage: string = '';
+      let firstSet: boolean = false;
+
+      for (const obj of configObjs) {
+        if (!firstSet) {
+          spider = safeJsonString(obj, 'spider', '');
+          jarCache = safeJsonString(obj, 'jarCache', 'true');
+          wallpaper = safeJsonString(obj, 'wallpaper', '');
+          homepage = safeJsonString(obj, 'homepage', '');
+          firstSet = true;
+        }
+
+        const sites = safeJsonArray(obj, 'sites');
+        if (sites) {
+          for (const site of sites) {
+            const s = site as Record<string, Object>;
+            const key = safeJsonString(s, 'key', '').trim();
+            if (key.length === 0 || siteKeys.has(key)) continue;
+            siteKeys.add(key);
+            allSites.push(s);
+          }
+        }
+
+        const lives = safeJsonArray(obj, 'lives');
+        if (lives) {
+          for (const l of lives) {
+            allLives.push(l);
+          }
+        }
+
+        const parses = safeJsonArray(obj, 'parses');
+        if (parses) {
+          for (const p of parses) {
+            const po = p as Record<string, Object>;
+            const name = safeJsonString(po, 'name', '');
+            if (name.length === 0 || seenParses.has(name)) continue;
+            seenParses.add(name);
+            allParses.push(po);
+          }
+        }
+
+        const flags = safeJsonStringList(obj, 'flags');
+        for (const f of flags) {
+          if (!seenFlags.has(f)) {
+            seenFlags.add(f);
+            allFlags.push(f);
+          }
+        }
+
+        const hosts = safeJsonArray(obj, 'hosts');
+        if (hosts) {
+          for (const h of hosts) {
+            const entry = String(h);
+            if (!seenHosts.has(entry)) {
+              seenHosts.add(entry);
+              allHosts.push(entry);
+            }
+          }
+        }
+
+        const ads = safeJsonArray(obj, 'ads');
+        if (ads) {
+          for (const a of ads) {
+            const entry = String(a);
+            if (!seenAds.has(entry)) {
+              seenAds.add(entry);
+              allAds.push(entry);
+            }
+          }
+        }
+      }
+
+      const combined: Record<string, Object> = {};
+      combined['spider'] = spider;
+      combined['jarCache'] = jarCache;
+      combined['wallpaper'] = wallpaper;
+      combined['homepage'] = homepage;
+      combined['sites'] = allSites;
+      combined['lives'] = allLives;
+      combined['parses'] = allParses;
+      combined['flags'] = allFlags;
+      combined['hosts'] = allHosts;
+      combined['ads'] = allAds;
+      const combinedJson = JSON.stringify(combined);
+
+      hilog.info(0x0001, 'YSC', 'loadConfigs: merged %{public}d configs, sites=%{public}d', configObjs.length, allSites.length);
+
+      this.parseConfigJson(combinedJson);
+
+      const prevUrl: string = await PreferencesUtil.get(PREF_KEY_CONFIG_URL, '');
+      const joinedUrls: string = validUrls.join('\n');
+      const configUrlChanged: boolean = prevUrl !== joinedUrls;
+      if (configUrlChanged) {
+        try { await this.clearEmptySourceKeys(); } catch (_e) {}
+      }
+      await PreferencesUtil.put(PREF_KEY_CONFIG_URL, joinedUrls);
+      await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, combinedJson);
+      // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
+
+      this.configLoaded = true;
+      return true;
+    } catch (e) {
+      const errMsg: string = formatError(e);
+      hilog.error(0x0001, 'YSC', 'loadConfigs error: %{public}s', errMsg);
+      throw new Error(errMsg);
+    }
+  }
+
+  /** 从缓存恢复配??*/
+  async restoreConfig(): Promise<boolean> {
+    const jsonStr = await PreferencesUtil.get(PREF_KEY_CONFIG_JSON, '');
+    if (jsonStr.length === 0) return false;
+    try {
+      this.parseConfigJson(jsonStr);
+      this.configLoaded = this.sourceKeyList.length > 0;
+      return this.configLoaded;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  /** 解析配置 JSON - 对?parseJson */
+  private parseConfigJson(jsonStr: string): void {
+    this.resetConfigData();
+    const obj = JSON.parse(jsonStr) as Record<string, Object>;
+
+    this.spider = safeJsonString(obj, 'spider', '');
+    hilog.info(0x0001, 'YSC', 'parseConfig: spider=%{public}s', this.spider);
+    this.jarCache = safeJsonString(obj, 'jarCache', 'true');
+    this.wallpaper = safeJsonString(obj, 'wallpaper', '');
+    this.homepageConfig = safeJsonString(obj, 'homepage', '');
+
+    // 解?sites
+    const sites = safeJsonArray(obj, 'sites');
+    let firstUsableSite: SourceBean | null = null;
+    if (sites) {
+      for (const site of sites) {
+        const s = site as Record<string, Object>;
+        const key = safeJsonString(s, 'key', '').trim();
+        if (key.length === 0) continue;
+        const bean: SourceBean = {
+          key: key,
+          name: safeJsonString(s, 'name', key),
+          api: safeJsonString(s, 'api', ''),
+          type: safeJsonInt(s, 'type', 0),
+          searchable: safeJsonInt(s, 'searchable', 1),
+          quickSearch: safeJsonInt(s, 'quickSearch', 1),
+          filterable: key.startsWith('py_') ? 1 : safeJsonInt(s, 'filterable', 1),
+          playerUrl: safeJsonString(s, 'playUrl', ''),
+          ext: safeJsonString(s, 'ext', ''),
+          // 标准 tvbox 行为：源自身没写 jar 时继承配置级 spider。
+          // 现在的配置普遍用「一个全局 spider + 每个源只写 api=csp_XxxGuard」，
+          // 不回退继承的话所有源的 jar 都是空的，csp_ 源全部解析不了。
+          jar: resolveJar(s, this.spider),
+          categories: safeJsonStringList(s, 'categories'),
+          playerType: safeJsonInt(s, 'playerType', -1),
+          timeout: safeJsonInt(s, 'timeout', 0),
+          clickSelector: safeJsonString(s, 'click', ''),
+          style: safeJsonString(s, 'style', '')
+        };
+        if (firstUsableSite === null && this.isUsableSource(bean)
+          && (!this.isFilterNonVideo() || !this.isNonVideoSource(bean))) firstUsableSite = bean;
+        this.sourceBeanList.set(key, bean);
+        this.sourceKeyList.push(key);
+      }
+    }
+
+    // 设置首页
+    if (this.sourceKeyList.length > 0) {
+      const savedKey = PreferencesUtil.getSync(PREF_KEY_HOME_API, '');
+      const savedBean = savedKey.length > 0 ? this.sourceBeanList.get(savedKey) : null;
+      let usableCount = 0;
+      for (const sk of this.sourceKeyList) {
+        const sb = this.sourceBeanList.get(sk);
+        if (sb && this.isUsableSource(sb)) {
+          usableCount++;
+          hilog.info(0x0001, 'YSC', '  USABLE source key=%{public}s api=%{public}s type=%{public}d', sk, sb.api, sb.type);
+        }
+      }
+      hilog.info(0x0001, 'YSC', 'parseConfig: savedKey=%{public}s totalSources=%{public}d usableCount=%{public}d',
+        savedKey, this.sourceKeyList.length, usableCount);
+      // Log first 3 sources for reference
+      for (let logIdx = 0; logIdx < Math.min(3, this.sourceKeyList.length); logIdx++) {
+        const sb2 = this.sourceBeanList.get(this.sourceKeyList[logIdx]);
+        if (sb2) hilog.info(0x0001, 'YSC', '  source[%{public}d] key=%{public}s api=%{public}s type=%{public}d jar=%{public}s ext=%{public}s',
+          logIdx, this.sourceKeyList[logIdx], sb2.api, sb2.type, sb2.jar, sb2.ext.substring(0, Math.min(100, sb2.ext.length)));
+      }
+      if (savedBean && this.isUsableSource(savedBean)) {
+        this.homeSourceKey = savedKey;
+      } else if (firstUsableSite) {
+        this.homeSourceKey = firstUsableSite.key;
+      } else {
+        this.homeSourceKey = this.sourceKeyList[0];
+      }
+      hilog.info(0x0001, 'YSC', 'parseConfig: selectedHomeSource=%{public}s', this.homeSourceKey);
+    }
+
+    // VIP 解?flags
+    this.vipParseFlags = safeJsonStringList(obj, 'flags');
+
+    // 解?parses
+    this.parseBeanList = [];
+    const parses = safeJsonArray(obj, 'parses');
+    if (parses) {
+      for (const p of parses) {
+        const po = p as Record<string, Object>;
+        const pb: ParseBean = {
+          name: safeJsonString(po, 'name', ''),
+          url: safeJsonString(po, 'url', ''),
+          ext: '',
+          type: safeJsonInt(po, 'type', 0),
+          isDefault: false
+        };
+        const extObj = safeJsonObject(po, 'ext');
+        if (extObj) pb.ext = JSON.stringify(extObj);
+        this.parseBeanList.push(pb);
+      }
+    }
+    // 自动解析：置于列表首位，尝试所有可用解析器直到成功（仅在存在解析器时可用）
+    if (this.parseBeanList.length > 0) {
+      const autoParse: ParseBean = { name: '自动解析', url: '', ext: '', type: -1, isDefault: false };
+      this.parseBeanList.unshift(autoParse);
+    }
+
+    // ?解?
+    if (this.parseBeanList.length > 0) {
+      const savedParse = PreferencesUtil.getSync(PREF_KEY_DEFAULT_PARSE, '');
+      let found = false;
+      if (savedParse.length > 0) {
+        for (const pb of this.parseBeanList) {
+          if (pb.name === savedParse) {
+            pb.isDefault = true;
+            this.defaultParse = pb;
+            found = true;
+            break;
+          }
+        }
+      }
+      if (!found) {
+        this.parseBeanList[0].isDefault = true;
+        this.defaultParse = this.parseBeanList[0];
+      }
+    }
+
+    // hosts
+    this.myHosts = new Map();
+    const hostsArr = safeJsonArray(obj, 'hosts');
+    if (hostsArr) {
+      for (const h of hostsArr) {
+        const entry = String(h);
+        const eqIdx = entry.indexOf('=');
+        if (eqIdx > 0) {
+          this.myHosts.set(entry.substring(0, eqIdx), entry.substring(eqIdx + 1));
+        }
+      }
+    }
+
+    // 代理规则
+    this.proxyRules = parseProxyRules(safeJsonArray(obj, 'proxy'));
+
+    // 广告拦截
+    const ads = safeJsonArray(obj, 'ads');
+    if (ads) {
+      for (const a of ads) {
+        this.adHosts.add(String(a));
+      }
+    }
+
+   // 清空搜索源缓??
+   this.searchSourceBeanList = [];
+
+    // 解析直播??
+    this.liveUrl = '';
+    const livesArr = safeJsonArray(obj, 'lives');
+    if (livesArr && livesArr.length > 0) {
+      const firstLive = livesArr[0] as Record<string, Object>;
+      // type 0: 直?URL
+      const liveType: string = firstLive['type'] !== undefined ? String(firstLive['type']) : '0';
+      const liveApi: string = firstLive['api'] !== undefined ? String(firstLive['api']) : '';
+      const liveUrlVal: string = firstLive['url'] !== undefined ? String(firstLive['url']) : '';
+      if (liveType === '0' || liveType === '3') {
+        let url: string = liveUrlVal.length > 0 ? liveUrlVal : liveApi;
+        if (url.length > 0 && !url.startsWith('http://127.0.0.1')) {
+          this.liveUrl = url;
+        }
+      }
+    }
+  }
+
+  private resetConfigData(): void {
+    // 先 destroy 所有 JS/QuickJS 上下文再清 Map，换配置时释放旧 VM，避免内存泄漏
+    this.spiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
+    this.jsSpiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
+    this.sourceBeanList.clear();
+    this.sourceKeyList = [];
+    this.spiders.clear();
+    this.jsSpiders.clear();
+    this.parseBeanList = [];
+    this.liveChannelGroupList = [];
+    this.vipParseFlags = [];
+    this.myHosts.clear();
+    // adHosts 在 parseConfigJson 里只 add 不清：不在这里清会跨配置累积（isAdHost 目前 0 调用）
+    this.adHosts.clear();
+    this.proxyRules = [];
+    this.searchSourceBeanList = [];
+    this.defaultParse = null;
+  }
+
+  /** 判定源是否命中用户自定义的过滤关键字(空格分隔) */
+  isNonVideoSource(bean: SourceBean): boolean {
+    const kws: string[] = this.getSourceFilterKeywords();
+    if (kws.length === 0) return false;
+    const name: string = bean.name || '';
+    for (const k of kws) {
+      if (k.length > 0 && name.indexOf(k) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 用户自定义源过滤关键字，空格分隔，返回去重后的关键字数组 */
+  getSourceFilterKeywords(): string[] {
+    const raw: string = PreferencesUtil.getSync(PREF_KEY_SOURCE_FILTER_KEYWORDS, '');
+    if (raw.length === 0) return [];
+    const parts: string[] = raw.split(/\s+/);
+    const out: string[] = [];
+    for (const p of parts) {
+      const t: string = p.trim();
+      if (t.length > 0 && out.indexOf(t) < 0) out.push(t);
+    }
+    return out;
+  }
+
+  getSourceFilterKeywordsRaw(): string {
+    return PreferencesUtil.getSync(PREF_KEY_SOURCE_FILTER_KEYWORDS, '');
+  }
+
+  async setSourceFilterKeywords(text: string): Promise<void> {
+    await PreferencesUtil.put(PREF_KEY_SOURCE_FILTER_KEYWORDS, text);
+  }
+
+  /** 是否开启“过滤非视频源”开*/
+  isFilterNonVideo(): boolean {
+    return PreferencesUtil.getBoolSync(PREF_KEY_FILTER_NONVIDEO, false);
+  }
+
+  /** 设置“过滤非视频源”开*/
+  async setFilterNonVideo(on: boolean): Promise<void> {
+    await PreferencesUtil.putBool(PREF_KEY_FILTER_NONVIDEO, on);
+  }
+
+  /** 隐藏无资源的源（依赖尝试探测后得到的 empty 集合） */
+  isHideEmptySources(): boolean {
+    return PreferencesUtil.getBoolSync(PREF_KEY_HIDE_EMPTY_SOURCES, true);
+  }
+  async setHideEmptySources(on: boolean): Promise<void> {
+    await PreferencesUtil.putBool(PREF_KEY_HIDE_EMPTY_SOURCES, on);
+  }
+
+  private ensureEmptyKeysLoaded(): void {
+    if (this.emptyKeysLoaded) return;
+    const raw: string = PreferencesUtil.getSync(PREF_KEY_EMPTY_SOURCE_KEYS, '');
+    this.emptySourceKeys = new Set<string>();
+    if (raw.length > 0) {
+      try {
+        const arr: Object = JSON.parse(raw) as Object;
+        if (Array.isArray(arr)) {
+          const list: string[] = arr as string[];
+          for (const it of list) { if (typeof it === 'string' && it.length > 0) this.emptySourceKeys.add(it); }
+        }
+      } catch (_e) {}
+    }
+    this.emptyKeysLoaded = true;
+  }
+
+  isEmptySource(key: string): boolean {
+    this.ensureEmptyKeysLoaded();
+    return this.emptySourceKeys.has(key);
+  }
+
+  getEmptySourceKeys(): string[] {
+    this.ensureEmptyKeysLoaded();
+    const out: string[] = [];
+    this.emptySourceKeys.forEach((k: string): void => { out.push(k); });
+    return out;
+  }
+
+  async setEmptySourceKeys(keys: string[]): Promise<void> {
+    this.emptySourceKeys = new Set<string>();
+    for (const k of keys) { if (k && k.length > 0) this.emptySourceKeys.add(k); }
+    this.emptyKeysLoaded = true;
+    await PreferencesUtil.put(PREF_KEY_EMPTY_SOURCE_KEYS, JSON.stringify(keys));
+  }
+
+  async clearEmptySourceKeys(): Promise<void> {
+    await this.setEmptySourceKeys([]);
+  }
+
+  /** 后台并发探测所有源是否有资源，标记空源。切换配置后自动调用。 */
+  /**
+   * 确保所有 csp_*Guard 源都有可用规则。
+   *
+   * csp_*Guard 的 jar 里只有 .dex 没有 .js，没有规则时会落到 CspSpider 解 jar 找 JS，
+   * 必然返回空 → 被误判成空源。而规则生成（下载 jar + 解密 + 抽 DEX + 探测站点）
+   * 需要几十秒，远超检测超时。所以在检测开始前先补齐规则。
+   *
+   * @returns 是否本次新生成过规则
+   */
+  async ensureGuardRules(filesDir: string): Promise<boolean> {
+    // 冷启动读回上次生成的规则
+    loadPersistedRules(filesDir);
+
+    // 必须遍历「全部源」，不能用 getSources()——后者会按「隐藏空源」把已判成
+    // 空源的过滤掉。而 Guard 源恰恰因为没规则早就被判成空源了，用 getSources()
+    // 会拿到空列表，missing 为空，函数 36ms 就返回 false，规则永远生成不出来。
+    const all: SourceBean[] = [];
+    for (const k of this.sourceKeyList) {
+      const sb = this.sourceBeanList.get(k);
+      if (sb !== undefined) all.push(sb);
+    }
+    const missing: SourceBean[] = [];
+    for (const b of all) {
+      if (!b.api.startsWith('csp_')) continue;
+      if (b.jar.length === 0) continue;
+      // csp_XBPQ 是明文规则源，不需要 jar 解析
+      if (isXbpqApi(b.api)) continue;
+      if (hasGuardRule(b)) continue;
+      missing.push(b);
+    }
+    hilog.info(0x0001, 'YSC', 'ensureGuardRules: 全部源 %{public}d, 待补规则 %{public}d',
+      all.length, missing.length);
+    if (missing.length === 0) return false;
+
+    hilog.info(0x0001, 'YSC', 'ensureGuardRules: 缺规则的 Guard 源 %{public}d 个', missing.length);
+    // 这一步要下载 jar + 解压 + 解密 + 抽 DEX + 探测站点，几十秒级，
+    // 必须给 UI 明确进度，否则用户会以为检测卡死了。
+    AppStorage.setOrCreate('guardRulePreparing', true);
+    AppStorage.setOrCreate('guardRulePrepareMsg', `正在解析 ${missing.length} 个 Guard 源…`);
+    try {
+      const r: AutoBatchResult = await regenerateAllGuardRules(missing, filesDir + '/guard_auto', filesDir);
+      hilog.info(0x0001, 'YSC', 'ensureGuardRules: 生成 %{public}d 条, 失败 %{public}d 项',
+        r.generated, r.failed.length);
+      return r.generated > 0;
+    } finally {
+      AppStorage.setOrCreate('guardRulePreparing', false);
+      AppStorage.setOrCreate('guardRulePrepareMsg', '');
+    }
+  }
+
+  async probeEmptySources(perSourceTimeoutMs: number = 8000, concurrency: number = 4): Promise<void> {
+    const alreadyProbing: boolean | undefined = AppStorage.get<boolean>('emptyProbing');
+    if (alreadyProbing === true) return;
+    const allKeys: string[] = this.sourceKeyList.slice();
+    if (allKeys.length === 0) return;
+
+    // 阶段 0：csp_*Guard 源在没有规则时必然返回空（jar 里只有 .dex，CspSpider 找不到 JS），
+    // 必须先补齐规则再检测，否则一加源就被误判成空源。
+    try {
+      const ctx: common.UIAbilityContext | null = getInjectedContext();
+      if (ctx !== null) {
+        await this.ensureGuardRules(ctx.filesDir);
+      }
+    } catch (_e) {
+      // 规则补齐失败不阻断检测，宁可按空源处理也不要卡死
+    }
+
+    const effectiveConcurrency: number = allKeys.length > 200 ? 2 : concurrency;
+    const emptyKeys: string[] = [];
+    const pendingRuleKeys: string[] = [];
+    let idx: number = 0;
+    // 并发 worker 共享计数：自增必须放在同步段里做完，再算 ok/fail，
+    // 否则两个 worker 同时读-改-写会把 done 丢掉，进度卡在总数之前。
+    let done: number = 0;
+    const finish = (): void => {
+      done = done + 1;
+      const cur: number = done;
+      const emptyN: number = emptyKeys.length;
+      const pendingN: number = pendingRuleKeys.length;
+      const ok: number = cur - emptyN - pendingN;
+      AppStorage.setOrCreate('emptyProbeDone', cur);
+      AppStorage.setOrCreate('emptyProbeFound', emptyN);
+      AppStorage.setOrCreate('emptyProbeOk', ok < 0 ? 0 : ok);
+      AppStorage.setOrCreate('emptyProbePending', pendingN);
+    };
+    AppStorage.setOrCreate('emptyProbing', true);
+    AppStorage.setOrCreate('emptyProbeTotal', allKeys.length);
+    AppStorage.setOrCreate('emptyProbeDone', 0);
+    AppStorage.setOrCreate('emptyProbeFound', 0);
+    AppStorage.setOrCreate('emptyProbeOk', 0);
+    AppStorage.setOrCreate('emptyProbePending', 0);
+    AppStorage.setOrCreate('emptyProbeDialogText', '');
+    const runOne = async (key: string): Promise<void> => {
+      const bean = this.getSource(key);
+      if (!bean) { emptyKeys.push(key); finish(); return; }
+      const api: string = bean.api;
+      const isJs: boolean = api.endsWith('.js') || api.includes('.js?');
+      const isHttp: boolean = api.startsWith('http://') || api.startsWith('https://');
+      // csp_ 源由 CspSpider 处理（jar 内 JS 或 dexvm 执行 Java 字节码），必须纳入探测
+      const isCsp: boolean = (api.startsWith('csp_') && bean.jar.length > 0) || isXbpqApi(api);
+      if (!isHttp && !isJs && !isCsp) { emptyKeys.push(key); finish(); return; }
+      // Guard 源：jar 里是 .dex，没有规则时必然解析失败，失败不能判成空源
+      const isGuard: boolean = api.startsWith('csp_') && bean.jar.length > 0 && !isXbpqApi(api);
+      let hasContent: boolean = false;
+      try {
+        const spider = this.getSpider(key);
+        const probePromise: Promise<boolean> = (async (): Promise<boolean> => {
+          const content: string = await spider.homeContent(true);
+          if (!content || content.length === 0) return false;
+          const t: string = content.trim();
+          const looksJson: boolean = t.startsWith('{') || t.startsWith('[');
+          if (looksJson) {
+            return t.indexOf('"list"') > 0 || t.indexOf('"vod_id"') > 0 || t.indexOf('"class"') > 0 || t.indexOf('"vod_name"') > 0;
+          }
+          return t.indexOf('<video') > 0 || t.indexOf('<class') > 0 || t.indexOf('<list') > 0;
+        })();
+        // csp_*Guard 首次要走域名探测 + 真实站点抓取，比普通 HTTP 源慢得多；
+        // 用固定 8s 会把它误判成空源。
+        const effTimeout: number = isGuard ? (perSourceTimeoutMs * 5) : perSourceTimeoutMs;
+        const timeoutPromise: Promise<boolean> = new Promise<boolean>((_resolve, reject) => {
+          setTimeout((): void => { reject(new Error('probe-timeout')); }, effTimeout);
+        });
+        hasContent = await Promise.race([probePromise, timeoutPromise]);
+      } catch (_e) {
+        hasContent = false;
+      }
+      if (!hasContent) {
+        // csp_*Guard 的失败绝大多数不是"源是空的"，而是规则还没生成好
+        // （jar 里只有 .dex，没规则时 CspSpider 解不出 JS 必然返回空）。
+        // 这类源不能判成空源，否则用户一加源就看到"失败"并被隐藏，
+        // 而实际上规则生成后是能用的。
+        const needsRule: boolean = isGuard && !hasGuardRule(bean);
+        if (needsRule) {
+          pendingRuleKeys.push(key);
+        } else {
+          emptyKeys.push(key);
+        }
+      }
+
+      finish();
+    };
+    const worker = async (): Promise<void> => {
+      while (idx < allKeys.length) {
+        const my: number = idx;
+        idx = idx + 1;
+        if (my >= allKeys.length) break;
+        await runOne(allKeys[my]);
+        await new Promise<void>((resolve: () => void): void => { setTimeout((): void => { resolve(); }, 50); });
+      }
+    };
+    const workers: Promise<void>[] = [];
+    for (let i = 0; i < effectiveConcurrency; i++) workers.push(worker());
+    try {
+      await Promise.all(workers);
+      await this.setEmptySourceKeys(emptyKeys);
+      AppStorage.setOrCreate('guardPendingRuleCount', pendingRuleKeys.length);
+      hilog.info(0x0001, 'YSC', 'probeEmptySources: total=%{public}d empty=%{public}d guardPending=%{public}d',
+        allKeys.length, emptyKeys.length, pendingRuleKeys.length);
+      if (pendingRuleKeys.length > 0) {
+        hilog.info(0x0001, 'YSC', 'guard 源缺规则(未判空源): %{public}s', pendingRuleKeys.slice(0, 8).join(','));
+      }
+    } finally {
+      AppStorage.setOrCreate('emptyProbing', false);
+      AppStorage.setOrCreate('emptyProbeShowResult', true);
+      const totalN: number = allKeys.length;
+      const emptyN: number = emptyKeys.length;
+      const pendingN: number = pendingRuleKeys.length;
+      const okN: number = totalN - emptyN - pendingN;
+      // 检测结果弹窗：成功/失败分开报，Guard 缺规则的单列，别混进"失败"里吓人
+      let msg: string = `共检测 ${totalN} 个源\n成功 ${okN < 0 ? 0 : okN} 个 · 失败 ${emptyN} 个`;
+      if (pendingN > 0) {
+        msg += `\n另有 ${pendingN} 个 Guard 源待生成规则`;
+      }
+      AppStorage.setOrCreate('emptyProbeDialogText', msg);
+      setTimeout((): void => { AppStorage.setOrCreate('emptyProbeShowResult', false); }, 4000);
+    }
+  }
+
+  getSources(): SourceBean[] {
+    const filterOn: boolean = this.isFilterNonVideo();
+    const hideEmpty: boolean = this.isHideEmptySources();
+    if (hideEmpty) this.ensureEmptyKeysLoaded();
+    const list: SourceBean[] = [];
+    for (const key of this.sourceKeyList) {
+      const sb = this.sourceBeanList.get(key);
+      if (!sb) continue;
+      if (filterOn && this.isNonVideoSource(sb)) continue;
+      if (hideEmpty && this.emptySourceKeys.has(key)) continue;
+      list.push(sb);
+    }
+    return list;
+  }
+
+  getSourceKeys(): string[] {
+    return this.sourceKeyList.slice();
+  }
+
+  getSource(key: string): SourceBean | null {
+    return this.sourceBeanList.get(key) ?? null;
+  }
+
+  getHomeSource(): SourceBean | null {
+    if (this.homeSourceKey.length === 0) return null;
+    return this.sourceBeanList.get(this.homeSourceKey) ?? null;
+  }
+
+  getHomeSourceKey(): string {
+    return this.homeSourceKey;
+  }
+
+  async setHomeSource(key: string): Promise<void> {
+    if (this.sourceBeanList.has(key)) {
+      this.homeSourceKey = key;
+      await PreferencesUtil.put(PREF_KEY_HOME_API, key);
+    }
+  }
+
+  getSpider(key: string): Spider {
+    let sp = this.spiders.get(key);
+    if (!sp) {
+      const bean = this.getSource(key);
+      if (!bean) throw new Error('source not found: ' + key);
+      // type=4 (T4 后端: ??T4Spider
+      const isT4Source: boolean = bean.type === 4
+        && (bean.api.startsWith('http://') || bean.api.startsWith('https://'));
+      if (isT4Source) {
+        const t4sp = new T4Spider();
+        t4sp.init(bean);
+        this.spiders.set(key, t4sp);
+        return t4sp;
+      }
+      // csp_XBPQ 规则源（无 JAR）：ext 是明文中文规则 JSON，用规则引擎解析
+      if (isXbpqApi(bean.api)) {
+        let xsp = this.spiders.get(key);
+        if (!xsp) {
+          xsp = new XbpqSpider();
+          xsp.init(bean);
+          this.spiders.set(key, xsp);
+        }
+        return xsp;
+      }
+      // csp_*Guard 规则源：把 Guard 的 Java 抓取逻辑抽成数据规则，鸿蒙侧直接解析。
+      // 必须排在 JAR 分支之前——Guard 源的 jar 只是加密 payload，不需要执行。
+      if (bean.api.startsWith('csp_') && hasGuardRule(bean)) {
+        let gsp = this.spiders.get(key);
+        if (!gsp) {
+          gsp = new GuardRuleSpider();
+          gsp.init(bean);
+          this.spiders.set(key, gsp);
+        }
+        return gsp;
+      }
+      // csp_ 源（type 3）：jar 只是 zip 容器，解出 JS 交给 QuickJsEngine 执行。
+      // 真正的 Java 字节码 spider 无 JVM 可用，不支持。
+      const isCspSource: boolean = bean.api.startsWith('csp_') && bean.jar.length > 0;
+      if (isCspSource) {
+        let csp = this.jsSpiders.get(key);
+        if (!csp) {
+          const ncsp = new CspSpider();
+          ncsp.init(bean);
+          this.jsSpiders.set(key, ncsp);
+          return ncsp;
+        }
+        return csp;
+      }
+      // JS spider 判定：JS (.js)
+      const isJsSource: boolean = bean.api.endsWith('.js')
+        || bean.api.includes('.js?');
+      if (isJsSource) {
+        let jsp = this.jsSpiders.get(key);
+        if (!jsp) {
+          jsp = new JsSpider();
+          jsp.init(bean);
+          this.jsSpiders.set(key, jsp);
+        }
+        return jsp;
+      }
+      // type 2 = JSON 扩展（api 走 CMS，ext 为详情/播放地址前缀）
+      if (bean.type === 2) {
+        const t2 = new T2Spider();
+        t2.init(bean);
+        this.spiders.set(key, t2);
+        return t2;
+      }
+      // 其余 type 3（无 jar 的 csp_ / 非 js 的 spider）走 CMS 兼容路径
+      sp = new Spider();
+      sp.init(bean);
+      this.spiders.set(key, sp);
+    }
+    return sp;
+  }
+
+  clearSpider(key: string): void {
+    const sp = this.spiders.get(key);
+    if (sp) {
+      sp.destroy();
+      this.spiders.delete(key);
+    }
+    const jsp = this.jsSpiders.get(key);
+    if (jsp) {
+      jsp.destroy();
+      this.jsSpiders.delete(key);
+    }
+  }
+
+  isConfigLoaded(): boolean {
+    return this.configLoaded;
+  }
+
+  getWallpaper(): string {
+    return this.wallpaper;
+  }
+  getLiveUrl(): string {
+    return this.liveUrl;
+  }
+
+  setLiveUrl(url: string): void {
+    this.liveUrl = url;
+  }
+
+  getHomepageConfig(): string {
+    return this.homepageConfig;
+  }
+
+  getSpiderUrl(): string {
+    return this.spider;
+  }
+
+  getVipParseFlags(): string[] {
+    return this.vipParseFlags;
+  }
+
+  getParseBeanList(): ParseBean[] {
+    return this.parseBeanList;
+  }
+
+  getDefaultParse(): ParseBean | null {
+    return this.defaultParse;
+  }
+
+  async setDefaultParseByName(name: string): Promise<void> {
+    let matched: ParseBean | null = null;
+    for (const pb of this.parseBeanList) {
+      pb.isDefault = pb.name === name;
+      if (pb.isDefault) matched = pb;
+    }
+    this.defaultParse = matched;
+    await PreferencesUtil.put(PREF_KEY_DEFAULT_PARSE, name);
+  }
+
+  getSearchableSources(includeEmpty: boolean = false): SourceBean[] {
+    const filterOn: boolean = this.isFilterNonVideo();
+    // 搜索页传 includeEmpty=true：home 探测为空不代表该源搜不到（很多源 home 无数据但 search 可用），
+    // 搜索源栏应显示全部可搜索源，不受空源过滤裁剪。
+    const hideEmpty: boolean = !includeEmpty && this.isHideEmptySources();
+    if (hideEmpty) this.ensureEmptyKeysLoaded();
+    if (this.searchSourceBeanList.length === 0) {
+      for (const key of this.sourceKeyList) {
+        const sb = this.sourceBeanList.get(key);
+        if (sb && isSearchable(sb)) this.searchSourceBeanList.push(sb);
+      }
+    }
+    if (!filterOn && !hideEmpty) return this.searchSourceBeanList;
+    const out: SourceBean[] = [];
+    for (const sb of this.searchSourceBeanList) {
+      if (filterOn && this.isNonVideoSource(sb)) continue;
+      if (hideEmpty && this.emptySourceKeys.has(sb.key)) continue;
+      out.push(sb);
+    }
+    return out;
+  }
+
+  getMyHosts(): Map<string, string> {
+    return this.myHosts;
+  }
+
+  getProxyRules(): ProxyRule[] {
+    return this.proxyRules;
+  }
+
+  isAdHost(host: string): boolean {
+    return this.adHosts.has(host);
+  }
+
+  getLastFailedConfigUrls(): string[] {
+    return this.lastFailedConfigUrls;
+  }
+
+  async getSavedConfigUrl(): Promise<string> {
+    return await PreferencesUtil.get(PREF_KEY_CONFIG_URL, '');
+  }
+}
+
+export function getApiConfig(): ApiConfig {
+  return ApiConfig.getInstance();
+}
