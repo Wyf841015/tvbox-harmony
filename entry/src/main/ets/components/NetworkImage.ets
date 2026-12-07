@@ -144,7 +144,8 @@ export struct NetworkImage {
     if (raw !== this.imageUrl) return;
     if (pm) { this.pixel = pm; hilog.info(DOMAIN_IMG, TAG_IMG, 'loaded ok inflight=%{public}s: %{public}s', String(fromInflight), url); }
     else {
-      if (!nativeFailed.has(raw)) {
+      if (!nativeFailed.has(raw)) {        // 失败集合只增不减，长时间滑动会把 URL 全攒在内存里
+        if (nativeFailed.size > 500) nativeFailed.clear();
         nativeFailed.add(raw);
         this.useNativeImage = true;
       }

@@ -45,9 +45,11 @@ export class EpgUtil {
       return EpgUtil.channelMap.get(cleanName) ?? null;
     }
     // 包含匹配
+    // cleanName 为空时 k.includes('') 恒为 true，会返回频道表里的任意一个 —— 必须先挡住
+    if (cleanName.length === 0) return null;
     const keys: string[] = Array.from(EpgUtil.channelMap.keys());
     for (const k of keys) {
-      if (k.includes(cleanName) || cleanName.includes(k)) {
+      if (k.length > 0 && (k.includes(cleanName) || cleanName.includes(k))) {
         return EpgUtil.channelMap.get(k) ?? null;
       }
     }
@@ -110,7 +112,10 @@ export class EpgUtil {
 
   /** 获取当前时间正在播出的节目 */
   static getCurrentProgram(epgList: EpgInfo[], currentTimeMs: number): EpgInfo | null {
-    const now: number = currentTimeMs % 86400000;  // 当日时间
+    // 必须按本地时区取当日时间：直接对 UTC 毫秒取模会差时区偏移，
+    // 东八区实际错 8 小时，节目单整段对不上
+    const d: Date = new Date(currentTimeMs);
+    const now: number = d.getHours() * 3600000 + d.getMinutes() * 60000 + d.getSeconds() * 1000;
     for (const epg of epgList) {
       if (now >= epg.start && now < epg.end) {
         return epg;
