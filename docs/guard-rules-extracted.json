@@ -2521,6 +2521,354 @@
           "prefix": ""
         }
       }
+    },
+    {
+      "key": "Hanquan",
+      "api": "csp_HanquanGuard",
+      "site": "https://www.jennyhow.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".ovhidden",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".ovhidden",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "SixV",
+      "api": "csp_SixVGuard",
+      "site": "https://www.xb6v.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
     }
   ]
 }
