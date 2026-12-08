@@ -10,12 +10,29 @@ import json, os, sys, re
 from collections import Counter, defaultdict
 
 REPO = sys.argv[1] if len(sys.argv) > 1 else '/home/admin/.hermes/cache/scratch/qist-tvbox/repo'
+# 模拟 loadConfig 的 fixContentPath：配置 URL 的目录作为 base
+BASE = sys.argv[2] if len(sys.argv) > 2 else 'https://raw.githubusercontent.com/qist/tvbox/main/'
+FIX_RELATIVE = '--raw' not in sys.argv   # 默认模拟修复；--raw 看原始 API 形态
 GUARD_ETS = '/vol3/1000/hermes/tvbox-harmony/entry/src/main/ets/api/GuardRulesData.ets'
-guard_apis = set(re.findall(r"api:\s*'(csp_[A-Za-z0-9]+)'", open(GUARD_ETS, encoding='utf-8').read()))
+guard_apis = set()
+try:
+    gr = json.load(open('/vol3/1000/hermes/tvbox-harmony/docs/guard-rules-extracted.json', encoding='utf-8'))
+    guard_apis |= set(r['api'] for r in gr['rules'])
+except Exception:
+    pass
+# ETS 里是转义 JSON 字符串，正则兼容单引号/双引号
+guard_apis |= set(re.findall(r'api[\"\':\s]+(csp_[A-Za-z0-9]+)', open(GUARD_ETS, encoding='utf-8').read()))
 
 def classify(site, global_spider):
     api = str(site.get('api', '') or '').strip()
     ext = str(site.get('ext', '') or '').strip()
+    if FIX_RELATIVE:
+        if api.startswith('./'): api = BASE + api[2:]
+        elif api.startswith('../'): api = BASE + api[3:]
+        if ext.startswith('./'): ext = BASE + ext[2:]
+        elif ext.startswith('../'): ext = BASE + ext[3:]
+        if global_spider.startswith('./'): global_spider = BASE + global_spider[2:]
+        elif global_spider.startswith('../'): global_spider = BASE + global_spider[3:]
     typ = site.get('type', 3)
     try: typ = int(typ)
     except (ValueError, TypeError): typ = 3
@@ -67,6 +84,7 @@ for dp, dns, fns in os.walk(REPO):
 OK = sum(v for k,v in counts.items() if k.startswith('OK'))
 BLOCK = sum(v for k,v in counts.items() if k.startswith('BLOCK'))
 total = OK + BLOCK
+print(f'模式: {"含 fixContentPath 修复" if FIX_RELATIVE else "原始 API"}  base={BASE if FIX_RELATIVE else "-"}  Guard 规则={len(guard_apis)}')
 print(f'总源数: {total}')
 print(f'代码层可分发: {OK} ({OK*100//total}%)')
 print(f'阻塞: {BLOCK} ({BLOCK*100//total}%)')

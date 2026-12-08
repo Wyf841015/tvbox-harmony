@@ -14,17 +14,21 @@
 | 分类 | 数量 | 占比 | 判定 |
 |---|---:|---:|---|
 | ✅ OK-CMS | 143 | 9.7% | 通用 CMS，Spider 直接分发 |
-| ✅ OK-Drpy（远程） | 19 | 1.3% | api + ext 都是远程 URL |
+| ✅ OK-Drpy | 408 | 27.8% | api + ext 均为绝对 URL（`fixContentPath` 已修复相对路径） |
+| ✅ OK-Js | 50 | 3.4% | 远程 JS spider |
 | ✅ OK-XBPQ | 30 | 2.0% | 明文 ext 规则 |
 | ❌ BLOCK-CspNoJs | 618 | 42.0% | csp_ 非 Guard，jar 只有 dex |
-| ❌ BLOCK-DrpyRelative | 389 | 26.5% | drpy 站点脚本 `./js/*.js` 相对路径 |
 | ❌ BLOCK-GuardNoRule | 179 | 12.2% | csp_*Guard 无内置规则 |
-| ❌ BLOCK-JsRelative | 50 | 3.4% | JS api `./js/*.js` 相对路径 |
 | ❌ BLOCK-Python | 42 | 2.9% | Python spider |
-| **合计可解析** | **192** | **13.1%** | |
-| **合计阻塞** | **1278** | **86.9%** | |
+| **合计可解析** | **631** | **43.0%** | |
+| **合计阻塞** | **839** | **57.0%** | |
 
-> 注意：13% 只是「代码层能分发」，不等于「站点还活着」。OK-CMS 中的采集站是否存活未逐个验证。
+> **重要修正**：初版报告按仓库原始 JSON 审计，得出 13% 可解析；实际运行时 `loadConfig()`
+> 会调用 `fixContentPath(resolvedUrl, jsonStr)`（DefaultConfig.ets:96），把 `"./xxx"`
+> 替换成基于配置 URL 的绝对地址。模拟这一步后，439 个相对路径 JS/drpy 中 458 个
+> 已自动修复——**之前列为 P0 的「相对路径解析」其实项目已支持**，无需改动。
+
+> 43% 只是「代码层能分发」，不等于「站点还活着」。
 
 ## 各配置文件可解析率
 
@@ -40,13 +44,18 @@
 | jsm.json | 18/161 | 11% |
 | 0826.json | 6/54 | 11% |
 | xiaosa/api.json | 2/113 | 1% |
-| js.json | 0/298 | 0% |
+| js.json | 227/298 | 76% |（71 个 csp_ 阻塞）|
 
 `js.json` 298 个源全部是相对路径 JS，当前 0% 可解析——但**源码就在仓库的 `js/` 目录里（274 个 .js 文件）**，这是最大的一块可回收能力。
 
 ## 任务规划（按 ROI 排序）
 
-### P0 — 相对路径资源解析（一次改动解锁 439 个源，29.9%）
+### ~~P0 — 相对路径资源解析~~（已取消：项目已支持）
+
+**取消原因**：`loadConfig()` 已调用 `fixContentPath()`，相对路径 JS/drpy 在配置加载时
+已被替换为绝对 URL。实测 `js.json` 从原始 0% → 加载后 76%。无需改动代码。
+
+### P0 — 本地导入配置的相对路径兜底（真实缺口）
 
 **根因**：`JsSpider.ensureLoaded()` 与 `ensureDrpyLoaded()` 对 `./js/xxx.js`、`./lib/drpy2.min.js` 直接调 `httpGet()`，相对路径不是 URL。
 
