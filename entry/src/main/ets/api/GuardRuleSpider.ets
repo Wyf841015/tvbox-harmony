@@ -127,11 +127,17 @@ export function findGuardRule(bean: SourceBean): GuardRule | null {
   // 所以在入口处直接挡掉，避免它被 GuardRuleSpider 抢走。
   if (bean.api.trim().toUpperCase().startsWith('CSP_XBPQ')) return null;
   ensureRulesLoaded();
+  // api 才是源的真正标识（不同配置里 key 可能重复、同一 key 可能指向不同站），
+  // 必须先按 api 精确匹配；byKey 只作兜底。
+  // 之前先按 key 命中导致：① 两条 key='SixV' 的规则互相遮蔽 ② 用户按 api 导入的
+  // 覆盖规则因 key 不同而失效。
+  const byApi = rulesByApi === null ? undefined : rulesByApi.get(bean.api);
+  if (byApi !== undefined) return byApi;
   if (rulesByKey === null) return null;
   const byKey = rulesByKey.get(bean.key);
-  if (byKey !== undefined) return byKey;
-  const byApi = rulesByApi === null ? undefined : rulesByApi.get(bean.api);
-  return byApi === undefined ? null : byApi;
+  // 兜底按 key 时仍要校验 api，避免同 key 不同 api 的规则串台
+  if (byKey !== undefined && (!byKey.api || byKey.api === bean.api)) return byKey;
+  return null;
 }
 
 /** 是否有该源的规则（供 ApiConfig 判断能否接管） */

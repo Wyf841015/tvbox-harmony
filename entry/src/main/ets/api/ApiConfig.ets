@@ -19,7 +19,7 @@ import { T4Spider } from './T4Spider';
 import { T2Spider } from './T2Spider';
 import { CspSpider } from './CspSpider';
 import { XbpqSpider } from './XbpqSpider';
-import { GuardRuleSpider, hasGuardRule } from './GuardRuleSpider';
+import { GuardRuleSpider, hasGuardRule, clearGuardSpiders } from './GuardRuleSpider';
 import { regenerateAllGuardRules, loadPersistedRules, hasRuntimeRuleFor, AutoBatchResult } from './GuardAutoRule';
 import { loadUserRules, GuardRuleStoreResult } from './GuardRuleStore';
 import { getInjectedContext } from '../utils/PreferencesUtil';
@@ -646,6 +646,9 @@ export class ApiConfig {
   }
 
   private resetConfigData(): void {
+    // clearGuardSpiders 清 resolvedBase/homeCache 两个模块级 Map（destroy 管不到），
+    // 不清则换配置后规则解析仍指向旧域名。
+    clearGuardSpiders();
     // 先 destroy 所有 JS/QuickJS 上下文再清 Map，换配置时释放旧 VM，避免内存泄漏
     this.spiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
     this.jsSpiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
@@ -809,6 +812,7 @@ export class ApiConfig {
       const r: AutoBatchResult = await regenerateAllGuardRules(missing, filesDir + '/guard_auto', filesDir);
       hilog.info(0x0001, 'YSC', 'ensureGuardRules: 生成 %{public}d 条, 失败 %{public}d 项',
         r.generated, r.failed.length);
+      if (r.generated > 0) this.clearAllSpiders();
       return r.generated > 0;
     } finally {
       AppStorage.setOrCreate('guardRulePreparing', false);
@@ -1056,6 +1060,15 @@ export class ApiConfig {
       this.spiders.set(key, sp);
     }
     return sp;
+  }
+
+  /** 规则注册/变更后清全部 spider 缓存：否则注册前已 getSpider 的 csp_ 源
+   *  缓存的是 CspSpider，不会自动升级成 GuardRuleSpider。 */
+  clearAllSpiders(): void {
+    this.spiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
+    this.jsSpiders.forEach((sp: Spider): void => { try { sp.destroy(); } catch (_e) {} });
+    this.spiders.clear();
+    this.jsSpiders.clear();
   }
 
   clearSpider(key: string): void {

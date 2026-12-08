@@ -1330,6 +1330,8 @@ struct SettingsPage {
       const lines: string[] = [];
       if (r.ok && r.count > 0) {
         lines.push(`已导入，当前生效 ${r.count} 条规则`);
+        // 规则变更后清 spider 缓存，否则之前缓存的 CspSpider 不会升级为 GuardRuleSpider
+        getApiConfig().clearAllSpiders();
         promptAction.showToast({ message: `导入成功：${r.count} 条规则已生效` });
       } else {
         lines.push('导入失败');
@@ -1390,7 +1392,7 @@ struct SettingsPage {
     try {
       const ctx = getContext(this);
       const dir = ctx.filesDir + '/guard_auto';
-      const r = await regenerateAllGuardRules(getApiConfig().getSources(), dir);
+      const r = await regenerateAllGuardRules(getApiConfig().getSources(), dir, ctx.filesDir);
       const lines: string[] = [];
       lines.push(`生成 ${r.generated} 条规则`);
       if (r.failed.length > 0) {
