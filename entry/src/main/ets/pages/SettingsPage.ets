@@ -98,6 +98,8 @@ struct SettingsPage {
   @State statusBusy: boolean = false;
   @State statusOnlyFail: boolean = false;
   @State statusDone: number = 0;
+  /** 换配置/重新扫描时递增，旧扫描 worker 每源校验后自行退出，避免写回覆盖新配置 */
+  private scanGeneration: number = 0;
   @State guardPrepareText: string = '';
   @State guardPreparing: boolean = false;
   @State configUrl: string = '';
@@ -801,6 +803,7 @@ struct SettingsPage {
 
   /** 加载配置 */
   async loadConfig(explicitUrl?: string): Promise<void> {
+    this.scanGeneration++; // 换配置：让正在跑的旧扫描 worker 退出，不写回覆盖新配置
     const raw: string = (explicitUrl !== undefined ? explicitUrl : this.inputConfigUrl);
     // 按换行拆分为多个配置地址
     const rawParts: string[] = raw.split('\n');
@@ -1260,8 +1263,13 @@ struct SettingsPage {
       name: bean.name.length > 0 ? bean.name : key,
       api: apiKind,
       status: forceOk !== null ? (forceOk ? '成功' : '失败') : (last === null ? '未检测' : (last.ok ? '成功' : '失败')),
-      kind: forceOk !== null ? (forceOk ? '' : '空源') : (last === null ? '' : (last.ok ? '' : kindLabel(last.kind))),
-      message: forceOk !== null ? (forceOk ? '' : '未解析出视频') : (last === null ? '' : last.message),
+      // 失败原因要透出真实诊断（超时/403/DNS/格式），不能一律写「空源」
+      kind: forceOk !== null
+        ? (forceOk ? '' : (last !== null && !last.ok ? kindLabel(last.kind) : '空源'))
+        : (last === null ? '' : (last.ok ? '' : kindLabel(last.kind))),
+      message: forceOk !== null
+        ? (forceOk ? '' : (last !== null && last.message.length > 0 ? last.message : '未解析出视频'))
+        : (last === null ? '' : last.message),
       costMs: last === null ? 0 : last.costMs
     };
     const idx: number = this.statusItems.findIndex((it: SourceStatusItem): boolean => it.key === key);
@@ -1450,6 +1458,7 @@ struct SettingsPage {
     if (this.statusBusy) { return; }
     this.statusBusy = true;
     this.statusDone = 0;
+    this.scanGeneration++;
 
     const keys: string[] = getApiConfig().getSourceKeys();
 
@@ -1490,6 +1499,7 @@ struct SettingsPage {
   private async scanKeys(keys: string[], isSupplement: boolean): Promise<void> {
     if (keys.length === 0) { return; }
     const CONCURRENCY: number = 12;
+    const generation: number = this.scanGeneration; // 本轮扫描代际，重载后旧 worker 退出
     let cursor: number = 0;
     const workers: Promise<void>[] = [];
     const count: number = Math.min(CONCURRENCY, keys.length);
@@ -1501,6 +1511,7 @@ struct SettingsPage {
     const definiteDeadKeys: string[] = [];
     const worker = async (): Promise<void> => {
       while (true) {
+        if (this.scanGeneration !== generation) { break; } // 配置已重载，旧扫描退出
         const i: number = cursor++;
         if (i >= keys.length) { break; }
         const key: string = keys[i];
@@ -1552,6 +1563,7 @@ struct SettingsPage {
     };
     for (let i: number = 0; i < count; i++) { workers.push(worker()); }
     await Promise.all(workers);
+    if (this.scanGeneration !== generation) { return; } // 配置已重载，丢弃旧扫描结果
     if (!isSupplement) {
       this.statusBusy = false;
       // 写入检测结果：失败的源标记为"空源"（开启空源过滤后自动隐藏），

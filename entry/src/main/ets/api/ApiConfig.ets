@@ -177,8 +177,17 @@ export class ApiConfig {
     return url;
   }
 
+  /** 配置加载互斥：后台刷新与用户操作并发时，resetConfigData 会 destroy
+   *  正在被检测/播放使用的 spider。单线程事件循环下 await 会让出，故需显式锁。 */
+  private configLoading: boolean = false;
+
   /** 加载配置 (主入 */
   async loadConfig(configUrlStr: string): Promise<boolean> {
+    if (this.configLoading) {
+      hilog.warn(0x0001, 'YSC', 'loadConfig: 已有加载任务在进行，忽略本次请求');
+      return false;
+    }
+    this.configLoading = true;
     try {
       let jsonStr = '';
       const url = configUrlStr.trim();
@@ -245,6 +254,8 @@ export class ApiConfig {
       const errMsg: string = formatError(e);
       console.error('loadConfig error: ' + errMsg);
       throw new Error(errMsg);
+    } finally {
+      this.configLoading = false;
     }
   }
 

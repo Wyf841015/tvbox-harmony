@@ -322,6 +322,10 @@ struct HomePage {
     const restored = await config.restoreConfig();
     hilog.info(0x0001, 'YSC', 'restoreConfig result: %{public}s', String(restored));
     this.configLoaded = true;
+    if (!restored) {
+      // 配置缓存读取失败或损坏：不静默当成功。提示用户去设置页重新导入。
+      promptAction.showToast({ message: '本地配置读取失败，请到设置页重新导入配置' });
+    }
     if (restored) {
       this.sourceKey = config.getHomeSourceKey();
       const bean = config.getHomeSource();

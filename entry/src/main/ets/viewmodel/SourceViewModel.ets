@@ -29,10 +29,11 @@ export class SourceViewModel {
       recordFail(sourceKey, 'home', formatError(e), t0, 0);
       throw new Error(formatError(e));
     }
+    // 诊断口径与检测口径统一：必须在解析后按 videoList 判定。
+    // 之前按 content 非空记 recordOk，{"class":[],"list":[]} 会记成功，
+    // 但检测按 videoList.length>0 判失败，用户看到「诊断成功但检测失败」。
     if (content.trim().length === 0) {
       recordFail(sourceKey, 'home', 'empty', t0, 0);
-    } else {
-      recordOk(sourceKey, 'home', t0);
     }
     let result: HomeResult;
 
@@ -47,6 +48,12 @@ export class SourceViewModel {
     result.list.sourceKey = sourceKey;
     for (const v of result.list.videoList) {
       v.sourceKey = sourceKey;
+    }
+    // 与检测口径统一：解析出实际视频才算成功，只有分类/空列表记 empty。
+    if (result.list.videoList.length > 0) {
+      recordOk(sourceKey, 'home', t0);
+    } else {
+      recordFail(sourceKey, 'home', 'empty', t0, 0);
     }
 
     // 首页推荐: JS 源需要主动拉一次推荐列表
