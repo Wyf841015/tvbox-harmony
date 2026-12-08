@@ -35,6 +35,29 @@ const engineCache: Map<string, string> = new Map();
 /** 缓存条目上限：drpy2.min.js 约 1MB/份，不设上限时每换一次配置就永久多留几份 */
 const ENGINE_CACHE_MAX: number = 8;
 
+/**
+ * 校验下载到的内容是否是有效 JS 脚本，而不是网关错误页 / 反爬 Loading 页。
+ * 返回空串表示无效；非空返回原内容。
+ * qist 审计实测：部分站点返回 200 但 body 是 '<html><title>Loading...' 之类，
+ * 直接喂给 QuickJS 会静默失败，用户只看到空源。
+ */
+function validateJsContent(code: string, url: string): string {
+  if (code.length === 0) return '';
+  const head: string = code.substring(0, 512).toLowerCase();
+  // 网关/反爬页：HTML 文档开头
+  if (head.startsWith('<!doctype html') || head.startsWith('<html') ||
+      (head.indexOf('<title>loading') >= 0 && code.length < 2048)) {
+    console.warn('[JsSpider] 脚本内容疑似 HTML 错误页，拒绝加载: ' + url);
+    return '';
+  }
+  // 必须是 JS 特征：function/var/let/const/import 之一
+  if (!/\b(function|var|let|const|import)\b/.test(code.substring(0, 4096))) {
+    console.warn('[JsSpider] 脚本内容无 JS 特征，拒绝加载: ' + url);
+    return '';
+  }
+  return code;
+}
+
 /** 写缓存（超上限按插入顺序淘汰最旧的） */
 function putEngineCache(key: string, code: string): void {
   if (code.length === 0) return;
@@ -110,7 +133,8 @@ export class JsSpider extends Spider {
     let engineCode: string = engineCache.get(this.siteApi) ?? '';
     if (engineCode.length === 0) {
       try {
-        engineCode = await httpGet(this.siteApi);
+        const downloadedEngine: string = await httpGet(this.siteApi);
+        engineCode = validateJsContent(downloadedEngine, this.siteApi);
         if (engineCode.length > 0) putEngineCache(this.siteApi, engineCode);
       } catch (e) {
         console.warn('[JsSpider] drpy 引擎网络拉取失败，尝试本地: ' + String(e));
@@ -134,7 +158,8 @@ export class JsSpider extends Spider {
       siteCode = engineCache.get(extUrl) ?? '';
       if (siteCode.length === 0) {
         try {
-          siteCode = await httpGet(extUrl);
+          const downloaded: string = await httpGet(extUrl);
+          siteCode = validateJsContent(downloaded, extUrl);
           if (siteCode.length > 0) putEngineCache(extUrl, siteCode);
         } catch (e) {
           console.error('[JsSpider] drpy 站点脚本拉取失败: ' + String(e));
@@ -188,7 +213,8 @@ export class JsSpider extends Spider {
     let code: string = this.preloadedCode;
     if (code.length === 0) {
       try {
-        code = await httpGet(this.siteApi);
+        const downloaded: string = await httpGet(this.siteApi);
+        code = validateJsContent(downloaded, this.siteApi);
       } catch (e) {
         console.error('[JsSpider] 拉取脚本失败: ' + String(e));
         return false;

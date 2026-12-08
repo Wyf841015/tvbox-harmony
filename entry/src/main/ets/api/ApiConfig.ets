@@ -185,6 +185,11 @@ export class ApiConfig {
 
       if (url.startsWith('{') || url.startsWith('[')) {
         jsonStr = url;
+        // 粘贴 JSON 没有基准 URL，无法把 ./js/xxx.js 拼成可下载地址。
+        // 明确提示，避免用户加了配置后看到一堆空源却不知原因。
+        if (jsonStr.includes('\"./') || jsonStr.includes('\"../')) {
+          console.warn('[ApiConfig] 粘贴配置含相对路径脚本，无基准 URL 无法下载；请用配置 URL 导入');
+        }
       } else {
         const resolvedUrl = this.configUrl(url);
         const configKey = this.tempKey;
