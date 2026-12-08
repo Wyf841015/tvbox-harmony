@@ -112,6 +112,18 @@ export function kindLabel(k: ParseFailKind): string {
   }
 }
 
+/**
+ * 全源检测后决定要隐藏哪些源。
+ *
+ * 有可用源：隐藏所有失败源（含超时）——用户仍有内容可看，安全。
+ * 无可用源：只隐藏「明确死站」（HTTP 4xx / 格式错误）——超时的保留，
+ * 否则网络整体故障（飞机模式/临时断网）会把全部源隐藏，首页彻底空白。
+ */
+export function decideHiddenKeys(okKeys: string[], badKeys: string[], definiteDeadKeys: string[]): string[] {
+  if (okKeys.length > 0) return badKeys.slice();
+  return definiteDeadKeys.slice();
+}
+
 export function clearRecords(sourceKey: string): void {
   for (let i: number = records.length - 1; i >= 0; i--) {
     if (records[i].sourceKey === sourceKey) { records.splice(i, 1); }

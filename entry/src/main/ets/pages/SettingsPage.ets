@@ -23,7 +23,7 @@ import { display } from '@kit.ArkUI';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords, recordFail } from '../api/ParseDiagnostic';
+import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords, recordFail, decideHiddenKeys } from '../api/ParseDiagnostic';
 interface SourceStatusItem {
   key: string;
   name: string;
@@ -1493,6 +1493,9 @@ struct SettingsPage {
     // 记录正确的源：成功的 key 与失败的 key 分开统计
     const okKeys: string[] = [];
     const badKeys: string[] = [];
+    // 明确死站（HTTP 4xx / DNS 失败 / 连接拒绝）——与「超时」区分：
+    // 网络整体故障时全部源都超时，不能因为一轮失败就把所有源隐藏。
+    const definiteDeadKeys: string[] = [];
     const worker = async (): Promise<void> => {
       while (true) {
         const i: number = cursor++;
@@ -1509,7 +1512,18 @@ struct SettingsPage {
         }
         // 判定可用源：home 解析出实际视频（>0）才算成功；只有分类/空列表不算
         const hasOk: boolean = videoCount > 0;
-        if (hasOk) { okKeys.push(key); } else { badKeys.push(key); }
+        if (hasOk) {
+          okKeys.push(key);
+        } else {
+          badKeys.push(key);
+          // 明确死站判定：取最近一条诊断记录，HTTP 4xx / DNS / 连接拒绝算确定失败；
+          // timeout / 未知错误不算，避免网络抖动时误隐藏全部源。
+          const recs: ParseRecord[] = getSourceRecords(key, 1);
+          const last: ParseRecord | null = recs.length > 0 ? recs[0] : null;
+          if (last !== null && !last.ok && (last.kind === 'http' || last.kind === 'format')) {
+            definiteDeadKeys.push(key);
+          }
+        }
         this.statusDone++;
         this.refreshOneStatus(key, hasOk);
         // 释放该源的 JS/QuickJS 上下文：151 个源各持有一个 VM 会导致内存暴涨、界面卡死。
@@ -1524,14 +1538,21 @@ struct SettingsPage {
       // 写入检测结果：失败的源标记为"空源"（开启空源过滤后自动隐藏），
       // 首个成功的源设为首页，保证加载配置后直接看到可用内容。
       const cfg = getApiConfig();
-      // 只有检测出至少一个可用源时才写入空源集合，避免检测异常时把全部源都隐藏导致首页无内容
+      // 有可用源：隐藏全部失败源（含超时），并把首个可用源设为首页——
+      // 这是正常情况，用户能看到内容，超时源隐藏也安全。
+      // 无可用源：只隐藏「明确死站」（HTTP 4xx / 格式错误），
+      // 超时源保留——否则一旦网络整体故障，全部源被隐藏，首页彻底空白。
+      const hiddenKeys: string[] = decideHiddenKeys(okKeys, badKeys, definiteDeadKeys);
       if (okKeys.length > 0) {
-        await cfg.setEmptySourceKeys(badKeys);
+        await cfg.setEmptySourceKeys(hiddenKeys);
         await cfg.setHomeSource(okKeys[0]);
         this.currentSourceKey = okKeys[0];
+      } else if (hiddenKeys.length > 0) {
+        await cfg.setEmptySourceKeys(hiddenKeys);
       }
+      const hiddenN: number = hiddenKeys.length;
       promptAction.showToast({
-        message: '检测完成：可用 ' + okKeys.length + ' / 失败 ' + badKeys.length
+        message: '检测完成：可用 ' + okKeys.length + ' / 失败 ' + badKeys.length + ' / 隐藏 ' + hiddenN
       } as ToastOptions);
     } else if (okKeys.length > 0) {
       // 补测：规则就绪后这些源能用了，把它们从空源集合里移除
