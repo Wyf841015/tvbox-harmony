@@ -244,8 +244,11 @@ export class ApiConfig {
       if (configUrlChanged) {
         try { await this.clearEmptySourceKeys(); } catch (_e) {}
       }
-      await PreferencesUtil.put(PREF_KEY_CONFIG_URL, url);
-      await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, jsonStr);
+      const savedUrl: boolean = await PreferencesUtil.put(PREF_KEY_CONFIG_URL, url);
+      const savedJson: boolean = await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, jsonStr);
+      if (!savedUrl || !savedJson) {
+        hilog.warn(0x0001, 'YSC', 'loadConfig: 配置持久化失败，仅本次内存生效，重启后会丢失');
+      }
       // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
 
       this.configLoaded = true;
@@ -469,8 +472,11 @@ export class ApiConfig {
       if (configUrlChanged) {
         try { await this.clearEmptySourceKeys(); } catch (_e) {}
       }
-      await PreferencesUtil.put(PREF_KEY_CONFIG_URL, joinedUrls);
-      await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, combinedJson);
+      const savedUrl2: boolean = await PreferencesUtil.put(PREF_KEY_CONFIG_URL, joinedUrls);
+      const savedJson2: boolean = await PreferencesUtil.put(PREF_KEY_CONFIG_JSON, combinedJson);
+      if (!savedUrl2 || !savedJson2) {
+        hilog.warn(0x0001, 'YSC', 'loadConfigs: 配置持久化失败，仅本次内存生效，重启后会丢失');
+      }
       // 空源检测统一由设置页加载成功后的 scanAllSources 执行，此处不再分头探测。
 
       this.configLoaded = true;

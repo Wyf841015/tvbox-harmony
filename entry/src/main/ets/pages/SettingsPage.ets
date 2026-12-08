@@ -98,8 +98,12 @@ struct SettingsPage {
   @State statusBusy: boolean = false;
   @State statusOnlyFail: boolean = false;
   @State statusDone: number = 0;
+  /** 本轮检测总数（statusItems 在 onlyFail 时会被裁剪，不能当分母） */
+  @State statusTotal: number = 0;
   /** 换配置/重新扫描时递增，旧扫描 worker 每源校验后自行退出，避免写回覆盖新配置 */
   private scanGeneration: number = 0;
+  /** 加载配置后延迟检测的定时器，换配置时清掉避免排多个扫描 */
+  private scanTimerId: number = -1;
   @State guardPrepareText: string = '';
   @State guardPreparing: boolean = false;
   @State configUrl: string = '';
@@ -801,6 +805,7 @@ struct SettingsPage {
   /** 加载配置 */
   async loadConfig(explicitUrl?: string): Promise<void> {
     this.scanGeneration++; // 换配置：让正在跑的旧扫描 worker 退出，不写回覆盖新配置
+    if (this.scanTimerId >= 0) { clearTimeout(this.scanTimerId); this.scanTimerId = -1; }
     const raw: string = (explicitUrl !== undefined ? explicitUrl : this.inputConfigUrl);
     // 按换行拆分为多个配置地址
     const rawParts: string[] = raw.split('\n');
@@ -886,7 +891,8 @@ struct SettingsPage {
         this.showHistoryDialog = false;
         promptAction.showToast({ message: '配置加载成功，正在检测可用源' } as ToastOptions);
         // 加载配置后弹出全源检测界面，自动检测并记录正确的源（不再直接返回首页）
-        setTimeout((): void => {
+        this.scanTimerId = setTimeout((): void => {
+          this.scanTimerId = -1;
           this.openStatus();
           this.scanAllSources();
         }, 300);
@@ -1495,6 +1501,7 @@ struct SettingsPage {
    */
   private async scanKeys(keys: string[], isSupplement: boolean): Promise<void> {
     if (keys.length === 0) { return; }
+    this.statusTotal = keys.length;
     const CONCURRENCY: number = 12;
     const generation: number = this.scanGeneration; // 本轮扫描代际，重载后旧 worker 退出
     let cursor: number = 0;
@@ -2740,7 +2747,7 @@ struct SettingsPage {
               .margin({ top: 6, bottom: 6 })
 
             if (this.statusBusy) {
-              Text('检测中…' + this.statusDone + '/' + this.statusItems.length + '，请勿退出应用')
+              Text('检测中…' + this.statusDone + '/' + this.statusTotal + '，请勿退出应用')
                 .fontSize(12)
                 .fontColor(Palette.textSecondary(this.isDark))
                 .width('100%')
