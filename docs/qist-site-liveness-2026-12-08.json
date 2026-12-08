@@ -1,0 +1,3683 @@
+{
+  "generated": "2026-12-08 16:46:12",
+  "summary": {
+    "no-host": 14,
+    "site-alive": 223,
+    "site-dead": 111,
+    "site-timeout": 60
+  },
+  "results": [
+    {
+      "key": "lf_js_search",
+      "name": "搜索",
+      "file": "99188.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "磁力",
+      "file": "99188.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "99188.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "贱贱",
+      "name": "🐭贱贱┃P2P┃纯净",
+      "file": "367.json",
+      "kind": "Drpy",
+      "script": "https://gitlab.com/fantaiying/ext/-/raw/main/jp.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "88js",
+      "name": "⚽ 88┃看球┃直播",
+      "file": "367.json",
+      "kind": "Drpy",
+      "script": "https://gitlab.com/fantaiying/ext/-/raw/main/88看球.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "Jrsjs",
+      "name": "⚽ Jrs┃球迷┃直播",
+      "file": "367.json",
+      "kind": "Drpy",
+      "script": "https://gitlab.com/fantaiying/ext/-/raw/main/jrk.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "有声小说js",
+      "name": "📚有声┃小说┃娱乐",
+      "file": "367.json",
+      "kind": "Drpy",
+      "script": "https://gitlab.com/fantaiying/ext/-/raw/main/有声小说吧.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_search",
+      "name": "搜索",
+      "file": "9918.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "磁力",
+      "file": "9918.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "9918.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "0825.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_search",
+      "name": "搜索 | 路飞[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "路飞 | 磁力[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "电视 | 直播[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js",
+      "siteStatus": "no-host",
+      "siteDetail": ""
+    },
+    {
+      "key": "虎牙js",
+      "name": "🐯虎牙┃直播",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/虎牙.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.huya.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源┃360[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源┃爱奇艺[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "斗鱼js",
+      "name": "🐟斗鱼┃直播",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/斗鱼直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://m.douyu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源┃芒果[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_JustLive",
+      "name": "直播┃JustLive[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/JustLive.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://live.yj1211.work <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源┃搜狗[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Missav",
+      "name": "Missav",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Missav.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://missav.ai <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源┃腾讯[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "bili_open",
+      "name": "哔哩貓",
+      "file": "0827.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/cat/js/bili_open.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.bilibili.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Missav",
+      "name": "Missav",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Missav.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://missav.ai <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源┃优酷[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "dr_兔小贝",
+      "name": "📚儿童┃启蒙",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/%E5%85%94%E5%B0%8F%E8%B4%9D.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.tuxiaobei.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_虎牙直播",
+      "name": "直播┃虎牙[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/虎牙直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.huya.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫┃NT动漫[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_ss直播",
+      "name": "ss直播",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ss直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://api.hclyz.com:81 HTTP 200"
+    },
+    {
+      "key": "drpy_js_斗鱼直播",
+      "name": "直播┃斗鱼[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/斗鱼直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://m.douyu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书┃博看听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_ss直播",
+      "name": "ss直播",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ss直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://api.hclyz.com:81 HTTP 200"
+    },
+    {
+      "key": "drpy_js_哔哩直播",
+      "name": "弹幕┃哔哩直播[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩直播.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://api.live.bilibili.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_兔小贝",
+      "name": "少儿┃兔小贝[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/兔小贝.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.tuxiaobei.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_我的哔哩",
+      "name": "弹幕┃我的哔哩[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/我的哔哩.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bilibili.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频┃DJ音乐[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播┃蜻蜓FM[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_广播迷FM",
+      "name": "广播┃广播迷FM[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/广播迷FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.guangbomi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_好趣网",
+      "name": "电视┃好趣网[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/好趣网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://tv.haoqu99.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_AnFuns",
+      "name": "动漫┃AnFuns[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/AnFuns.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.anfuns.cc HTTP 404"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合┃网易公版[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合┃酷6网[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://114.100.48.52:18008 HTTP 200"
+    },
+    {
+      "key": "drpy_js_短视频",
+      "name": "聚合┃短视频[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/短视频.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.sharenice.net HTTP 404"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime1.me <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.lmm85.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.cupfox.in HTTP 200"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_相声随身听",
+      "name": "相声┃相声随身听[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/相声随身听.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.xsmp3.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_i275听书",
+      "name": "听书┃i275听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/i275听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://m.ting275.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_NyaFun",
+      "name": "动漫┃NyaFun[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NyaFun.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.nyafun.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://qkan8.com HTTP 200"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_310直播",
+      "name": "310直播",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/310直播.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.310.tv <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://v.a8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_评书随身听",
+      "name": "评书┃评书随身听[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/评书随身听.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.psmp3.com HTTP 200"
+    },
+    {
+      "key": "88js",
+      "name": "88看球",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/88看球.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.88kanqiu.cc HTTP 200"
+    },
+    {
+      "key": "drpy_js_电影港",
+      "name": "电影港[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/dygang.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.dygang.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_4KHDR",
+      "name": "4KHDR[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/4khdr.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.4khdr.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_kuba",
+      "name": "酷吧[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/kuba.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.kuba222.com HTTP den"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://getpodcast.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_xb6v",
+      "name": "新版6v[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.xb6v.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_libvio",
+      "name": "libvio[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/libvio.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://tv.libvio.cc <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_童趣",
+      "name": "少儿┃童趣[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/童趣.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.boosj.com <urlopen error timed out>"
+    },
+    {
+      "key": "有声小说js",
+      "name": "听书┃有声小说[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_tzfile",
+      "name": "团长[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/tzfile.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://t-rex.tzfile.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书┃爱上你听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_97tvs",
+      "name": "97tvs[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/97tvs.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.97tvs.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_酷奇MV",
+      "name": "MV┃酷奇[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷奇MV.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.kuqimv.com <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_奇妙搜[夸]",
+      "name": "奇妙搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/qimiao.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.magicalsearch.top HTTP 404"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ychy.cc <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_趣盤搜",
+      "name": "趣盘搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/funletu.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.funletu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_美剧迷p",
+      "name": "美剧迷[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/meijumi.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.meijumi.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_rrdyw",
+      "name": "rrdyw[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/rrdyw.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.rrdynb.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 | 豆瓣[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_荐片",
+      "name": "影视 | 荐片[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/荐片.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://api2.rinhome.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷云77",
+      "name": "影视 | 酷云77[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷云77.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.tyun77.cn HTTP den"
+    },
+    {
+      "key": "drpy_js_yyetsp",
+      "name": "人人搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/yyets.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://yyets.click HTTP 200"
+    },
+    {
+      "key": "drpy_js_ddys",
+      "name": "低端[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://ddys.wiki HTTP 200"
+    },
+    {
+      "key": "drpy_js_愛盤搜",
+      "name": "爱盘搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/aipanso.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://aipanso.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱看",
+      "name": "影视 | 爱看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://akanhd.com <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_南瓜影视",
+      "name": "影视 | 南瓜影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/南瓜影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://ys.changmengyun.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_dydhhy",
+      "name": "dydhhy[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/dydhhy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.dydhhy.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_cokemv",
+      "name": "影视 | cokemv[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/cokemv.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.cokemv.fun HTTP 200"
+    },
+    {
+      "key": "drpy_js_voflix",
+      "name": "影视 | voflix[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/voflix.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.voflix.me HTTP 200"
+    },
+    {
+      "key": "drpy_js_量子影视",
+      "name": "影视 | 量子影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/量子影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.lzizy9.com <urlopen error [Errno -3] Temporary fail"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net The read operation timed out"
+    },
+    {
+      "key": "drpy_js_农民",
+      "name": "影视 | 农民影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/农民影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.nmddd.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_快看",
+      "name": "影视 | 快看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/快看.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.kuaikanys.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_量子资源",
+      "name": "影视 | 量子资源[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/量子资源.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://cj.lzcaiji.com <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_369影视",
+      "name": "影视 | 369影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/369影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.cs1369.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_蛋蛋剧",
+      "name": "影视 | 蛋蛋剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蛋蛋剧.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.dandanju.cc <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_B站影视",
+      "name": "影视 | B站影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/B站影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://bzhanys.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_凌云影视",
+      "name": "影视 | 凌云影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/凌云影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lingyun.in <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_校长影视",
+      "name": "校长[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/xzys.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://xzys.fun HTTP 200"
+    },
+    {
+      "key": "drpy_js_我爱跟剧",
+      "name": "影视 | 我爱跟剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/我爱跟剧.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://fabu.timiys.vip <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_热播库",
+      "name": "影视 | 热播库[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/热播库.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.reboku.cc <urlopen error [SSL: TLSV1_ALERT_INTERNA"
+    },
+    {
+      "key": "drpy_js_Auete",
+      "name": "影视 | Auete[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Auete.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://haozhansou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_meow",
+      "name": "meow搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/meow.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://meow.tg HTTP 200"
+    },
+    {
+      "key": "drpy_js_在线之家",
+      "name": "影视 | 在线之家[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/在线之家.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.zxzj.site HTTP 200"
+    },
+    {
+      "key": "drpy_js_电影先生",
+      "name": "影视 | 电影先生[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/电影先生.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://DianYingim.com [Errno 104] Connection reset by peer"
+    },
+    {
+      "key": "drpy_js_落攻阁影视",
+      "name": "影视 | 落攻阁影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/落攻阁影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lggys.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_阿布影院",
+      "name": "影视 | 阿布影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/阿布影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://abu22.com <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_孜然影视",
+      "name": "影视 | 孜然影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/孜然影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://zrys1.top HTTP 200"
+    },
+    {
+      "key": "drpy_js_4k剧院",
+      "name": "影视 | 4k剧院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/4k剧院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://4k4k.live <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_兄弟影视",
+      "name": "影视 | 兄弟影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/兄弟影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.brovod.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_69美剧",
+      "name": "影视 | 69美剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/69美剧.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.69mj.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_996影视",
+      "name": "影视 | 996影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/996影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.cs1369.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_秋霞影视",
+      "name": "影视 | 秋霞影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/秋霞影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.qiuxia360.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_333影视",
+      "name": "影视 | 333影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/333影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ylwt33.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_7喜影院",
+      "name": "影视 | 7喜影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/7喜影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://7xi.tv <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_朱古力",
+      "name": "朱古力",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/朱古力.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pigav.com <urlopen error [Errno -3] Temporary fail"
+    },
+    {
+      "key": "drpy_js_朱古力",
+      "name": "朱古力",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/朱古力.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pigav.com <urlopen error [Errno -3] Temporary fail"
+    },
+    {
+      "key": "drpy_js_玩偶姐姐",
+      "name": "玩偶姐姐",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/玩偶姐姐.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://hongkongdollvideo.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_玩偶姐姐",
+      "name": "玩偶姐姐",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/玩偶姐姐.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://hongkongdollvideo.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_TVB云播",
+      "name": "影视 | TVB云播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/TVB云播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.viptv01.com HTTP den"
+    },
+    {
+      "key": "drpy_js_567电影院",
+      "name": "影视 | 567电影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/567电影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.345kp.com <urlopen error [Errno 111] Connection re"
+    },
+    {
+      "key": "drpy_js_哔嘀影视",
+      "name": "影视 | 哔嘀影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔嘀影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.bdys10.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_18哈",
+      "name": "影视 | 18哈[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/18哈.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://sk100.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_北川影视",
+      "name": "影视 | 北川影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/北川影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://bczhuiju.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_达达龟",
+      "name": "影视 | 达达龟[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/达达龟.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.dadagui.me HTTP 404"
+    },
+    {
+      "key": "drpy_js_爱看影院",
+      "name": "影视 | 爱看影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看影院.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://ikyy.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_低端",
+      "name": "影视 | 低端[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys_d.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://ddys.wiki The read operation timed out"
+    },
+    {
+      "key": "drpy_js_多瑙影视",
+      "name": "影视 | 多瑙影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/多瑙影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.duonaovod.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_磁力熊搜索",
+      "name": "熊搜",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.cilixiong.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_MP4US",
+      "name": "MP4电影[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/mp4us.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.mp4us.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_看韩剧",
+      "name": "影视 | 看韩剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/看韩剧.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.kan.cc HTTP Error 408: Request Timeout"
+    },
+    {
+      "key": "drpy_js_看了么",
+      "name": "影视 | 看了么[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/看了么.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ksksl.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_LIBVIO",
+      "name": "影视 | LIBVIO[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/LIBVIO.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.libvio.app The read operation timed out"
+    },
+    {
+      "key": "drpy_js_首播影院",
+      "name": "影视 | 首播影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/首播影院.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.23zhui.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蛋蛋赞",
+      "name": "影视 | 蛋蛋赞[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蛋蛋赞.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ddzvod.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_影视之家[V2]",
+      "name": "影视 | 影视之家[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/影视之家[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://yingszj.xn--654a.cc/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_干饭影视",
+      "name": "影视 | 干饭影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/干饭影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://gfysys.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_小白菜电影",
+      "name": "影视 | 小白菜电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/小白菜电影.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.xbcdy.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_影视工场",
+      "name": "影视 | 影视工场[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/影视工场.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ysgc.fun HTTP 200"
+    },
+    {
+      "key": "drpy_js_539影视",
+      "name": "影视 | 539影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/539影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://539539.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_UM电影[V2]",
+      "name": "影视 | UM电影[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/UM电影[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.umkan.cc/mogai_api.php/v1.vod <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_69美剧[V2]",
+      "name": "影视 | 69美剧[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/69美剧[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.69mj.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蓝光影院",
+      "name": "影视 | 蓝光影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蓝光影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lgyy.vip <urlopen error TLS/SSL connection has be"
+    },
+    {
+      "key": "drpy_js_刺桐[V2]",
+      "name": "影视 | 刺桐[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/刺桐[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://cms.cttv.vip/api.php/app <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_咕噜[V2]",
+      "name": "影视 | 咕噜[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/咕噜[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://w.996w.top/api.php/app <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_爱迪[V2]",
+      "name": "影视 | 爱迪[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱迪[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://api123.adys.app/xgapp.php/v3 HTTP 404"
+    },
+    {
+      "key": "drpy_js_剧迷su",
+      "name": "影视 | 剧迷su[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/剧迷su.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://gimy.su HTTP 200"
+    },
+    {
+      "key": "drpy_js_曲奇影视[V2]",
+      "name": "影视 | 曲奇影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/曲奇影视[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://1234567.weixiaolove.cn/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_北极狐[V2]",
+      "name": "影视 | 北极狐[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/北极狐[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.kuin.one/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_影探[V2]",
+      "name": "影视 | 影探[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/影探[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://ytcms.lyyytv.cn/api.php/app HTTP den"
+    },
+    {
+      "key": "drpy_js_宝片[V2]",
+      "name": "影视 | 宝片[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/宝片[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://zpsps.com/api.php/app HTTP 200"
+    },
+    {
+      "key": "drpy_js_大米星球[V2]",
+      "name": "影视 | 大米星球[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/大米星球[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.dmxq.vip HTTP 200"
+    },
+    {
+      "key": "drpy_js_映迷[V2]",
+      "name": "影视 | 映迷[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/映迷[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.inmi.app/xgapp.php/v1 HTTP 404"
+    },
+    {
+      "key": "drpy_js_奈飞狗[V2]",
+      "name": "影视 | 奈飞狗[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奈飞狗[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://netflixdog.club/api.php/app HTTP 200"
+    },
+    {
+      "key": "drpy_js_落攻阁影视[V2]",
+      "name": "影视 | 落攻阁影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/落攻阁影视[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lggys.com/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_路人甲[V2]",
+      "name": "影视 | 路人甲[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路人甲[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://dytt996.com/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_鑫鑫[V2]",
+      "name": "影视 | 鑫鑫[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/鑫鑫[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://yingszj.xn--654a.cc/api.php/app <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 | 360[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 | 芒果[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 | 腾讯[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 | 爱奇艺[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 | 搜狗[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_磁力熊搜索",
+      "name": "搜索 | 磁力熊[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.cilixiong.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 | 优酷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_美益达[V2]",
+      "name": "影视 | 美益达[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/美益达[V2].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.myd666.tv/api.php/v1.vod Remote end closed connection without res"
+    },
+    {
+      "key": "drpy_js_4KHDR",
+      "name": "磁力 | 4KHDR[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/4khdr.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.4khdr.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_cokemv[V2]",
+      "name": "影视 | cokemv[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/cokemv[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://cokemv.co/xgapp.php/v2 HTTP 200"
+    },
+    {
+      "key": "drpy_js_两个BT",
+      "name": "影视 | 两个BT[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/两个BT.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.bttwo.net <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_电影港",
+      "name": "磁力 | 电影港[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/dygang.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.dygang.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_kuba",
+      "name": "磁力 | 酷吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/kuba.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.kuba222.com HTTP den"
+    },
+    {
+      "key": "drpy_js_尘落影视",
+      "name": "影视 | 尘落影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/尘落影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.chenluo.wang <urlopen error [Errno -3] Temporary fail"
+    },
+    {
+      "key": "drpy_js_libvio",
+      "name": "影视 | libvio[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/libvio.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://tv.libvio.cc <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_极影网",
+      "name": "磁力 | 极影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/jiyingw.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.jiyingw.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_xb6v",
+      "name": "磁力 | 新版6v[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.xb6v.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_97tvs",
+      "name": "影视 | 97tvs[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/97tvs.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.97tvs.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_tzfile",
+      "name": "影视 | 团长影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/tzfile.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://t-rex.tzfile.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_555电影[V2]",
+      "name": "影视 | 555电影[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/555电影[V2].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.555dyy.top HTTP 200"
+    },
+    {
+      "key": "drpy_js_ddys",
+      "name": "影视 | 低端影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://ddys.wiki HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱迪影视",
+      "name": "影视 | 爱迪影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱迪影视.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://adys.tv <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_奇妙搜[夸]",
+      "name": "夸克 | 奇妙搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/qimiao.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.magicalsearch.top HTTP 404"
+    },
+    {
+      "key": "drpy_js_趣盤搜",
+      "name": "夸克 | 趣盘搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/funletu.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.funletu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_188影视",
+      "name": "影视 | 188影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/188影视.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://188kan.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_愛盤搜",
+      "name": "夸克 | 爱盘搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/aipanso.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://aipanso.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_rrdyw",
+      "name": "影视 | rrdyw[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/rrdyw.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.rrdynb.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Fun4K",
+      "name": "影视 | Fun4K[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Fun4K.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.fun4k.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_KOK影院",
+      "name": "影视 | KOK影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/KOK影院.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.kokyy.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_中国人线上看",
+      "name": "影视 | 中国人线上看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/中国人线上看.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://chinaqtv.co <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_dydhhy",
+      "name": "影视 | dydhhy[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/dydhhy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.dydhhy.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_兔小贝",
+      "name": "少儿 | 兔小贝[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/兔小贝.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.tuxiaobei.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_UrleBird[飞]",
+      "name": "影视 | UrleBird[飞][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/UrleBird[飞].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://urlebird.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_JustLive",
+      "name": "弹幕 | JustLive[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/JustLive.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://live.yj1211.work <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_我的哔哩",
+      "name": "弹幕 | 哔哩合集[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/我的哔哩.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bilibili.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_哔哩直播",
+      "name": "弹幕 | 哔哩直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩直播.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://api.live.bilibili.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_310直播",
+      "name": "体育 | 310直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/310直播.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.310.tv <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_有声绘本网",
+      "name": "少儿 | 有声绘本[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声绘本网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.youshenghuiben.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_斗鱼直播",
+      "name": "直播 | 斗鱼[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/斗鱼直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://m.douyu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_虎牙直播",
+      "name": "直播 | 虎牙[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/虎牙直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.huya.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_哔哩影视",
+      "name": "弹幕 | 哔哩影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bilibili.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_JRKAN直播",
+      "name": "体育 | JRKAN直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/JRKAN直播.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.jrkankan.com/?lan=1 HTTP 200"
+    },
+    {
+      "key": "drpy_js_好趣网",
+      "name": "电视 | 好趣网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/好趣网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://tv.haoqu99.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_6V新版[磁]",
+      "name": "磁力 | 6V新版[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/6V新版[磁].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.xb6v.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Alist",
+      "name": "网盘 | Alist[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/lib/alist.min.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://img1.3png.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_58动漫",
+      "name": "动漫 | 58动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/58动漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.ting38.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_AGE动漫",
+      "name": "动漫 | AGE动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/AGE动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://api.agemys.org <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_抓饭体育",
+      "name": "体育 | 抓饭体育[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/抓饭体育.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.zhuafan.xin HTTP 200"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 | Anime1动畫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime1.me <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 | NT动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_88看球",
+      "name": "体育 | 88看球[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/88看球.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.88kanqiu.cc HTTP 200"
+    },
+    {
+      "key": "drpy_js_评书随身听",
+      "name": "评书 | 评书随身听[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/评书随身听.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.psmp3.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_AnFuns",
+      "name": "动漫 | AnFuns[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/AnFuns.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.anfuns.cc HTTP 404"
+    },
+    {
+      "key": "drpy_js_动漫岛",
+      "name": "动漫 | 动漫岛[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/动漫岛.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.dmd85.com [Errno 104] Connection reset by peer"
+    },
+    {
+      "key": "drpy_js_爱弹幕",
+      "name": "动漫 | 爱弹幕[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱弹幕.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime.girigirilove.com <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_喵次元",
+      "name": "影视 | 喵次元[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/喵次元.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://cym.zhui.la/api.php <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_NyaFun",
+      "name": "动漫 | NyaFun[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NyaFun.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.nyafun.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 | 路漫漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.lmm85.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_yyets",
+      "name": "夸克 | 人人影视搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/yyets.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://yyets.click HTTP 200"
+    },
+    {
+      "key": "drpy_js_奇米动漫",
+      "name": "动漫 | 奇米动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇米动漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qimiqimi.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 | A8音乐[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://v.a8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 | DJ音乐[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_异世界动漫漫",
+      "name": "动漫 | 异世界动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/异世界动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lldm.net <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_清风DJ",
+      "name": "音频 | 清风DJ[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/清风DJ.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.vvvdj.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_曲奇动漫",
+      "name": "动漫 | 曲奇动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/曲奇动漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.quqidm.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_广播迷FM",
+      "name": "广播 | 广播迷FM[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/广播迷FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.guangbomi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 | 蜻蜓FM[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_悠久影院",
+      "name": "影视 | 悠久影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/悠久影院.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://m.7caa.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 | 博看听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 | 去看吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://qkan8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_六月听书",
+      "name": "听书 | 六月听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/六月听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://m.6yueting.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_思古影视[V2]",
+      "name": "影视 | 思古影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/思古影视[V2].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://siguyy.cc/api.php/app The read operation timed out"
+    },
+    {
+      "key": "drpy_js_美剧迷",
+      "name": "磁力 | 美剧迷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/meijumi.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.meijumi.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_啦啦DJ",
+      "name": "音频 | 啦啦DJ[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/啦啦DJ.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.laladj.com HTTP Error 525: <none>"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 | 酷6网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 | 网易公版[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_i275听书",
+      "name": "听书 | i275听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/i275听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://m.ting275.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_短视频",
+      "name": "聚合 | 短视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/短视频.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.sharenice.net HTTP 404"
+    },
+    {
+      "key": "drpy_js_吼吼[V2]",
+      "name": "影视 | 吼吼[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/吼吼[V2].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://hoho.tv/api.php/app <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_meow",
+      "name": "影视 | meow搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/meow.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://meow.tg <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_爱车MV",
+      "name": "MV | 爱车MV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱车MV.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.ichemv.com HTTP Error 503: Service Temporarily Unav"
+    },
+    {
+      "key": "drpy_js_校长影视",
+      "name": "夸克 | 校长影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/xzys.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://xzys.fun <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_jsapi2",
+      "name": "影视 | 百度测试[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/jsapi2.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.baidu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 | 播客[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://getpodcast.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱看机器人",
+      "name": "影视 | 爱看机器人[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看机器人.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ikanbot.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_348电影网",
+      "name": "影视 | 348电影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/348电影网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.348z.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_童趣",
+      "name": "少儿 | 童趣[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/童趣.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.boosj.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_NY影院",
+      "name": "影视 | NY影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NY影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.nycvod.com <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_JangoIndex",
+      "name": "影视 | JangoIndex[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/JangoIndex.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://jango-index.ml <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_8号影院",
+      "name": "影视 | 8号影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/8号影院.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.8hysw.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_被窝电影",
+      "name": "影视 | 被窝电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/被窝电影.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.bei5dy.com <urlopen error [Errno 111] Connection re"
+    },
+    {
+      "key": "drpy_js_ikanbot2",
+      "name": "影视 | 爱看机器人2[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ikanbot2.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ikanbot.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_大米星球",
+      "name": "影视 | 大米星球[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/大米星球.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.dmxq.vip HTTP 200"
+    },
+    {
+      "key": "drpy_js_相声随身听",
+      "name": "相声 | 相声随身听[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/相声随身听.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.xsmp3.com <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_海兔影院",
+      "name": "影视 | 海兔影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海兔影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.haitu.tv <urlopen error [Errno 111] Connection re"
+    },
+    {
+      "key": "drpy_js_花屋影院",
+      "name": "影视 | 花屋影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/花屋影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.huafun.vip <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_飞兔影视",
+      "name": "影视 | 飞兔影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/飞兔影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.feitu.tv <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_开眼视频",
+      "name": "影视 | 开眼视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/开眼视频.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://baobab.kaiyanapp.com:80 HTTP 200"
+    },
+    {
+      "key": "drpy_js_武享吧",
+      "name": "格斗 | 武享吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/武享吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.hula8.net <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_看了么",
+      "name": "影视 | 看了么[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/看了么.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ksksl.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_徕米TV",
+      "name": "影视 | 徕米TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/徕米TV.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.laimi.me <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_美视网",
+      "name": "影视 | 美视网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/美视网.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.mgtv.fun <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_米爱影视",
+      "name": "影视 | 米爱影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/米爱影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.miai.cc <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_厂长资源",
+      "name": "影视 | 厂长资源[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/厂长资源.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.czzymovie.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_MP4US",
+      "name": "磁力 | MP4电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/mp4us.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.mp4us.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_欧帝影院",
+      "name": "影视 | 欧帝影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/欧帝影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.odivod.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_花猫TV",
+      "name": "影视 | 花猫TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/花猫TV.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.huamaotv.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_朴樱影视",
+      "name": "影视 | 朴樱影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/朴樱影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.pyys.top <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_皮皮鸭",
+      "name": "影视 | 皮皮鸭[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/皮皮鸭.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pipiya.cc <urlopen error [Errno 104] Connection re"
+    },
+    {
+      "key": "drpy_js_奈飞中文",
+      "name": "影视 | 奈飞中文[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奈飞中文.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.naifei.io HTTP 200"
+    },
+    {
+      "key": "drpy_js_人人影视",
+      "name": "影视 | 人人影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/人人影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.rttks.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_免费看",
+      "name": "影视 | 免费看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/免费看.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://qzy998-1.ysgq.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 | 爱上你听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 | 海洋听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ychy.cc <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_私人影院",
+      "name": "影视 | 私人影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/私人影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.bei5dy.com <urlopen error [Errno 111] Connection re"
+    },
+    {
+      "key": "drpy_js_热播之家",
+      "name": "影视 | 热播之家[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/热播之家.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://rebozj.pro HTTP 200"
+    },
+    {
+      "key": "drpy_js_时光影视",
+      "name": "影视 | 时光影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/时光影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.shigys.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 | 有声小说[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_西瓜影院",
+      "name": "影视 | 西瓜影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/西瓜影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.uccomic.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_小狗影院",
+      "name": "影视 | 小狗影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/小狗影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pupvod.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_新视觉影视",
+      "name": "影视 | 新视觉影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/新视觉影视.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.6080dy4.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_网飞.TV",
+      "name": "影视 | 网飞.TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网飞.TV.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.wangfei.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_骚火电影",
+      "name": "影视 | 骚火电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/骚火电影.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://shdy3.com HTTP Error 522: <none>"
+    },
+    {
+      "key": "drpy_js_星辰影院",
+      "name": "影视 | 星辰影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/星辰.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.40yb.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜥蜴影视",
+      "name": "影视 | 蜥蜴影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜥蜴影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://xi1.net HTTP 200"
+    },
+    {
+      "key": "drpy_js_映迷影院",
+      "name": "影视 | 映迷影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/映迷影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.inmi.app HTTP 404"
+    },
+    {
+      "key": "drpy_js_楚门影院",
+      "name": "影视 | 楚门影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/楚门影院.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.chumenys.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷奇MV",
+      "name": "MV | 酷奇[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷奇MV.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.kuqimv.com <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_大师兄影视",
+      "name": "起飞 | 大师兄影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/大师兄影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://dsxys.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_天天视频",
+      "name": "起飞 | 天天视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/天天视频[飞].js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ttsp.tv <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_磁力熊[磁]",
+      "name": "磁力 | 磁力熊[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/磁力熊[磁].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.cilixiong.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_兰花影院",
+      "name": "起飞 | 兰花影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/兰花影院.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.lanhuatv.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_追剧迷",
+      "name": "影视 | 追剧迷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/追剧迷.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://www.zhuijumi.cc HTTP Error 523: <none>"
+    },
+    {
+      "key": "drpy_js_思古影视",
+      "name": "影视 | 思古影视",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/思古影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://xxmsrj.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_555影视[飞]",
+      "name": "起飞 | 555影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/555影视[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.555dyy.top HTTP 200"
+    },
+    {
+      "key": "drpy_js_胖虎",
+      "name": "起飞 | 胖虎[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/胖虎.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.physkan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_if101[飞]",
+      "name": "起飞 | if101[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/if101[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://olevod.live HTTP 200"
+    },
+    {
+      "key": "drpy_js_KUBO影视[飞]",
+      "name": "起飞 | KUBO影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/KUBO影视[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://123kubo.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_独播库[飞]",
+      "name": "起飞 | 独播库[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/独播库[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.duboku.tv HTTP 200"
+    },
+    {
+      "key": "drpy_js_怡萱动漫",
+      "name": "动漫 | 怡萱动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/怡萱动漫.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.yxdmlove.com <urlopen error timed out>"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://114.100.48.52:18008 HTTP 200"
+    },
+    {
+      "key": "drpy_js_小宝影院[飞]",
+      "name": "起飞 | 小宝影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/小宝影院[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://xiaobaotv.net HTTP den"
+    },
+    {
+      "key": "闪雷",
+      "name": "闪雷 • MP4",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/678.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://223.100.63.144:82 HTTP 200"
+    },
+    {
+      "key": "drpy_js_秋霞影院",
+      "name": "影视 | 秋霞影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/秋霞.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.7xiady.cc <urlopen error _ssl.c:975: The handshake"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime1.me <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_华乐影院",
+      "name": "起飞 | 华乐影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/华乐影院[飞].js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.huale.org HTTP 200"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.cupfox.in HTTP 200"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://v.a8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.lmm85.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_子子影视",
+      "name": "影视 | 子子影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/子子影视.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.ziziys.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_ikanbot3",
+      "name": "影视 | 爱看机器人3[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/ikanbot3.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.aikanbot.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_139影视",
+      "name": "影视 | 139影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/139影视.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.139ys.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://getpodcast.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "huya",
+      "name": "🐯┃虎牙直播┃🐯",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/huya.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.huya.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "xb6v",
+      "name": "🧲┃磁力新6V┃🧲",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.xb6v.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://114.100.48.52:18008 HTTP 200"
+    },
+    {
+      "key": "drpy_js_乐鱼影视",
+      "name": "影视 | 乐鱼影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/乐鱼影视.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.leyupro.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_美剧网",
+      "name": "影视 | 美剧网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/美剧网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.meiju56.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_起飞影院",
+      "name": "起飞 | 起飞影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/起飞影院.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://qfitv.com The read operation timed out"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime1.me <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_爱壹帆[飞]",
+      "name": "起飞 | 爱壹帆[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱壹帆[飞].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.iyf1.tv The read operation timed out"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.cupfox.in HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://v.a8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.lmm85.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://qkan8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://getpodcast.xyz HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "闪雷",
+      "name": "闪雷 • MP4",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/678.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://223.100.63.144:82 HTTP 200"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://114.100.48.52:18008 HTTP 200"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.360kan.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://pianku.api.mgtv.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://v.qq.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.iqiyi.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://waptv.sogou.com HTTP 200"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.cupfox.in HTTP 200"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://anime1.me <urlopen error [Errno -5] No address ass"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "http://www.ntdm8.com <urlopen error [Errno -2] Name or servic"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.%79%6f%75%6b%75.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.lmm85.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://v.a8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.djuu.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ychy.cc <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://api.bookan.com.cn HTTP 200"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://www.qingting.fm HTTP 200"
+    },
+    {
+      "key": "drpy_js_素白白",
+      "name": "影视 | 素白白[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/素白白.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.subaibaiys.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://qkan8.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://www.ku6.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js",
+      "siteStatus": "site-dead",
+      "siteDetail": "https://active.163.com HTTP 404"
+    },
+    {
+      "key": "drpy_js_玄天",
+      "name": "影视 | 玄天[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/玄天.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://m.7caa.com <urlopen error timed out>"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://frodo.douban.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_中国人",
+      "name": "影视 | 中国人[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/中国人.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://chinaqtv.co The read operation timed out"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "https://getpodcast.xyz HTTP 200"
+    },
+    {
+      "key": "jianpian",
+      "name": "🌼┃荐片┃🌼",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/jianpian.js",
+      "siteStatus": "site-alive",
+      "siteDetail": "http://api2.rinhome.com HTTP 200"
+    },
+    {
+      "key": "drpy_js_4K电影网",
+      "name": "影视 | 4K电影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/4K电影网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://4kdyw.qsclub.cn <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://qkan8.com The read operation timed out"
+    },
+    {
+      "key": "drpy_js_欧乐影院[飞]",
+      "name": "起飞 | 欧乐影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/欧乐影院[飞].js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.olevod.com <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ychy.cc <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net The read operation timed out"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net The read operation timed out"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ychy.cc <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "http://m.ysxs8.vip <urlopen error timed out>"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.230ts.net The read operation timed out"
+    },
+    {
+      "key": "cilixiong",
+      "name": "🐻┃磁力熊┃🐻",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "script": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js",
+      "siteStatus": "site-timeout",
+      "siteDetail": "https://www.cilixiong.com <urlopen error timed out>"
+    }
+  ]
+}

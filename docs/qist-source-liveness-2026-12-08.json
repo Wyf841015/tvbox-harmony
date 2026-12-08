@@ -1,0 +1,5710 @@
+{
+  "generated": "2026-12-08 16:44:17",
+  "total": 631,
+  "summary": {
+    "dead": 103,
+    "alive": 476,
+    "timeout": 52
+  },
+  "byKind": {
+    "XBPQ": {
+      "dead": 8,
+      "alive": 22
+    },
+    "Js": {
+      "alive": 16,
+      "dead": 34
+    },
+    "Drpy": {
+      "alive": 392,
+      "dead": 14,
+      "timeout": 2
+    },
+    "CMS": {
+      "alive": 46,
+      "dead": 47,
+      "timeout": 50
+    }
+  },
+  "results": [
+    {
+      "key": "樱花",
+      "name": "🌸樱花┃动漫┃樱花",
+      "file": "367.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "'latin-1' codec can't encode characters in positio",
+      "url": "http://我不是.摸鱼儿.top/api/moyu.php?file=樱花"
+    },
+    {
+      "key": "五五影视",
+      "name": "😭呜呜┃蓝光┃无广",
+      "file": "367.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "'latin-1' codec can't encode characters in positio",
+      "url": "http://我不是.摸鱼儿.top/api/moyu.php?file=55"
+    },
+    {
+      "key": "4Kdy",
+      "name": "🕊️凝安┃蓝光┃无广",
+      "file": "367.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "'latin-1' codec can't encode characters in positio",
+      "url": "http://我不是.摸鱼儿.top/api/moyu.php?file=4kdy"
+    },
+    {
+      "key": "面包影视",
+      "name": "🍞面包┃蓝光┃无广",
+      "file": "367.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "'latin-1' codec can't encode characters in positio",
+      "url": "http://我不是.摸鱼儿.top/api/moyu.php?file=面包"
+    },
+    {
+      "key": "664K",
+      "name": "🌀沐风┃蓝光┃无广",
+      "file": "367.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "'latin-1' codec can't encode characters in positio",
+      "url": "http://我不是.摸鱼儿.top/api/moyu.php?file=664k"
+    },
+    {
+      "key": "lf_js_search",
+      "name": "搜索",
+      "file": "99188.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_search3_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js"
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "磁力",
+      "file": "99188.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_p2p2_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js"
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "99188.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_live_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js"
+    },
+    {
+      "key": "drpy_js_ss直播",
+      "name": "ss直播",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 609B js/ss直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ss直播.js"
+    },
+    {
+      "key": "drpy_js_Missav",
+      "name": "Missav",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 763B js/Missav.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Missav.js"
+    },
+    {
+      "key": "drpy_js_玩偶姐姐",
+      "name": "玩偶姐姐",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 474B js/玩偶姐姐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/玩偶姐姐.js"
+    },
+    {
+      "key": "drpy_js_朱古力",
+      "name": "朱古力",
+      "file": "99188.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 412B js/朱古力.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/朱古力.js"
+    },
+    {
+      "key": "酷奇",
+      "name": "🎤酷奇┃MV",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/酷奇MV.js"
+    },
+    {
+      "key": "dr_兔小贝",
+      "name": "📚儿童┃启蒙",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/%E5%85%94%E5%B0%8F%E8%B4%9D.js"
+    },
+    {
+      "key": "有声小说js",
+      "name": "📻️戏曲┃娱乐┃蓝光",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/有声小说吧.js"
+    },
+    {
+      "key": "虎牙直播js",
+      "name": "🐯虎牙┃娱乐┃蓝光",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/huya2.js"
+    },
+    {
+      "key": "虎牙直播js",
+      "name": "🐯虎牙┃直播",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/huya2.js"
+    },
+    {
+      "key": "斗鱼js",
+      "name": "🐟斗鱼┃直播",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/斗鱼直播.js"
+    },
+    {
+      "key": "贱贱",
+      "name": "🐭贱贱┃P2P┃纯净",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "HTTP 200 JS-like 7550B",
+      "url": "https://gitlab.com/fantaiying/ext/-/raw/main/jp.js"
+    },
+    {
+      "key": "88js",
+      "name": "⚽ 88┃看球┃直播",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "HTTP 200 JS-like 1930B",
+      "url": "https://gitlab.com/fantaiying/ext/-/raw/main/88看球.js"
+    },
+    {
+      "key": "Jrsjs",
+      "name": "⚽ Jrs┃球迷┃直播",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "HTTP 200 JS-like 2135B",
+      "url": "https://gitlab.com/fantaiying/ext/-/raw/main/jrk.js"
+    },
+    {
+      "key": "有声小说js",
+      "name": "📚有声┃小说┃娱乐",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "HTTP 200 JS-like 1635B",
+      "url": "https://gitlab.com/fantaiying/ext/-/raw/main/有声小说吧.js"
+    },
+    {
+      "key": "vnzyz.com",
+      "name": "💕越南(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4985B",
+      "url": "https://vnzyz.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "fhapi9.com",
+      "name": "★废柴(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7454B",
+      "url": "http://fhapi9.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "有声小说js",
+      "name": "🎧有声┃小说",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/有声小说吧.js"
+    },
+    {
+      "key": "laosebizy.com",
+      "name": "💕老色逼(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4116B",
+      "url": "https://apilsbzy1.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "senlinzy.com",
+      "name": "♥森林(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7289B",
+      "url": "https://slapibf.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "jingpinx.com",
+      "name": "★精品下(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6569B",
+      "url": "http://www.jingpinx.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "semaozy.com",
+      "name": "色猫(FQ)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1574B",
+      "url": "https://caiji.semaozy.net/inc/apijson_vod.php"
+    },
+    {
+      "key": "ffzy.tv",
+      "name": "非凡2",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "https://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "91md.me",
+      "name": "91麻豆",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "[Errno 104] Connection reset by peer",
+      "url": "http://91md.me/api.php/provide/vod/"
+    },
+    {
+      "key": "Jrsjs",
+      "name": "⚽Jrs┃球迷",
+      "file": "0826.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS ''",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/jrk.js"
+    },
+    {
+      "key": "斗鱼js",
+      "name": "🐟斗鱼┃娱乐┃蓝光",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/斗鱼直播.js"
+    },
+    {
+      "key": "dadiapi.com",
+      "name": "成人09",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<rss versio'",
+      "url": "http://dadiapi.com/api.php"
+    },
+    {
+      "key": "155zy.com",
+      "name": "♥155(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7126B",
+      "url": "https://155api.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "apittzy.com",
+      "name": "成人18",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6990B",
+      "url": "https://apittzy.com/api.php/provide/vod/"
+    },
+    {
+      "key": "api.11bat.com",
+      "name": "成人15",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<rss versio'",
+      "url": "http://api.11bat.com/api.php/provide/vod/at/xml"
+    },
+    {
+      "key": "api.maozyapi.com",
+      "name": "成人16",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP Error 523: <none>",
+      "url": "https://api.maozyapi.com/inc/apijson_vod.php"
+    },
+    {
+      "key": "gdlsp.com",
+      "name": "香奶儿",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.gdlsp.com/api/xml.php"
+    },
+    {
+      "key": "kkzy.me",
+      "name": "成人23",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://kkzy.me/api.php/provide/vod/"
+    },
+    {
+      "key": "xrbsp.com",
+      "name": "淫水机",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.xrbsp.com/api/xml.php"
+    },
+    {
+      "key": "shayuapi.com",
+      "name": "成人24",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 104] Connection reset by pee",
+      "url": "https://shayuapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "kxgav.com",
+      "name": "白嫖",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.kxgav.com/api/xml.php"
+    },
+    {
+      "key": "msnii.com",
+      "name": "美少女",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.msnii.com/api/xml.php"
+    },
+    {
+      "key": "虎牙js",
+      "name": "🐯虎牙┃直播",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B FTY/虎牙.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/虎牙.js"
+    },
+    {
+      "key": "斗鱼js",
+      "name": "🐟斗鱼┃直播",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B FTY/斗鱼直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/斗鱼直播.js"
+    },
+    {
+      "key": "dr_兔小贝",
+      "name": "📚儿童┃启蒙",
+      "file": "fty.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 963B FTY/兔小贝.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/FTY/%E5%85%94%E5%B0%8F%E8%B4%9D.js"
+    },
+    {
+      "key": "www.pgxdy.com",
+      "name": "黄AV",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.pgxdy.com/api/xml.php"
+    },
+    {
+      "key": "wmcj8.com",
+      "name": "成人05",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [SSL: TLSV1_ALERT_INTERNAL_ERROR] t",
+      "url": "http://wmcj8.com/inc/sapi.php"
+    },
+    {
+      "key": "haiwaikan",
+      "name": "海外看",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 104] Connection reset by pee",
+      "url": "https://haiwaikan.com/api.php/provide/vod"
+    },
+    {
+      "key": "快帆",
+      "name": "快帆",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://api.kuaifan.tv/api.php/provide/vod"
+    },
+    {
+      "key": "玉兔资源",
+      "name": "玉兔资源",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://apiyutu.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "api.apilyzy.com",
+      "name": "成人27",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<!DOCTYPE html>\\n<html>\\n    <head>\\n        <META ht'",
+      "url": "https://api.apilyzy.com/api.php/provide/vod/"
+    },
+    {
+      "key": "bili_open",
+      "name": "哔哩貓",
+      "file": "0827.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B cat/js/bili_open.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/cat/js/bili_open.js"
+    },
+    {
+      "key": "lf_js_search",
+      "name": "搜索",
+      "file": "9918.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_search3_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js"
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "磁力",
+      "file": "9918.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_p2p2_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js"
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "9918.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_live_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js"
+    },
+    {
+      "key": "drpy_js_ss直播",
+      "name": "ss直播",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 609B js/ss直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ss直播.js"
+    },
+    {
+      "key": "drpy_js_Missav",
+      "name": "Missav",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 763B js/Missav.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Missav.js"
+    },
+    {
+      "key": "drpy_js_玩偶姐姐",
+      "name": "玩偶姐姐",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 474B js/玩偶姐姐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/玩偶姐姐.js"
+    },
+    {
+      "key": "drpy_js_朱古力",
+      "name": "朱古力",
+      "file": "9918.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 412B js/朱古力.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/朱古力.js"
+    },
+    {
+      "key": "didizy.com",
+      "name": "♥滴滴(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6690B",
+      "url": "https://api.ddapi.cc/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "jkunzy.com",
+      "name": "💕jkun(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4742B",
+      "url": "https://jkunzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "155zy.com",
+      "name": "♥155(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7126B",
+      "url": "https://155api.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "lebozy.com",
+      "name": "💕乐播(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 111] Connection refused>",
+      "url": "https://lbapi9.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "lajiaozy.com",
+      "name": "辣椒(FQ)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://apilj.com/api.php/provide/vod/at/json/?ac=list"
+    },
+    {
+      "key": "didizy.com",
+      "name": "♥滴滴(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6690B",
+      "url": "https://api.ddapi.cc/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "jkunzy.com",
+      "name": "💕jkun(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "The read operation timed out",
+      "url": "https://jkunzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "vnzyz.com",
+      "name": "💕越南(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4985B",
+      "url": "https://vnzyz.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "fhapi9.com",
+      "name": "★废柴(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7454B",
+      "url": "http://fhapi9.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "laosebizy.com",
+      "name": "💕老色逼(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4116B",
+      "url": "https://apilsbzy1.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "jingpinx.com",
+      "name": "★精品下(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6569B",
+      "url": "http://www.jingpinx.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "lbapi9.com",
+      "name": "成人26",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 111] Connection refused>",
+      "url": "https://lbapi9.com/api.php/provide/vod/"
+    },
+    {
+      "key": "senlinzy.com",
+      "name": "♥森林(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 7289B",
+      "url": "https://slapibf.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "semaozy.com",
+      "name": "色猫(FQ)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1574B",
+      "url": "https://caiji.semaozy.net/inc/apijson_vod.php"
+    },
+    {
+      "key": "ffzy.tv",
+      "name": "非凡2",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "https://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "玉兔资源",
+      "name": "玉兔资源",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://apiyutu.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "wmcj8.com",
+      "name": "成人05",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [SSL: TLSV1_ALERT_INTERNAL_ERROR] t",
+      "url": "http://wmcj8.com/inc/sapi.php"
+    },
+    {
+      "key": "lebozy.com",
+      "name": "💕乐播(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 111] Connection refused>",
+      "url": "https://lbapi9.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "91md.me",
+      "name": "成人07",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "[Errno 104] Connection reset by peer",
+      "url": "http://91md.me/api.php/provide/vod/"
+    },
+    {
+      "key": "dadiapi.com",
+      "name": "成人09",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<rss versio'",
+      "url": "http://dadiapi.com/api.php"
+    },
+    {
+      "key": "api.11bat.com",
+      "name": "成人15",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<rss versio'",
+      "url": "http://api.11bat.com/api.php/provide/vod/at/xml"
+    },
+    {
+      "key": "去看吧",
+      "name": "🫣看吧┃动漫┃蓝光",
+      "file": "367.json",
+      "kind": "Drpy",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://github.moeyy.xyz/https://raw.githubusercontent.com/PizazzGY/TVBox/main/JS/去看吧.js"
+    },
+    {
+      "key": "gdlsp.com",
+      "name": "成人19",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.gdlsp.com/api/xml.php"
+    },
+    {
+      "key": "madouse.la",
+      "name": "★魔法(直连)",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://madouse.la/api.php/provide/vod/"
+    },
+    {
+      "key": "量子",
+      "name": "量子",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "非凡",
+      "name": "非凡",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "xrbsp.com",
+      "name": "成人21",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.xrbsp.com/api/xml.php"
+    },
+    {
+      "key": "msnii.com",
+      "name": "成人20",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.msnii.com/api/xml.php"
+    },
+    {
+      "key": "lbapiby.com",
+      "name": "★AIvin(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP Error 502: Bad Gateway",
+      "url": "http://lbapiby.com/api.php/provide/vod/at/xml"
+    },
+    {
+      "key": "apilj.com",
+      "name": "成人06",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://apilj.com/api.php/provide/vod/at/json/"
+    },
+    {
+      "key": "kxgav.com",
+      "name": "成人22",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.kxgav.com/api/xml.php"
+    },
+    {
+      "key": "bt4.cc",
+      "name": "★91麻豆②(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6884B",
+      "url": "http://bt4.cc/api.php/provide/vod/from/mdm3u8/"
+    },
+    {
+      "key": "Jrsjs",
+      "name": "⚽Jrs┃球迷",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/jrk.js"
+    },
+    {
+      "key": "虎牙直播js",
+      "name": "🐯虎牙┃直播",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/huya2.js"
+    },
+    {
+      "key": "酷奇",
+      "name": "🎤酷奇┃MV",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/酷奇MV.js"
+    },
+    {
+      "key": "afasu.com",
+      "name": "成人25",
+      "file": "99188.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://www.afasu.com/api/xml.php"
+    },
+    {
+      "key": "暴風",
+      "name": "暴風",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "索尼",
+      "name": "索尼 ",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "量子",
+      "name": "量子",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "非凡",
+      "name": "非凡",
+      "file": "0827.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "haiwaikan",
+      "name": "海外看┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 104] Connection reset by pee",
+      "url": "https://haiwaikan.com/api.php/provide/vod"
+    },
+    {
+      "key": "快帆",
+      "name": "快帆┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://api.kuaifan.tv/api.php/provide/vod"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源┃360[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源┃爱奇艺[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源┃芒果[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源┃腾讯[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源┃搜狗[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源┃优酷[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_我的哔哩",
+      "name": "弹幕┃我的哔哩[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/我的哔哩.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/我的哔哩.js"
+    },
+    {
+      "key": "drpy_js_哔哩直播",
+      "name": "弹幕┃哔哩直播[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/哔哩直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩直播.js"
+    },
+    {
+      "key": "drpy_js_JustLive",
+      "name": "直播┃JustLive[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/JustLive.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/JustLive.js"
+    },
+    {
+      "key": "drpy_js_斗鱼直播",
+      "name": "直播┃斗鱼[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/斗鱼直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/斗鱼直播.js"
+    },
+    {
+      "key": "drpy_js_虎牙直播",
+      "name": "直播┃虎牙[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/虎牙直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/虎牙直播.js"
+    },
+    {
+      "key": "drpy_js_童趣",
+      "name": "少儿┃童趣[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7025B js/童趣.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/童趣.js"
+    },
+    {
+      "key": "drpy_js_兔小贝",
+      "name": "少儿┃兔小贝[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 963B js/兔小贝.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/兔小贝.js"
+    },
+    {
+      "key": "drpy_js_AnFuns",
+      "name": "动漫┃AnFuns[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4892B js/AnFuns.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/AnFuns.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫┃NT动漫[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_NyaFun",
+      "name": "动漫┃NyaFun[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 421B js/NyaFun.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NyaFun.js"
+    },
+    {
+      "key": "drpy_js_i275听书",
+      "name": "听书┃i275听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2312B js/i275听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/i275听书.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书┃爱上你听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书┃博看听书[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "有声小说js",
+      "name": "听书┃有声小说[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_评书随身听",
+      "name": "评书┃评书随身听[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5046B js/评书随身听.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/评书随身听.js"
+    },
+    {
+      "key": "drpy_js_相声随身听",
+      "name": "相声┃相声随身听[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2117B js/相声随身听.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/相声随身听.js"
+    },
+    {
+      "key": "drpy_js_好趣网",
+      "name": "电视┃好趣网[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1922B js/好趣网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/好趣网.js"
+    },
+    {
+      "key": "drpy_js_广播迷FM",
+      "name": "广播┃广播迷FM[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2431B js/广播迷FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/广播迷FM.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播┃蜻蜓FM[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频┃DJ音乐[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_短视频",
+      "name": "聚合┃短视频[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1582B js/短视频.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/短视频.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合┃酷6网[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合┃网易公版[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "drpy_js_酷奇MV",
+      "name": "MV┃酷奇[js]",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1001B js/酷奇MV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷奇MV.js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1914B js/新闪雷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js"
+    },
+    {
+      "key": "fyyy",
+      "name": "飞宇影院",
+      "file": "jsm.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1965B",
+      "url": "http://ntfeiyu.com/nt/{cateId}/area/{area}/by/{by}/class/{class}/lang/{lang}/page/{catePg}/year/{year}.html"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3745B js/茶杯狐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js"
+    },
+    {
+      "key": "pgxdy.com",
+      "name": "★黄AV(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version'",
+      "url": "https://www.pgxdy.com/api/xml.php"
+    },
+    {
+      "key": "番社动漫",
+      "name": "番社 • 动漫",
+      "file": "jsm.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<script>function a(a){function n(){for(var a={wQzO'",
+      "url": "https://dora.xiaoxinbk.com/"
+    },
+    {
+      "key": "果果短剧",
+      "name": "果果 • 短剧",
+      "file": "jsm.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1471B",
+      "url": "https://www.mochadj.com/i/{cateId}-{catePg}.html"
+    },
+    {
+      "key": "天涯采集",
+      "name": "影视 • 天涯",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4957B",
+      "url": "http://tyyszy.com/api.php/provide/vod"
+    },
+    {
+      "key": "百度",
+      "name": "百度┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5463B",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "key": "非凡",
+      "name": "影视 • 非凡[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "http://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "lbapi9.com",
+      "name": "成人26",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 111] Connection refused>",
+      "url": "https://lbapi9.com/api.php/provide/vod/"
+    },
+    {
+      "key": "madouse.la",
+      "name": "★魔法(直连)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://madouse.la/api.php/provide/vod/"
+    },
+    {
+      "key": "卧龙资源",
+      "name": "影视 • 卧龙资源[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6990B",
+      "url": "https://wolongzyw.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "斗鱼js",
+      "name": "🐟斗鱼┃直播",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "HTTP 200 非JS '<html><head><title>Loading...</title></h'",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/斗鱼直播.js"
+    },
+    {
+      "key": "建安采集",
+      "name": "影视 • 建安",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4716B",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "key": "金蝉采集",
+      "name": "影视 • 金蝉",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod"
+    },
+    {
+      "key": "极速资源",
+      "name": "影视 • 极速[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6168B",
+      "url": "https://jszyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "lajiaozy.com",
+      "name": "辣椒(FQ)",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://apilj.com/api.php/provide/vod/at/json/?ac=list"
+    },
+    {
+      "key": "有声小说js",
+      "name": "🎧有声┃小说",
+      "file": "0821.json",
+      "kind": "Drpy",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://gh-proxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/有声小说吧.js"
+    },
+    {
+      "key": "量子",
+      "name": "量子",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "非凡",
+      "name": "非凡",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4742B js/Anime1动畫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路漫漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js"
+    },
+    {
+      "key": "小绵阳采集",
+      "name": "影视 • 小绵阳",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP Error 404: Not Found",
+      "url": "https://vs.okcdn100.top/api.php/provide/vod"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/去看吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/海洋听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/播客.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "drpy_js_磁力熊搜索",
+      "name": "熊搜",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4290B js/cilixiong.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js"
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "直播",
+      "file": "0825.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_live_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js"
+    },
+    {
+      "key": "88js",
+      "name": "88看球",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/88看球.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/88看球.js"
+    },
+    {
+      "key": "drpy_js_310直播",
+      "name": "310直播",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 471B js/310直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/310直播.js"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 648B js/A8音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js"
+    },
+    {
+      "key": "小白",
+      "name": "小白",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 390B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/小白.json"
+    },
+    {
+      "key": "BT天堂",
+      "name": "BT天堂",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 2287B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/bttt.json"
+    },
+    {
+      "key": "布谷tv",
+      "name": "布谷4K",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 706B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/布谷4K.json"
+    },
+    {
+      "key": "haokongbu",
+      "name": "好恐怖",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 528B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/好恐怖.json"
+    },
+    {
+      "key": "圣城1080",
+      "name": "圣城1080",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 4215B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/圣城1080.json"
+    },
+    {
+      "key": "VidHub",
+      "name": "VidHub",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 528B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/VidHub.json"
+    },
+    {
+      "key": "rarbt",
+      "name": "rarbt",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 542B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/rarbt.json"
+    },
+    {
+      "key": "秋霞",
+      "name": "秋霞",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 1003B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/秋霞.json"
+    },
+    {
+      "key": "XBPQ_文才",
+      "name": "文才",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 1974B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/文才.json"
+    },
+    {
+      "key": "XBPQ_BaiPiao",
+      "name": "白嫖影视",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 202B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/白嫖影视.json"
+    },
+    {
+      "key": "XBPQ_黑狐影院",
+      "name": "黑狐影院",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 1015B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/黑狐影院.json"
+    },
+    {
+      "key": "XBPQ_电影先生",
+      "name": "电影先生",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 562B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/电影先生.json"
+    },
+    {
+      "key": "XBPQ_麻衣影院",
+      "name": "麻衣影院",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 146B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/麻衣影院.json"
+    },
+    {
+      "key": "相声",
+      "name": "相声",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 699B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/相声.json"
+    },
+    {
+      "key": "评书",
+      "name": "评书",
+      "file": "0825.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "本地文件存在 624B",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/XBPQ/评书.json"
+    },
+    {
+      "key": "drpy_js_MP4US",
+      "name": "MP4电影[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4791B js/mp4us.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/mp4us.js"
+    },
+    {
+      "key": "drpy_js_4KHDR",
+      "name": "4KHDR[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5080B js/4khdr.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/4khdr.js"
+    },
+    {
+      "key": "drpy_js_电影港",
+      "name": "电影港[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5462B js/dygang.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dygang.js"
+    },
+    {
+      "key": "drpy_js_kuba",
+      "name": "酷吧[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5033B js/kuba.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/kuba.js"
+    },
+    {
+      "key": "drpy_js_xb6v",
+      "name": "新版6v[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6539B js/xb6v.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js"
+    },
+    {
+      "key": "drpy_js_美剧迷p",
+      "name": "美剧迷[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/meijumi.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/meijumi.js"
+    },
+    {
+      "key": "drpy_js_ddys",
+      "name": "低端[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6178B js/ddys.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys.js"
+    },
+    {
+      "key": "drpy_js_libvio",
+      "name": "libvio[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/libvio.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/libvio.js"
+    },
+    {
+      "key": "drpy_js_tzfile",
+      "name": "团长[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3359B js/tzfile.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/tzfile.js"
+    },
+    {
+      "key": "drpy_js_dydhhy",
+      "name": "dydhhy[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3698B js/dydhhy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dydhhy.js"
+    },
+    {
+      "key": "drpy_js_97tvs",
+      "name": "97tvs[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5355B js/97tvs.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/97tvs.js"
+    },
+    {
+      "key": "drpy_js_rrdyw",
+      "name": "rrdyw[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4364B js/rrdyw.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/rrdyw.js"
+    },
+    {
+      "key": "drpy_js_校长影视",
+      "name": "校长[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4724B js/xzys.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/xzys.js"
+    },
+    {
+      "key": "drpy_js_yyetsp",
+      "name": "人人搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2718B js/yyets.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/yyets.js"
+    },
+    {
+      "key": "drpy_js_奇妙搜[夸]",
+      "name": "奇妙搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1247B js/qimiao.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/qimiao.js"
+    },
+    {
+      "key": "drpy_js_愛盤搜",
+      "name": "爱盘搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3216B js/aipanso.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/aipanso.js"
+    },
+    {
+      "key": "drpy_js_趣盤搜",
+      "name": "趣盘搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2063B js/funletu.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/funletu.js"
+    },
+    {
+      "key": "drpy_js_meow",
+      "name": "meow搜[js]",
+      "file": "0825.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2376B js/meow.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/meow.js"
+    },
+    {
+      "key": "百度",
+      "name": "百度",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5463B",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "key": "haiwaikan",
+      "name": "海外看",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno 104] Connection reset by pee",
+      "url": "https://haiwaikan.com/api.php/provide/vod"
+    },
+    {
+      "key": "789采集",
+      "name": "789采集",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod/"
+    },
+    {
+      "key": "apilj.com",
+      "name": "成人06",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://apilj.com/api.php/provide/vod/at/json/"
+    },
+    {
+      "key": "快帆",
+      "name": "快帆",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://api.kuaifan.tv/api.php/provide/vod"
+    },
+    {
+      "key": "乐视",
+      "name": "乐视",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -5] No address associated wi",
+      "url": "https://leshiapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 | 豆瓣[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "drpy_js_磁力熊搜索",
+      "name": "搜索 | 磁力熊[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4290B js/cilixiong.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js"
+    },
+    {
+      "key": "lf_js_search",
+      "name": "搜索 | 路飞[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_search3_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_search3_min.js"
+    },
+    {
+      "key": "drpy_js_荐片",
+      "name": "影视 | 荐片[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7791B js/荐片.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/荐片.js"
+    },
+    {
+      "key": "lf_js_p2p",
+      "name": "路飞 | 磁力[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_p2p2_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_p2p2_min.js"
+    },
+    {
+      "key": "lf_js_lf_live",
+      "name": "电视 | 直播[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/lf_live_min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/lf_live_min.js"
+    },
+    {
+      "key": "drpy_js_酷云77",
+      "name": "影视 | 酷云77[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/酷云77.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷云77.js"
+    },
+    {
+      "key": "drpy_js_快看",
+      "name": "影视 | 快看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2003B js/快看.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/快看.js"
+    },
+    {
+      "key": "drpy_js_爱看",
+      "name": "影视 | 爱看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/爱看.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看.js"
+    },
+    {
+      "key": "drpy_js_低端",
+      "name": "影视 | 低端[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6178B js/ddys_d.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys_d.js"
+    },
+    {
+      "key": "drpy_js_南瓜影视",
+      "name": "影视 | 南瓜影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/南瓜影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/南瓜影视.js"
+    },
+    {
+      "key": "drpy_js_Auete",
+      "name": "影视 | Auete[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3805B js/Auete.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Auete.js"
+    },
+    {
+      "key": "drpy_js_cokemv",
+      "name": "影视 | cokemv[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/cokemv.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cokemv.js"
+    },
+    {
+      "key": "drpy_js_LIBVIO",
+      "name": "影视 | LIBVIO[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7698B js/LIBVIO.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/LIBVIO.js"
+    },
+    {
+      "key": "drpy_js_voflix",
+      "name": "影视 | voflix[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/voflix.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/voflix.js"
+    },
+    {
+      "key": "drpy_js_两个BT",
+      "name": "影视 | 两个BT[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7657B js/两个BT.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/两个BT.js"
+    },
+    {
+      "key": "drpy_js_量子影视",
+      "name": "影视 | 量子影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/量子影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/量子影视.js"
+    },
+    {
+      "key": "drpy_js_农民",
+      "name": "影视 | 农民影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/农民影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/农民影视.js"
+    },
+    {
+      "key": "drpy_js_在线之家",
+      "name": "影视 | 在线之家[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7878B js/在线之家.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/在线之家.js"
+    },
+    {
+      "key": "drpy_js_量子资源",
+      "name": "影视 | 量子资源[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2838B js/量子资源.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/量子资源.js"
+    },
+    {
+      "key": "drpy_js_369影视",
+      "name": "影视 | 369影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1324B js/369影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/369影视.js"
+    },
+    {
+      "key": "drpy_js_热播库",
+      "name": "影视 | 热播库[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7959B js/热播库.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/热播库.js"
+    },
+    {
+      "key": "drpy_js_蛋蛋剧",
+      "name": "影视 | 蛋蛋剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/蛋蛋剧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蛋蛋剧.js"
+    },
+    {
+      "key": "drpy_js_B站影视",
+      "name": "影视 | B站影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/B站影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/B站影视.js"
+    },
+    {
+      "key": "drpy_js_凌云影视",
+      "name": "影视 | 凌云影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/凌云影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/凌云影视.js"
+    },
+    {
+      "key": "drpy_js_孜然影视",
+      "name": "影视 | 孜然影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/孜然影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/孜然影视.js"
+    },
+    {
+      "key": "drpy_js_我爱跟剧",
+      "name": "影视 | 我爱跟剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/我爱跟剧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/我爱跟剧.js"
+    },
+    {
+      "key": "drpy_js_干饭影视",
+      "name": "影视 | 干饭影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/干饭影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/干饭影视.js"
+    },
+    {
+      "key": "drpy_js_秋霞影视",
+      "name": "影视 | 秋霞影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/秋霞影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/秋霞影视.js"
+    },
+    {
+      "key": "drpy_js_阿布影院",
+      "name": "影视 | 阿布影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/阿布影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/阿布影院.js"
+    },
+    {
+      "key": "drpy_js_电影先生",
+      "name": "影视 | 电影先生[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/电影先生.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/电影先生.js"
+    },
+    {
+      "key": "drpy_js_落攻阁影视",
+      "name": "影视 | 落攻阁影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/落攻阁影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/落攻阁影视.js"
+    },
+    {
+      "key": "drpy_js_69美剧",
+      "name": "影视 | 69美剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/69美剧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/69美剧.js"
+    },
+    {
+      "key": "drpy_js_兄弟影视",
+      "name": "影视 | 兄弟影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/兄弟影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/兄弟影视.js"
+    },
+    {
+      "key": "drpy_js_4k剧院",
+      "name": "影视 | 4k剧院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/4k剧院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/4k剧院.js"
+    },
+    {
+      "key": "drpy_js_爱迪影视",
+      "name": "影视 | 爱迪影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/爱迪影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱迪影视.js"
+    },
+    {
+      "key": "drpy_js_539影视",
+      "name": "影视 | 539影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/539影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/539影视.js"
+    },
+    {
+      "key": "drpy_js_333影视",
+      "name": "影视 | 333影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/333影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/333影视.js"
+    },
+    {
+      "key": "drpy_js_996影视",
+      "name": "影视 | 996影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/996影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/996影视.js"
+    },
+    {
+      "key": "drpy_js_188影视",
+      "name": "影视 | 188影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6579B js/188影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/188影视.js"
+    },
+    {
+      "key": "drpy_js_哔嘀影视",
+      "name": "影视 | 哔嘀影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3890B js/哔嘀影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔嘀影视.js"
+    },
+    {
+      "key": "drpy_js_7喜影院",
+      "name": "影视 | 7喜影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 934B js/7喜影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/7喜影院.js"
+    },
+    {
+      "key": "drpy_js_18哈",
+      "name": "影视 | 18哈[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 737B js/18哈.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/18哈.js"
+    },
+    {
+      "key": "drpy_js_567电影院",
+      "name": "影视 | 567电影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7237B js/567电影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/567电影院.js"
+    },
+    {
+      "key": "drpy_js_Fun4K",
+      "name": "影视 | Fun4K[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/Fun4K.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Fun4K.js"
+    },
+    {
+      "key": "drpy_js_KOK影院",
+      "name": "影视 | KOK影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/KOK影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/KOK影院.js"
+    },
+    {
+      "key": "drpy_js_TVB云播",
+      "name": "影视 | TVB云播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/TVB云播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/TVB云播.js"
+    },
+    {
+      "key": "drpy_js_UrleBird[飞]",
+      "name": "影视 | UrleBird[飞][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 967B js/UrleBird[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/UrleBird[飞].js"
+    },
+    {
+      "key": "drpy_js_爱看影院",
+      "name": "影视 | 爱看影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7519B js/爱看影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看影院.js"
+    },
+    {
+      "key": "drpy_js_北川影视",
+      "name": "影视 | 北川影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/北川影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/北川影视.js"
+    },
+    {
+      "key": "drpy_js_尘落影视",
+      "name": "影视 | 尘落影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6760B js/尘落影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/尘落影视.js"
+    },
+    {
+      "key": "drpy_js_达达龟",
+      "name": "影视 | 达达龟[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6721B js/达达龟.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/达达龟.js"
+    },
+    {
+      "key": "drpy_js_蛋蛋赞",
+      "name": "影视 | 蛋蛋赞[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7741B js/蛋蛋赞.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蛋蛋赞.js"
+    },
+    {
+      "key": "drpy_js_多瑙影视",
+      "name": "影视 | 多瑙影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/多瑙影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/多瑙影视.js"
+    },
+    {
+      "key": "drpy_js_剧迷su",
+      "name": "影视 | 剧迷su[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5382B js/剧迷su.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/剧迷su.js"
+    },
+    {
+      "key": "drpy_js_看韩剧",
+      "name": "影视 | 看韩剧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3791B js/看韩剧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/看韩剧.js"
+    },
+    {
+      "key": "drpy_js_看了么",
+      "name": "影视 | 看了么[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/看了么.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/看了么.js"
+    },
+    {
+      "key": "drpy_js_蓝光影院",
+      "name": "影视 | 蓝光影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/蓝光影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蓝光影院.js"
+    },
+    {
+      "key": "drpy_js_首播影院",
+      "name": "影视 | 首播影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/首播影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/首播影院.js"
+    },
+    {
+      "key": "drpy_js_小白菜电影",
+      "name": "影视 | 小白菜电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/小白菜电影.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/小白菜电影.js"
+    },
+    {
+      "key": "drpy_js_影视工场",
+      "name": "影视 | 影视工场[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/影视工场.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/影视工场.js"
+    },
+    {
+      "key": "drpy_js_影视之家[V2]",
+      "name": "影视 | 影视之家[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/影视之家[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/影视之家[V2].js"
+    },
+    {
+      "key": "drpy_js_悠久影院",
+      "name": "影视 | 悠久影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7541B js/悠久影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/悠久影院.js"
+    },
+    {
+      "key": "drpy_js_中国人线上看",
+      "name": "影视 | 中国人线上看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 774B js/中国人线上看.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/中国人线上看.js"
+    },
+    {
+      "key": "drpy_js_555电影[V2]",
+      "name": "影视 | 555电影[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/555电影[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/555电影[V2].js"
+    },
+    {
+      "key": "drpy_js_69美剧[V2]",
+      "name": "影视 | 69美剧[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7571B js/69美剧[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/69美剧[V2].js"
+    },
+    {
+      "key": "drpy_js_cokemv[V2]",
+      "name": "影视 | cokemv[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/cokemv[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cokemv[V2].js"
+    },
+    {
+      "key": "drpy_js_UM电影[V2]",
+      "name": "影视 | UM电影[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/UM电影[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/UM电影[V2].js"
+    },
+    {
+      "key": "drpy_js_爱迪[V2]",
+      "name": "影视 | 爱迪[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/爱迪[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱迪[V2].js"
+    },
+    {
+      "key": "drpy_js_宝片[V2]",
+      "name": "影视 | 宝片[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/宝片[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/宝片[V2].js"
+    },
+    {
+      "key": "drpy_js_刺桐[V2]",
+      "name": "影视 | 刺桐[V2][js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/刺桐[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/刺桐[V2].js"
+    },
+    {
+      "key": "drpy_js_咕噜[V2]",
+      "name": "影视 | 咕噜[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/咕噜[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/咕噜[V2].js"
+    },
+    {
+      "key": "drpy_js_吼吼[V2]",
+      "name": "影视 | 吼吼[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/吼吼[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/吼吼[V2].js"
+    },
+    {
+      "key": "drpy_js_曲奇影视[V2]",
+      "name": "影视 | 曲奇影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/曲奇影视[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/曲奇影视[V2].js"
+    },
+    {
+      "key": "drpy_js_影探[V2]",
+      "name": "影视 | 影探[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/影探[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/影探[V2].js"
+    },
+    {
+      "key": "drpy_js_北极狐[V2]",
+      "name": "影视 | 北极狐[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/北极狐[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/北极狐[V2].js"
+    },
+    {
+      "key": "drpy_js_大米星球[V2]",
+      "name": "影视 | 大米星球[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/大米星球[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/大米星球[V2].js"
+    },
+    {
+      "key": "drpy_js_奈飞狗[V2]",
+      "name": "影视 | 奈飞狗[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奈飞狗[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奈飞狗[V2].js"
+    },
+    {
+      "key": "drpy_js_思古影视[V2]",
+      "name": "影视 | 思古影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/思古影视[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/思古影视[V2].js"
+    },
+    {
+      "key": "drpy_js_映迷[V2]",
+      "name": "影视 | 映迷[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/映迷[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/映迷[V2].js"
+    },
+    {
+      "key": "drpy_js_美益达[V2]",
+      "name": "影视 | 美益达[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/美益达[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/美益达[V2].js"
+    },
+    {
+      "key": "drpy_js_落攻阁影视[V2]",
+      "name": "影视 | 落攻阁影视[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/落攻阁影视[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/落攻阁影视[V2].js"
+    },
+    {
+      "key": "drpy_js_西门[V2]",
+      "name": "影视 | 西门[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/西门[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/西门[V2].js"
+    },
+    {
+      "key": "drpy_js_路人甲[V2]",
+      "name": "影视 | 路人甲[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路人甲[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路人甲[V2].js"
+    },
+    {
+      "key": "drpy_js_鑫鑫[V2]",
+      "name": "影视 | 鑫鑫[V2]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/鑫鑫[V2].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/鑫鑫[V2].js"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 | 360[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 | 芒果[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 | 腾讯[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 | 爱奇艺[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 | 搜狗[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 | 优酷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_4KHDR",
+      "name": "磁力 | 4KHDR[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5080B js/4khdr.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/4khdr.js"
+    },
+    {
+      "key": "drpy_js_极影网",
+      "name": "磁力 | 极影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7806B js/jiyingw.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/jiyingw.js"
+    },
+    {
+      "key": "drpy_js_MP4US",
+      "name": "磁力 | MP4电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4791B js/mp4us.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/mp4us.js"
+    },
+    {
+      "key": "drpy_js_电影港",
+      "name": "磁力 | 电影港[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5462B js/dygang.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dygang.js"
+    },
+    {
+      "key": "drpy_js_kuba",
+      "name": "磁力 | 酷吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5033B js/kuba.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/kuba.js"
+    },
+    {
+      "key": "drpy_js_xb6v",
+      "name": "磁力 | 新版6v[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6539B js/xb6v.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js"
+    },
+    {
+      "key": "drpy_js_美剧迷",
+      "name": "磁力 | 美剧迷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/meijumi.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/meijumi.js"
+    },
+    {
+      "key": "drpy_js_ddys",
+      "name": "影视 | 低端影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6178B js/ddys.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ddys.js"
+    },
+    {
+      "key": "drpy_js_libvio",
+      "name": "影视 | libvio[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/libvio.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/libvio.js"
+    },
+    {
+      "key": "drpy_js_tzfile",
+      "name": "影视 | 团长影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3359B js/tzfile.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/tzfile.js"
+    },
+    {
+      "key": "drpy_js_dydhhy",
+      "name": "影视 | dydhhy[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3698B js/dydhhy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dydhhy.js"
+    },
+    {
+      "key": "drpy_js_97tvs",
+      "name": "影视 | 97tvs[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5355B js/97tvs.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/97tvs.js"
+    },
+    {
+      "key": "drpy_js_rrdyw",
+      "name": "影视 | rrdyw[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4364B js/rrdyw.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/rrdyw.js"
+    },
+    {
+      "key": "drpy_js_校长影视",
+      "name": "夸克 | 校长影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4724B js/xzys.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/xzys.js"
+    },
+    {
+      "key": "drpy_js_yyets",
+      "name": "夸克 | 人人影视搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2718B js/yyets.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/yyets.js"
+    },
+    {
+      "key": "drpy_js_奇妙搜[夸]",
+      "name": "夸克 | 奇妙搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1247B js/qimiao.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/qimiao.js"
+    },
+    {
+      "key": "drpy_js_愛盤搜",
+      "name": "夸克 | 爱盘搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3216B js/aipanso.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/aipanso.js"
+    },
+    {
+      "key": "drpy_js_趣盤搜",
+      "name": "夸克 | 趣盘搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2063B js/funletu.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/funletu.js"
+    },
+    {
+      "key": "drpy_js_meow",
+      "name": "影视 | meow搜[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2376B js/meow.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/meow.js"
+    },
+    {
+      "key": "drpy_js_磁力熊[磁]",
+      "name": "磁力 | 磁力熊[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5501B js/磁力熊[磁].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/磁力熊[磁].js"
+    },
+    {
+      "key": "drpy_js_6V新版[磁]",
+      "name": "磁力 | 6V新版[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2014B js/6V新版[磁].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/6V新版[磁].js"
+    },
+    {
+      "key": "drpy_js_童趣",
+      "name": "少儿 | 童趣[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7025B js/童趣.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/童趣.js"
+    },
+    {
+      "key": "drpy_js_兔小贝",
+      "name": "少儿 | 兔小贝[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 963B js/兔小贝.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/兔小贝.js"
+    },
+    {
+      "key": "drpy_js_有声绘本网",
+      "name": "少儿 | 有声绘本[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 496B js/有声绘本网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声绘本网.js"
+    },
+    {
+      "key": "drpy_js_我的哔哩",
+      "name": "弹幕 | 哔哩合集[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/我的哔哩.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/我的哔哩.js"
+    },
+    {
+      "key": "drpy_js_哔哩直播",
+      "name": "弹幕 | 哔哩直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/哔哩直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩直播.js"
+    },
+    {
+      "key": "drpy_js_哔哩影视",
+      "name": "弹幕 | 哔哩影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/哔哩影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/哔哩影视.js"
+    },
+    {
+      "key": "drpy_js_JustLive",
+      "name": "弹幕 | JustLive[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/JustLive.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/JustLive.js"
+    },
+    {
+      "key": "drpy_js_斗鱼直播",
+      "name": "直播 | 斗鱼[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/斗鱼直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/斗鱼直播.js"
+    },
+    {
+      "key": "drpy_js_虎牙直播",
+      "name": "直播 | 虎牙[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/虎牙直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/虎牙直播.js"
+    },
+    {
+      "key": "drpy_js_310直播",
+      "name": "体育 | 310直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 471B js/310直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/310直播.js"
+    },
+    {
+      "key": "drpy_js_88看球",
+      "name": "体育 | 88看球[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/88看球.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/88看球.js"
+    },
+    {
+      "key": "drpy_js_JRKAN直播",
+      "name": "体育 | JRKAN直播[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2324B js/JRKAN直播.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/JRKAN直播.js"
+    },
+    {
+      "key": "drpy_js_抓饭体育",
+      "name": "体育 | 抓饭体育[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1150B js/抓饭体育.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/抓饭体育.js"
+    },
+    {
+      "key": "drpy_js_好趣网",
+      "name": "电视 | 好趣网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1922B js/好趣网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/好趣网.js"
+    },
+    {
+      "key": "drpy_js_相声随身听",
+      "name": "相声 | 相声随身听[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2117B js/相声随身听.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/相声随身听.js"
+    },
+    {
+      "key": "drpy_js_评书随身听",
+      "name": "评书 | 评书随身听[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5046B js/评书随身听.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/评书随身听.js"
+    },
+    {
+      "key": "drpy_js_武享吧",
+      "name": "格斗 | 武享吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1052B js/武享吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/武享吧.js"
+    },
+    {
+      "key": "drpy_js_Alist",
+      "name": "网盘 | Alist[js]",
+      "file": "js.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B lib/alist.min.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/lib/alist.min.js"
+    },
+    {
+      "key": "drpy_js_58动漫",
+      "name": "动漫 | 58动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3763B js/58动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/58动漫.js"
+    },
+    {
+      "key": "drpy_js_AGE动漫",
+      "name": "动漫 | AGE动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/AGE动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/AGE动漫.js"
+    },
+    {
+      "key": "drpy_js_AnFuns",
+      "name": "动漫 | AnFuns[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4892B js/AnFuns.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/AnFuns.js"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 | Anime1动畫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4742B js/Anime1动畫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 | NT动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_NyaFun",
+      "name": "动漫 | NyaFun[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 421B js/NyaFun.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NyaFun.js"
+    },
+    {
+      "key": "drpy_js_爱弹幕",
+      "name": "动漫 | 爱弹幕[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/爱弹幕.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱弹幕.js"
+    },
+    {
+      "key": "drpy_js_动漫岛",
+      "name": "动漫 | 动漫岛[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/动漫岛.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/动漫岛.js"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 | 路漫漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路漫漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js"
+    },
+    {
+      "key": "drpy_js_喵次元",
+      "name": "影视 | 喵次元[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7281B js/喵次元.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/喵次元.js"
+    },
+    {
+      "key": "drpy_js_奇米动漫",
+      "name": "动漫 | 奇米动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇米动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇米动漫.js"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 | 去看吧[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/去看吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js"
+    },
+    {
+      "key": "drpy_js_曲奇动漫",
+      "name": "动漫 | 曲奇动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/曲奇动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/曲奇动漫.js"
+    },
+    {
+      "key": "drpy_js_异世界动漫漫",
+      "name": "动漫 | 异世界动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4820B js/异世界动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/异世界动漫.js"
+    },
+    {
+      "key": "drpy_js_怡萱动漫",
+      "name": "动漫 | 怡萱动漫[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/怡萱动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/怡萱动漫.js"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 | A8音乐[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 648B js/A8音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 | DJ音乐[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_啦啦DJ",
+      "name": "音频 | 啦啦DJ[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 626B js/啦啦DJ.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/啦啦DJ.js"
+    },
+    {
+      "key": "drpy_js_清风DJ",
+      "name": "音频 | 清风DJ[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 5320B js/清风DJ.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/清风DJ.js"
+    },
+    {
+      "key": "drpy_js_广播迷FM",
+      "name": "广播 | 广播迷FM[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2431B js/广播迷FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/广播迷FM.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 | 蜻蜓FM[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_i275听书",
+      "name": "听书 | i275听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 2312B js/i275听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/i275听书.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 | 爱上你听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 | 博看听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 | 海洋听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/海洋听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js"
+    },
+    {
+      "key": "drpy_js_六月听书",
+      "name": "听书 | 六月听书[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1413B js/六月听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/六月听书.js"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 | 有声小说[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 | 播客[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/播客.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js"
+    },
+    {
+      "key": "drpy_js_短视频",
+      "name": "聚合 | 短视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1582B js/短视频.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/短视频.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 | 酷6网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 | 网易公版[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "drpy_js_爱车MV",
+      "name": "MV | 爱车MV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 615B js/爱车MV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱车MV.js"
+    },
+    {
+      "key": "drpy_js_酷奇MV",
+      "name": "MV | 酷奇[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1001B js/酷奇MV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷奇MV.js"
+    },
+    {
+      "key": "drpy_js_爱看机器人",
+      "name": "影视 | 爱看机器人[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4748B js/爱看机器人.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱看机器人.js"
+    },
+    {
+      "key": "drpy_js_ikanbot2",
+      "name": "影视 | 爱看机器人2[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/ikanbot2.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ikanbot2.js"
+    },
+    {
+      "key": "drpy_js_ikanbot3",
+      "name": "影视 | 爱看机器人3[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/ikanbot3.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ikanbot3.js"
+    },
+    {
+      "key": "drpy_js_jsapi2",
+      "name": "影视 | 百度测试[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/jsapi2.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/jsapi2.js"
+    },
+    {
+      "key": "drpy_js_139影视",
+      "name": "影视 | 139影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/139影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/139影视.js"
+    },
+    {
+      "key": "drpy_js_348电影网",
+      "name": "影视 | 348电影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7307B js/348电影网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/348电影网.js"
+    },
+    {
+      "key": "drpy_js_4K电影网",
+      "name": "影视 | 4K电影网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/4K电影网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/4K电影网.js"
+    },
+    {
+      "key": "drpy_js_8号影院",
+      "name": "影视 | 8号影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1065B js/8号影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/8号影院.js"
+    },
+    {
+      "key": "drpy_js_JangoIndex",
+      "name": "影视 | JangoIndex[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 806B js/JangoIndex.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/JangoIndex.js"
+    },
+    {
+      "key": "drpy_js_NY影院",
+      "name": "影视 | NY影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NY影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NY影院.js"
+    },
+    {
+      "key": "drpy_js_被窝电影",
+      "name": "影视 | 被窝电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6730B js/被窝电影.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/被窝电影.js"
+    },
+    {
+      "key": "drpy_js_厂长资源",
+      "name": "影视 | 厂长资源[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 6534B js/厂长资源.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/厂长资源.js"
+    },
+    {
+      "key": "drpy_js_楚门影院",
+      "name": "影视 | 楚门影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/楚门影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/楚门影院.js"
+    },
+    {
+      "key": "drpy_js_大米星球",
+      "name": "影视 | 大米星球[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/大米星球.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/大米星球.js"
+    },
+    {
+      "key": "drpy_js_飞兔影视",
+      "name": "影视 | 飞兔影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7985B js/飞兔影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/飞兔影视.js"
+    },
+    {
+      "key": "drpy_js_海兔影院",
+      "name": "影视 | 海兔影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7654B js/海兔影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海兔影院.js"
+    },
+    {
+      "key": "drpy_js_花猫TV",
+      "name": "影视 | 花猫TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/花猫TV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/花猫TV.js"
+    },
+    {
+      "key": "drpy_js_花屋影院",
+      "name": "影视 | 花屋影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/花屋影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/花屋影院.js"
+    },
+    {
+      "key": "drpy_js_开眼视频",
+      "name": "影视 | 开眼视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1212B js/开眼视频.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/开眼视频.js"
+    },
+    {
+      "key": "drpy_js_看了么",
+      "name": "影视 | 看了么[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/看了么.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/看了么.js"
+    },
+    {
+      "key": "drpy_js_徕米TV",
+      "name": "影视 | 徕米TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/徕米TV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/徕米TV.js"
+    },
+    {
+      "key": "drpy_js_乐鱼影视",
+      "name": "影视 | 乐鱼影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/乐鱼影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/乐鱼影视.js"
+    },
+    {
+      "key": "drpy_js_美剧网",
+      "name": "影视 | 美剧网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/美剧网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/美剧网.js"
+    },
+    {
+      "key": "drpy_js_美视网",
+      "name": "影视 | 美视网[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/美视网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/美视网.js"
+    },
+    {
+      "key": "drpy_js_米爱影视",
+      "name": "影视 | 米爱影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/米爱影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/米爱影视.js"
+    },
+    {
+      "key": "drpy_js_免费看",
+      "name": "影视 | 免费看[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/免费看.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/免费看.js"
+    },
+    {
+      "key": "drpy_js_奈飞中文",
+      "name": "影视 | 奈飞中文[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奈飞中文.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奈飞中文.js"
+    },
+    {
+      "key": "drpy_js_欧帝影院",
+      "name": "影视 | 欧帝影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/欧帝影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/欧帝影院.js"
+    },
+    {
+      "key": "drpy_js_皮皮鸭",
+      "name": "影视 | 皮皮鸭[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/皮皮鸭.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/皮皮鸭.js"
+    },
+    {
+      "key": "drpy_js_朴樱影视",
+      "name": "影视 | 朴樱影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/朴樱影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/朴樱影视.js"
+    },
+    {
+      "key": "drpy_js_秋霞影院",
+      "name": "影视 | 秋霞影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/秋霞.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/秋霞.js"
+    },
+    {
+      "key": "drpy_js_热播之家",
+      "name": "影视 | 热播之家[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/热播之家.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/热播之家.js"
+    },
+    {
+      "key": "drpy_js_人人影视",
+      "name": "影视 | 人人影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/人人影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/人人影视.js"
+    },
+    {
+      "key": "drpy_js_骚火电影",
+      "name": "影视 | 骚火电影[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3749B js/骚火电影.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/骚火电影.js"
+    },
+    {
+      "key": "drpy_js_时光影视",
+      "name": "影视 | 时光影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/时光影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/时光影视.js"
+    },
+    {
+      "key": "drpy_js_思古影视",
+      "name": "影视 | 思古影视",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/思古影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/思古影视.js"
+    },
+    {
+      "key": "drpy_js_私人影院",
+      "name": "影视 | 私人影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/私人影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/私人影院.js"
+    },
+    {
+      "key": "drpy_js_素白白",
+      "name": "影视 | 素白白[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/素白白.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/素白白.js"
+    },
+    {
+      "key": "drpy_js_网飞.TV",
+      "name": "影视 | 网飞.TV[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/网飞.TV.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网飞.TV.js"
+    },
+    {
+      "key": "drpy_js_西瓜影院",
+      "name": "影视 | 西瓜影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1044B js/西瓜影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/西瓜影院.js"
+    },
+    {
+      "key": "drpy_js_蜥蜴影视",
+      "name": "影视 | 蜥蜴影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/蜥蜴影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜥蜴影视.js"
+    },
+    {
+      "key": "drpy_js_小狗影院",
+      "name": "影视 | 小狗影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/小狗影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/小狗影院.js"
+    },
+    {
+      "key": "drpy_js_新视觉影视",
+      "name": "影视 | 新视觉影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/新视觉影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/新视觉影视.js"
+    },
+    {
+      "key": "drpy_js_星辰影院",
+      "name": "影视 | 星辰影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1244B js/星辰.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/星辰.js"
+    },
+    {
+      "key": "drpy_js_玄天",
+      "name": "影视 | 玄天[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 7376B js/玄天.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/玄天.js"
+    },
+    {
+      "key": "drpy_js_映迷影院",
+      "name": "影视 | 映迷影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/映迷影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/映迷影院.js"
+    },
+    {
+      "key": "drpy_js_中国人",
+      "name": "影视 | 中国人[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 900B js/中国人.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/中国人.js"
+    },
+    {
+      "key": "drpy_js_追剧迷",
+      "name": "影视 | 追剧迷[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1273B js/追剧迷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/追剧迷.js"
+    },
+    {
+      "key": "drpy_js_子子影视",
+      "name": "影视 | 子子影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1860B js/子子影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/子子影视.js"
+    },
+    {
+      "key": "drpy_js_大师兄影视",
+      "name": "起飞 | 大师兄影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/大师兄影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/大师兄影视.js"
+    },
+    {
+      "key": "drpy_js_华乐影院",
+      "name": "起飞 | 华乐影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/华乐影院[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/华乐影院[飞].js"
+    },
+    {
+      "key": "drpy_js_天天视频",
+      "name": "起飞 | 天天视频[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/天天视频[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/天天视频[飞].js"
+    },
+    {
+      "key": "drpy_js_起飞影院",
+      "name": "起飞 | 起飞影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/起飞影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/起飞影院.js"
+    },
+    {
+      "key": "drpy_js_兰花影院",
+      "name": "起飞 | 兰花影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/兰花影院.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/兰花影院.js"
+    },
+    {
+      "key": "drpy_js_胖虎",
+      "name": "起飞 | 胖虎[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/胖虎.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/胖虎.js"
+    },
+    {
+      "key": "drpy_js_555影视[飞]",
+      "name": "起飞 | 555影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/555影视[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/555影视[飞].js"
+    },
+    {
+      "key": "drpy_js_if101[飞]",
+      "name": "起飞 | if101[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/if101[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/if101[飞].js"
+    },
+    {
+      "key": "drpy_js_KUBO影视[飞]",
+      "name": "起飞 | KUBO影视[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/KUBO影视[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/KUBO影视[飞].js"
+    },
+    {
+      "key": "drpy_js_爱壹帆[飞]",
+      "name": "起飞 | 爱壹帆[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/爱壹帆[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱壹帆[飞].js"
+    },
+    {
+      "key": "drpy_js_独播库[飞]",
+      "name": "起飞 | 独播库[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/独播库[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/独播库[飞].js"
+    },
+    {
+      "key": "drpy_js_欧乐影院[飞]",
+      "name": "起飞 | 欧乐影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/欧乐影院[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/欧乐影院[飞].js"
+    },
+    {
+      "key": "drpy_js_小宝影院[飞]",
+      "name": "起飞 | 小宝影院[js]",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/小宝影院[飞].js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/小宝影院[飞].js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "js.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1914B js/新闪雷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js"
+    },
+    {
+      "key": "闪雷",
+      "name": "闪雷 • MP4",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1389B js/678.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/678.js"
+    },
+    {
+      "key": "fyyy",
+      "name": "飞宇影院",
+      "file": "dianshi.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1965B",
+      "url": "http://ntfeiyu.com/nt/{cateId}/area/{area}/by/{by}/class/{class}/lang/{lang}/page/{catePg}/year/{year}.html"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3745B js/茶杯狐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js"
+    },
+    {
+      "key": "果果短剧",
+      "name": "果果 • 短剧",
+      "file": "dianshi.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1471B",
+      "url": "https://www.mochadj.com/i/{cateId}-{catePg}.html"
+    },
+    {
+      "key": "番社动漫",
+      "name": "番社 • 动漫",
+      "file": "dianshi.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<script>function a(a){function n(){for(var a={wQzO'",
+      "url": "https://dora.xiaoxinbk.com/"
+    },
+    {
+      "key": "afasu.com",
+      "name": "成人25",
+      "file": "9918.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://www.afasu.com/api/xml.php"
+    },
+    {
+      "key": "天涯采集",
+      "name": "影视 • 天涯",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4957B",
+      "url": "http://tyyszy.com/api.php/provide/vod"
+    },
+    {
+      "key": "量子",
+      "name": "量子┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "非凡",
+      "name": "影视 • 非凡[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "http://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "非凡",
+      "name": "非凡┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "暴風",
+      "name": "暴風┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "索尼",
+      "name": "索尼┃采集",
+      "file": "0821.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "卧龙资源",
+      "name": "影视 • 卧龙资源[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6990B",
+      "url": "https://wolongzyw.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "建安采集",
+      "name": "影视 • 建安",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4716B",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "key": "金蝉采集",
+      "name": "影视 • 金蝉",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod"
+    },
+    {
+      "key": "电影天堂",
+      "name": "影视 • 电影天堂",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "789采集",
+      "name": "789采集",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod/"
+    },
+    {
+      "key": "量子",
+      "name": "影视 • 量子[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "极速资源",
+      "name": "影视 • 极速[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6168B",
+      "url": "https://jszyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "索尼",
+      "name": "影视 • 索尼[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4742B js/Anime1动畫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路漫漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/去看吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 648B js/A8音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/海洋听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/播客.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "ciliduo",
+      "name": "🔞┃磁力多BT┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/ciliduo.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/ciliduo.js"
+    },
+    {
+      "key": "nivod_18",
+      "name": "🔞┃泥视频18+┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/nivod_18.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/nivod_18.js"
+    },
+    {
+      "key": "jable",
+      "name": "🔞┃Jable┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/jable.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/jable.js"
+    },
+    {
+      "key": "sehuatang",
+      "name": "🔞┃色花堂BT┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/sehuatang.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/sehuatang.js"
+    },
+    {
+      "key": "asianx",
+      "name": "🔞┃海外宅┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/asianx.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/asianx.js"
+    },
+    {
+      "key": "hanxiucao",
+      "name": "🔞┃含羞草┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/hanxiucao.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/hanxiucao.js"
+    },
+    {
+      "key": "lovemovie18",
+      "name": "🔞┃爱情电影网18+┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/lovemovie18.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/lovemovie18.js"
+    },
+    {
+      "key": "doll",
+      "name": "🔞┃玩偶姐姐┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/doll.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/doll.js"
+    },
+    {
+      "key": "hscangku",
+      "name": "🔞┃黄色仓库┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/hscangku.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/hscangku.js"
+    },
+    {
+      "key": "jiujiuliu",
+      "name": "🔞┃九九六影视┃🔞",
+      "file": "cat/tjs/18_tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/jiujiuliu.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/jiujiuliu.js"
+    },
+    {
+      "key": "tiantian",
+      "name": "⛄┃天天影视┃⛄",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/tiantian.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/tiantian.js"
+    },
+    {
+      "key": "star",
+      "name": "☄️┃星视界┃墙☄️",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/star.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/star.js"
+    },
+    {
+      "key": "aiyingshi",
+      "name": "🚀‍┃爱影视┃🚀",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/aiyingshi.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/aiyingshi.js"
+    },
+    {
+      "key": "gitcafe",
+      "name": "🦊┃阿里纸条┃🦊",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/gitcafe.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/gitcafe.js"
+    },
+    {
+      "key": "jianpian",
+      "name": "🌼┃荐片┃🌼",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 3851B js/jianpian.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/jianpian.js"
+    },
+    {
+      "key": "huya",
+      "name": "🐯┃虎牙直播┃🐯",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/huya.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/huya.js"
+    },
+    {
+      "key": "kankan70",
+      "name": "📺┃70看看┃📺",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/kankan70.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/kankan70.js"
+    },
+    {
+      "key": "xb6v",
+      "name": "🧲┃磁力新6V┃🧲",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 6539B js/xb6v.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/xb6v.js"
+    },
+    {
+      "key": "douban",
+      "name": "🍥┃豆瓣┃🍥",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/douban.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/douban.js"
+    },
+    {
+      "key": "nangua",
+      "name": "🎃┃南瓜影视┃🎃",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/nangua.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/nangua.js"
+    },
+    {
+      "key": "changzhang",
+      "name": "🏭️┃厂长直连┃🏭️",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/changzhang.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/changzhang.js"
+    },
+    {
+      "key": "kuaikan",
+      "name": "🛥︎┃快看视频┃🛥︎",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/kuaikan.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/kuaikan.js"
+    },
+    {
+      "key": "mp4movie",
+      "name": "🍚┃Mp4电影┃🍚",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/mp4movie.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/mp4movie.js"
+    },
+    {
+      "key": "cntv",
+      "name": "🤵‍♂️┃中央影视┃🤵‍♂️",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/cntv.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cntv.js"
+    },
+    {
+      "key": "dubo",
+      "name": "🛶┃独播影视┃🛶",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/dubo.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dubo.js"
+    },
+    {
+      "key": "newvision",
+      "name": "🐼┃新视觉影院┃🐼",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/newvision.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/newvision.js"
+    },
+    {
+      "key": "aliyunpanshare",
+      "name": "🥏‍┃阿里云盘分享┃🥏‍",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/aliyunpanshare.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/aliyunpanshare.js"
+    },
+    {
+      "key": "nivod",
+      "name": "👑‍┃泥视频┃墙👑",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/nivod.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/nivod.js"
+    },
+    {
+      "key": "sp360",
+      "name": "🥎┃360影视┃🥎",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/sp360.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/sp360.js"
+    },
+    {
+      "key": "alipansou",
+      "name": "😸┃阿里猫狸┃😸",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/alipansou.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/alipansou.js"
+    },
+    {
+      "key": "cilixiong",
+      "name": "🐻┃磁力熊┃🐻",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "alive",
+      "detail": "本地JS有效 4290B js/cilixiong.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/cilixiong.js"
+    },
+    {
+      "key": "bilibili",
+      "name": "🏰┃哔哩哔哩┃🏰",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/bilibili.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/bilibili.js"
+    },
+    {
+      "key": "dygangs",
+      "name": "🏖️┃电影港┃🏖️",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/dygangs.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/dygangs.js"
+    },
+    {
+      "key": "lovemovie",
+      "name": "💕┃爱情电影网┃💕",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/lovemovie.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/lovemovie.js"
+    },
+    {
+      "key": "pan_search",
+      "name": "🗂️┃阿里盘搜┃🗂️",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/pan_search.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/pan_search.js"
+    },
+    {
+      "key": "mxanime",
+      "name": "🍒┃MX动漫┃🍒",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/mxanime.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/mxanime.js"
+    },
+    {
+      "key": "wogg",
+      "name": "💂‍┃阿里玩偶┃💂",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/wogg.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/wogg.js"
+    },
+    {
+      "key": "haiwaikan",
+      "name": "☕┃海外看┃☕墙",
+      "file": "cat/tjs/tv_config.json",
+      "kind": "Js",
+      "status": "dead",
+      "detail": "本地仓库无此文件: js/haiwaikan.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/haiwaikan.js"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1914B js/新闪雷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js"
+    },
+    {
+      "key": "fyyy",
+      "name": "飞宇影院",
+      "file": "tools/jsm.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1965B",
+      "url": "http://ntfeiyu.com/nt/{cateId}/area/{area}/by/{by}/class/{class}/lang/{lang}/page/{catePg}/year/{year}.html"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3745B js/茶杯狐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js"
+    },
+    {
+      "key": "U酷资源風",
+      "name": "影视 • 尤酷[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://api.ukuapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "天涯采集",
+      "name": "影视 • 天涯",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4957B",
+      "url": "http://tyyszy.com/api.php/provide/vod"
+    },
+    {
+      "key": "率率",
+      "name": "影视 • 率率[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "非凡",
+      "name": "影视 • 非凡[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "http://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "暴風",
+      "name": "影视 • 暴風[直连]",
+      "file": "jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "量子",
+      "name": "量子",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "非凡",
+      "name": "非凡",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://cj.ffzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "卧龙资源",
+      "name": "影视 • 卧龙资源[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6990B",
+      "url": "https://wolongzyw.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "建安采集",
+      "name": "影视 • 建安",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4716B",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "key": "金蝉采集",
+      "name": "影视 • 金蝉",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod"
+    },
+    {
+      "key": "百度",
+      "name": "百度",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5463B",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "key": "789采集",
+      "name": "789采集",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod/"
+    },
+    {
+      "key": "暴風",
+      "name": "暴風",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "小绵阳采集",
+      "name": "影视 • 小绵阳",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "The read operation timed out",
+      "url": "https://vs.okcdn100.top/api.php/provide/vod"
+    },
+    {
+      "key": "索尼",
+      "name": "索尼",
+      "file": "0825.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4742B js/Anime1动畫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路漫漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/去看吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 648B js/A8音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/海洋听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/播客.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "tools/jsm.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "drpy_js_豆瓣",
+      "name": "搜索 • 豆瓣",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "新闪雷",
+      "name": "新闪雷 • MP4",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1914B js/新闪雷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/新闪雷.js"
+    },
+    {
+      "key": "闪雷",
+      "name": "闪雷 • MP4",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1389B js/678.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/678.js"
+    },
+    {
+      "key": "小绵阳采集",
+      "name": "影视 • 小绵阳",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP Error 404: Not Found",
+      "url": "https://vs.okcdn100.top/api.php/provide/vod"
+    },
+    {
+      "key": "cupfox_in",
+      "name": "茶杯狐 • cupfox.in",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 3745B js/茶杯狐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/茶杯狐.js"
+    },
+    {
+      "key": "fyyy",
+      "name": "飞宇影院",
+      "file": "tools/dianshi.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1965B",
+      "url": "http://ntfeiyu.com/nt/{cateId}/area/{area}/by/{by}/class/{class}/lang/{lang}/page/{catePg}/year/{year}.html"
+    },
+    {
+      "key": "百度",
+      "name": "百度",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5463B",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "key": "天涯采集",
+      "name": "影视 • 天涯",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4957B",
+      "url": "http://tyyszy.com/api.php/provide/vod"
+    },
+    {
+      "key": "非凡",
+      "name": "影视 • 非凡[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5334B",
+      "url": "http://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "key": "电影天堂",
+      "name": "影视 • 电影天堂",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "卧龙资源",
+      "name": "影视 • 卧龙资源[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6990B",
+      "url": "https://wolongzyw.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "量子",
+      "name": "影视 • 量子[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "极速资源",
+      "name": "影视 • 极速[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6168B",
+      "url": "https://jszyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "极速资源",
+      "name": "影视 • 极速[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 6168B",
+      "url": "https://jszyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "金蝉采集",
+      "name": "影视 • 金蝉",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod"
+    },
+    {
+      "key": "建安采集",
+      "name": "影视 • 建安",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 4716B",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "key": "789采集",
+      "name": "789采集",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "<urlopen error [Errno -2] Name or service not know",
+      "url": "https://zy.jinchancaiji.com/api.php/provide/vod/"
+    },
+    {
+      "key": "小绵阳采集",
+      "name": "影视 • 小绵阳",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "dead",
+      "detail": "HTTP Error 404: Not Found",
+      "url": "https://vs.okcdn100.top/api.php/provide/vod"
+    },
+    {
+      "key": "百度",
+      "name": "百度",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 5463B",
+      "url": "https://api.apibdzy.com/api.php/provide/vod?ac=list"
+    },
+    {
+      "key": "索尼",
+      "name": "影视 • 索尼[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "drpy_js_360影视",
+      "name": "官源 • 360",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/360影视.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/360影视.js"
+    },
+    {
+      "key": "drpy_js_百忙无果",
+      "name": "官源 • 芒果",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/百忙无果.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/百忙无果.js"
+    },
+    {
+      "key": "drpy_js_腾云驾雾",
+      "name": "官源 • 腾讯",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/腾云驾雾.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/腾云驾雾.js"
+    },
+    {
+      "key": "drpy_js_奇珍异兽",
+      "name": "官源 • 爱奇艺",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/奇珍异兽.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/奇珍异兽.js"
+    },
+    {
+      "key": "drpy_js_菜狗",
+      "name": "官源 • 搜狗",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/菜狗.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/菜狗.js"
+    },
+    {
+      "key": "drpy_js_优酷",
+      "name": "官源 • 优酷",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/优酷.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/优酷.js"
+    },
+    {
+      "key": "drpy_js_Anime1动畫",
+      "name": "动漫 • Anime1动畫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 4742B js/Anime1动畫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/Anime1动畫.js"
+    },
+    {
+      "key": "drpy_js_NT动漫",
+      "name": "动漫 • NT动漫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/NT动漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/NT动漫.js"
+    },
+    {
+      "key": "drpy_js_路漫漫",
+      "name": "动漫 • 路漫漫",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/路漫漫.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/路漫漫.js"
+    },
+    {
+      "key": "drpy_js_去看吧",
+      "name": "动漫 • 去看吧",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/去看吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/去看吧.js"
+    },
+    {
+      "key": "drpy_js_A8音乐",
+      "name": "音频 • A8音乐",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 648B js/A8音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/A8音乐.js"
+    },
+    {
+      "key": "drpy_js_DJ音乐",
+      "name": "音频 • DJ音乐",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1923B js/DJ音乐.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/DJ音乐.js"
+    },
+    {
+      "key": "drpy_js_蜻蜓FM",
+      "name": "广播 • 蜻蜓FM",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 997B js/蜻蜓FM.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/蜻蜓FM.js"
+    },
+    {
+      "key": "drpy_js_爱上你听书网",
+      "name": "听书 • 爱上你听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 957B js/爱上你听书网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/爱上你听书网.js"
+    },
+    {
+      "key": "drpy_js_博看听书",
+      "name": "听书 • 博看听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1909B js/博看听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/博看听书.js"
+    },
+    {
+      "key": "drpy_js_海洋听书",
+      "name": "听书 • 海洋听书",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/海洋听书.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/海洋听书.js"
+    },
+    {
+      "key": "drpy_js_有声小说",
+      "name": "听书 • 有声小说",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1600B js/有声小说吧.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/有声小说吧.js"
+    },
+    {
+      "key": "drpy_js_播客",
+      "name": "聚合 • 播客",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 1930B js/播客.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/播客.js"
+    },
+    {
+      "key": "drpy_js_酷6网",
+      "name": "聚合 • 酷6网",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 812B js/酷6网.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/酷6网.js"
+    },
+    {
+      "key": "drpy_js_网易公版影像",
+      "name": "聚合 • 网易公版",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 955B js/网易公版影像.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/网易公版影像.js"
+    },
+    {
+      "key": "bb",
+      "name": "配置接口完全免费",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "cc",
+      "name": "请勿相信视频中任何广告",
+      "file": "tools/dianshi.json",
+      "kind": "Drpy",
+      "status": "alive",
+      "detail": "本地JS有效 8192B js/drpy.js",
+      "url": "https://raw.githubusercontent.com/qist/tvbox/main/js/drpy.js"
+    },
+    {
+      "key": "果果短剧",
+      "name": "果果 • 短剧",
+      "file": "xiaosa/api.json",
+      "kind": "XBPQ",
+      "status": "alive",
+      "detail": "HTTP 200 有数据字段 1471B",
+      "url": "https://www.mochadj.com/i/{cateId}-{catePg}.html"
+    },
+    {
+      "key": "番社动漫",
+      "name": "番社 • 动漫",
+      "file": "xiaosa/api.json",
+      "kind": "XBPQ",
+      "status": "dead",
+      "detail": "HTTP 200 空/无数据字段 '<script>function a(a){function n(){for(var a={wQzO'",
+      "url": "https://dora.xiaoxinbk.com/"
+    },
+    {
+      "key": "U酷资源風",
+      "name": "影视 • 尤酷[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://api.ukuapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "率率",
+      "name": "影视 • 率率[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "暴風",
+      "name": "影视 • 暴風[直连]",
+      "file": "dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "电影天堂",
+      "name": "影视 • 电影天堂",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "量子",
+      "name": "影视 • 量子[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "索尼",
+      "name": "影视 • 索尼[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "U酷资源風",
+      "name": "影视 • 尤酷[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://api.ukuapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "率率",
+      "name": "影视 • 率率[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "暴風",
+      "name": "影视 • 暴風[直连]",
+      "file": "tools/jsm.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "电影天堂",
+      "name": "影视 • 电影天堂",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "key": "量子",
+      "name": "影视 • 量子[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/"
+    },
+    {
+      "key": "索尼",
+      "name": "影视 • 索尼[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/at/xml/"
+    },
+    {
+      "key": "U酷资源風",
+      "name": "影视 • 尤酷[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://api.ukuapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "率率",
+      "name": "影视 • 率率[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://suoniapi.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "key": "暴風",
+      "name": "影视 • 暴風[直连]",
+      "file": "tools/dianshi.json",
+      "kind": "CMS",
+      "status": "timeout",
+      "detail": "<urlopen error timed out>",
+      "url": "https://bfzyapi.com/api.php/provide/vod/?ac=list"
+    }
+  ]
+}
