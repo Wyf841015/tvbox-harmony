@@ -788,17 +788,14 @@ struct SettingsPage {
     promptAction.showToast({ message: '已保存，重进首页生效' } as ToastOptions);
   }
 
-  /** 尝试加载单个 URL，失败重试 3 次 */
+  /** 尝试加载单个 URL。不额外重试：底层 httpGet 已内置 3 次×20s 重试，
+   *  这里再套 3 次会把单 URL 拖到 190s，用户以为卡死。 */
   private async tryLoadOnce(url: string): Promise<boolean> {
-    for (let i = 0; i < 3; i++) {
-      try {
-        const ok: boolean = await getApiConfig().loadConfig(url);
-        if (ok) return true;
-      } catch (_e) {
-      }
-      await new Promise<void>((resolve): void => { setTimeout(resolve, 1000); });
+    try {
+      return await getApiConfig().loadConfig(url);
+    } catch (_e) {
+      return false;
     }
-    return false;
   }
 
   /** 加载配置 */

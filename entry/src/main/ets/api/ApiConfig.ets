@@ -381,11 +381,18 @@ export class ApiConfig {
 
         const sites = safeJsonArray(obj, 'sites');
         if (sites) {
+          // 每条配置有自己的 spider：拍平前把 spider 注入到该配置下缺 jar 的 site，
+          // 否则 resolveJar 统一用第一条配置的 spider，第二条起的 csp_ 源 jar 被置空。
+          const cfgSpider: string = safeJsonString(obj, 'spider', '');
           for (const site of sites) {
             const s = site as Record<string, Object>;
             const key = safeJsonString(s, 'key', '').trim();
             if (key.length === 0 || siteKeys.has(key)) continue;
             siteKeys.add(key);
+            const ownJar: string = safeJsonString(s, 'jar', '').trim();
+            if (ownJar.length === 0 && cfgSpider.length > 0) {
+              s['jar'] = cfgSpider;
+            }
             allSites.push(s);
           }
         }
