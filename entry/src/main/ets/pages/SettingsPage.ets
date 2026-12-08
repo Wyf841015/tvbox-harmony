@@ -9,6 +9,7 @@ import {
 } from '../api/GuardRuleStore';
 import { picker } from '@kit.CoreFileKit';
 import { SourceBean } from '../model/SourceBean';
+import { HomeResult } from '../model/Movie';
 import { ParseBean } from '../model/ParseBean';
 import { formatError } from '../utils/HttpUtil';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -1504,8 +1505,24 @@ struct SettingsPage {
         const t0: number = Date.now();
         let videoCount: number = 0;
         try {
-          const home = await SourceViewModel.getHomeContent(key);
-          videoCount = home && home.list ? home.list.videoList.length : 0;
+          // 单源硬超时：底层 HttpUtil 单次 20s×2 重试 + homeVideoContent 串行，
+          // 12 个 worker 被卡死源占满时 Promise.all 永不返回、statusBusy 永真。
+          const TIMEOUT_MS: number = 15000;
+          let timerId: number = -1;
+          const timeoutP: Promise<HomeResult> = new Promise<HomeResult>(
+            (_resolve: (v: HomeResult) => void, reject: (e: Object) => void): void => {
+              timerId = setTimeout((): void => {
+                reject(new Error('检测超时(' + TIMEOUT_MS / 1000 + 's)'));
+              }, TIMEOUT_MS);
+            });
+          try {
+            const home = await Promise.race<HomeResult>([
+              SourceViewModel.getHomeContent(key), timeoutP
+            ]);
+            videoCount = home && home.list ? home.list.videoList.length : 0;
+          } finally {
+            if (timerId >= 0) { clearTimeout(timerId); }
+          }
         } catch (e) {
           // getSpider()/getSource() 在 try 外抛错时 SourceViewModel 不会记录，这里补上
           recordFail(key, 'home', formatError(e as Object), t0, 0);

@@ -34,6 +34,17 @@ export function classifyError(err: string, status: number): ParseFailKind {
   if (status > 0 && status !== 200 && status !== 206) {
     return 'http';
   }
+  // status 恒为 0（所有 recordFail 调用点都没传真实 HTTP 码），
+  // HttpUtil 抛的是 'HTTP 404: <url>' 文本。不按文本识别的话，
+  // 404/403/500 全被归为 unknown → definiteDeadKeys 永远为空 → 死站过滤失效。
+  if (s.indexOf('http ') >= 0 && /\b[1-5]\d{2}\b/.test(s)) {
+    return 'http';
+  }
+  // DNS 失败 / 连接拒绝 = 确定性死站，不是网络抖动
+  if (s.indexOf('enotfound') >= 0 || s.indexOf('econnrefused') >= 0 ||
+      s.indexOf('name or service not known') >= 0 || s.indexOf('getaddrinfo') >= 0) {
+    return 'http';
+  }
   if (s.indexOf('json') >= 0 || s.indexOf('xml') >= 0 || s.indexOf('syntaxerror') >= 0) {
     return 'format';
   }
