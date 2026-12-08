@@ -123,31 +123,50 @@ def probe_selectors(html: str, verbose=False):
     els = [e for e in root.iter() if isinstance(e.tag, str) and item_cls in classes_of(e)]
     sample = els[:8]
 
-    # 2) name：条目内文本最长的 a
+    # 2) name：优先取条目内部 class 名带 title/name/subject 且文本像片名的那个，
+    #    没有再用「最长的 a 文本」——后者常命中简介或容器，把整块内容当标题。
     name_cls = ''
-    best_len = 0
     for e in sample:
-        for a in e.xpath('.//a[@href]'):
-            t = text_of(a)
-            if len(t) > best_len and len(t) < 200:
-                best_len = len(t)
-                # 记录 a 自身的 class，没有就记录父级 class
-                acs = classes_of(a)
-                if acs:
-                    name_cls = acs[0]
-                else:
-                    ps = [p for p in a.iterancestors() if isinstance(p.tag, str)]
-                    for p in ps:
-                        if p is e:
-                            break
-                        pcs = [c for c in classes_of(p) if c != item_cls]
-                        if pcs:
-                            name_cls = pcs[0]
-                            break
-                if name_cls:
-                    break
+        for el in e.iter():
+            if el is e or not isinstance(el.tag, str):
+                continue
+            cs = [c for c in classes_of(el) if c != item_cls]
+            if not cs:
+                continue
+            if not re.search(r'(title|name|subject|vod-title|video-title)',
+                             ' '.join(cs), re.I):
+                continue
+            t = text_of(el)
+            if 2 <= len(t) <= 40:
+                name_cls = cs[0]
+                break
         if name_cls:
             break
+    if not name_cls:
+        best_len = 0
+        for e in sample:
+            cands = []
+            if e.tag == 'a' and e.get('href'):
+                cands = [e]
+            else:
+                cands = e.xpath('.//a[@href]')
+            for a in cands:
+                t = text_of(a)
+                if 2 <= len(t) <= 40 and len(t) > best_len:
+                    best_len = len(t)
+                    acs = classes_of(a)
+                    if acs:
+                        name_cls = acs[0]
+                    else:
+                        for p in a.iterancestors():
+                            if p is e:
+                                break
+                            pcs = [c for c in classes_of(p) if c != item_cls]
+                            if pcs:
+                                name_cls = pcs[0]
+                                break
+            if name_cls:
+                break
 
     # 3) pic：条目内第一个 img 的 class（或所在 div 的 class）
     pic_cls = ''
