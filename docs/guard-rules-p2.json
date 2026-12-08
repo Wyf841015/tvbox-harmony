@@ -1,0 +1,1396 @@
+{
+  "rules": [
+    {
+      "key": "PanWebShare",
+      "api": "csp_PanWebShare",
+      "site": "http://xsayang.fun",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".module-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".module-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "Wogg",
+      "api": "csp_Wogg",
+      "site": "https://www.wogg.live",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".module-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".module-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-item-style",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".video-tag",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "Xunlei8",
+      "api": "csp_Xunlei8",
+      "site": "https://xunlei8.me",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".bc3ba",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".b30de590050ee",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".movie-face",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".bc3ba",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".b30de590050ee",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".movie-face",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "Ikanbot",
+      "api": "csp_Ikanbot",
+      "site": "https://v.ikanbot.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".col-xs-4",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".item",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".img-responsive",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".col-xs-4",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".item",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".img-responsive",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "4KZhinan",
+      "api": "csp_4KZhinan",
+      "site": "https://4kzn.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".book-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".item-title",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".fill-cover",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".line1",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".book-item",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".item-title",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".fill-cover",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".line1",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "New6v",
+      "api": "csp_New6v",
+      "site": "https://www.xb6v.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "WebMuTeFun",
+      "api": "csp_WebMuTeFun",
+      "site": "https://www.mutefun.tv",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".module-main",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-poster-item-title",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".module-item-note",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".module-main",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".module-poster-item-title",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".lazy",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": ".module-item-note",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    },
+    {
+      "key": "SixV",
+      "api": "csp_SixV",
+      "site": "http://www.xb6v.com",
+      "altDomains": [],
+      "mode": "css",
+      "ua": "",
+      "referer": "",
+      "home": {
+        "url": "/",
+        "catItem": "",
+        "catId": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "catName": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "category": {
+        "url": "/index.php/vod/show/id/{id}/page/{pg}.html",
+        "item": ".post",
+        "id": {
+          "sel": "",
+          "attr": "href",
+          "pattern": "/(\\d+)\\.html",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": ".article",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": ".zoom",
+          "attr": "data-original|data-src|data-echo|src",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "detail": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "search": {
+        "url": "",
+        "item": "",
+        "id": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "name": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "pic": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        },
+        "remarks": {
+          "sel": "",
+          "attr": "",
+          "pattern": "",
+          "group": 1,
+          "replace": "",
+          "prefix": ""
+        }
+      },
+      "play": {
+        "url": "",
+        "item": ""
+      }
+    }
+  ]
+}
