@@ -75,6 +75,18 @@ import {
   KEY_META_FETCH, KEY_SRC_DOUBANINFO, KEY_SRC_TMDB,
   KEY_SRC_OMDB, KEY_SRC_BANGUMI, clearRichMetaCache, checkMetaKey
 } from '../utils/RichMediaMeta';
+interface LineSwitchTabItem {
+  key: string;
+  label: string;
+  count: number;
+}
+
+interface LineSwitchGroup {
+  key: string;
+  title: string;
+  lines: ConfigLine[];
+}
+
 interface SiteBreakerState {
   timeouts: number;
   openUntil: number;
@@ -372,6 +384,14 @@ struct SettingsPage {
   /** 线路切换弹窗分区列表：由 configLines 同步，避免在 UI 更新函数中调用 class getter */
   @State hikerLines: ConfigLine[] = [];
   @State configLinesOnly: ConfigLine[] = [];
+  /** 线路切换弹窗：当前类型 TAB（all / tvbox / catvod / hiker） */
+  @State lineSwitchTab: string = LINE_KIND_TVBOX;
+  /** 线路切换弹窗：按线路名称或地址过滤的关键字 */
+  @State lineSwitchKeyword: string = '';
+  /** 线路切换弹窗：TAB 与搜索过滤后的分组列表 */
+  @State lineSwitchGroups: LineSwitchGroup[] = [];
+  /** 线路切换弹窗：各类型线路数量（TAB 角标） */
+  @State lineSwitchTabs: LineSwitchTabItem[] = [];
   @State lineRecordMap: Record<string, LineScanRecord> = {};
   @State lineNameMap: Record<string, string> = {};
   @State showEditLineDialog: boolean = false;
@@ -667,6 +687,57 @@ struct SettingsPage {
     this.configLines = lines;
     this.hikerLines = lines.filter((l: ConfigLine): boolean => l.kind === LINE_KIND_HIKER);
     this.configLinesOnly = lines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
+    this.refreshLineSwitchList();
+  }
+
+  private lineKindGroupKey(kind: string): string {
+    if (kind === LINE_KIND_CATVOD || kind === LINE_KIND_HIKER) return kind;
+    return LINE_KIND_TVBOX;
+  }
+
+  /** 线路切换弹窗：按类型 TAB 与关键字刷新分组列表，「全部」下当前激活类型排最前 */
+  private refreshLineSwitchList(): void {
+    const counts: Record<string, number> = {};
+    counts[LINE_KIND_TVBOX] = 0;
+    counts[LINE_KIND_CATVOD] = 0;
+    counts[LINE_KIND_HIKER] = 0;
+    for (const l of this.configLines) {
+      const k: string = this.lineKindGroupKey(l.kind);
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+    this.lineSwitchTabs = [
+      { key: 'all', label: '全部', count: this.configLines.length },
+      { key: LINE_KIND_TVBOX, label: 'TVBox', count: counts[LINE_KIND_TVBOX] },
+      { key: LINE_KIND_CATVOD, label: '猫源', count: counts[LINE_KIND_CATVOD] },
+      { key: LINE_KIND_HIKER, label: '海阔', count: counts[LINE_KIND_HIKER] }
+    ];
+
+    let keys: string[] = [LINE_KIND_TVBOX, LINE_KIND_CATVOD, LINE_KIND_HIKER];
+    if (this.lineSwitchTab === 'all') {
+      const activeKind: string = this.lineKindGroupKey(this.activeLineKind);
+      keys = [activeKind].concat(keys.filter((k: string): boolean => k !== activeKind));
+    } else if (keys.indexOf(this.lineSwitchTab) >= 0) {
+      keys = [this.lineSwitchTab];
+    }
+    const titles: Record<string, string> = {};
+    titles[LINE_KIND_TVBOX] = 'TVBox 配置线路';
+    titles[LINE_KIND_CATVOD] = '猫源配置线路';
+    titles[LINE_KIND_HIKER] = '海阔独立线路（仅显示该规则源，不与其他线路混合）';
+
+    const kw: string = this.lineSwitchKeyword.trim().toLowerCase();
+    const groups: LineSwitchGroup[] = [];
+    for (const k of keys) {
+      const lines: ConfigLine[] = [];
+      for (const l of this.configLines) {
+        if (this.lineKindGroupKey(l.kind) !== k) continue;
+        if (kw.length > 0 && l.name.toLowerCase().indexOf(kw) < 0
+          && l.url.toLowerCase().indexOf(kw) < 0
+          && lineKindLabel(l.kind).toLowerCase().indexOf(kw) < 0) continue;
+        lines.push(l);
+      }
+      if (lines.length > 0) groups.push({ key: k, title: titles[k], lines: lines });
+    }
+    this.lineSwitchGroups = groups;
   }
 
   private isLineActive(item: ConfigLine): boolean {
@@ -1427,6 +1498,11 @@ struct SettingsPage {
 
   openHistoryDialog(): void {
     this.closeOtherPopups('history');
+    // 默认落在当前激活线路所属类型 TAB，先显示自己类型的线路
+    this.lineSwitchTab = this.activeLineKind === LINE_KIND_HIKER ? LINE_KIND_HIKER
+      : this.activeLineKind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : LINE_KIND_TVBOX;
+    this.lineSwitchKeyword = '';
+    this.refreshLineSwitchList();
     this.showHistoryDialog = true;
   }
 
@@ -3643,6 +3719,96 @@ struct SettingsPage {
     }
   }
 
+  /** 线路切换弹窗：按线路类型的 TAB 选项卡 */
+  @Builder
+  LineSwitchTabBar() {
+    Row() {
+      ForEach(this.lineSwitchTabs, (tab: LineSwitchTabItem) => {
+        Column() {
+          Text(tab.label + ' (' + tab.count + ')')
+            .fontSize(DS.smallFont(this.bp))
+            .fontColor(tab.key === this.lineSwitchTab ? Palette.accent() : Palette.textSecondary(this.isDark))
+            .fontWeight(tab.key === this.lineSwitchTab ? FontWeight.Medium : FontWeight.Normal)
+            .maxLines(1)
+          Row()
+            .width(tab.key === this.lineSwitchTab ? DS.indicatorWidth : 0)
+            .height(DS.indicatorHeight)
+            .borderRadius(DS.indicatorHeight / 2)
+            .backgroundColor(Palette.accent())
+            .margin({ top: 4 })
+        }
+        .layoutWeight(1)
+        .padding({ top: 4, bottom: 4 })
+        .accessibilityDescription(tab.label)
+        .stateStyles({ pressed: { opacity: 0.6 } })
+        .onClick(() => {
+          this.lineSwitchTab = tab.key;
+          this.refreshLineSwitchList();
+        })
+      }, (tab: LineSwitchTabItem): string => 'lstab_' + tab.key)
+    }
+    .width('100%')
+    .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
+    .margin({ bottom: 8 })
+  }
+
+  /** 线路切换弹窗：搜索框 + 类型 TAB + 分组线路列表 */
+  @Builder
+  LineSwitchContent() {
+    Column() {
+      TextInput({ text: this.lineSwitchKeyword, placeholder: '搜索线路名称或地址（当前 TAB 内过滤）' })
+        .type(InputType.Normal)
+        .width('100%')
+        .height(40)
+        .fontSize(13)
+        .fontColor(Palette.textPrimary(this.isDark))
+        .backgroundColor($r('app.color.comp_background_chip'))
+        .borderRadius(8)
+        .padding({ left: 10, right: 10 })
+        .onChange((val: string): void => {
+          this.lineSwitchKeyword = val;
+          this.refreshLineSwitchList();
+        })
+
+      this.LineSwitchTabBar()
+
+      if (this.lineSwitchGroups.length > 0) {
+        Scroll() {
+          Column() {
+            ForEach(this.lineSwitchGroups, (grp: LineSwitchGroup) => {
+              Column({ space: 6 }) {
+                Text(grp.title + ' · ' + grp.lines.length + ' 条')
+                  .fontSize(12)
+                  .fontColor(grp.key === LINE_KIND_HIKER ? Palette.accent() : Palette.textSecondary(this.isDark))
+                  .width('100%')
+                  .margin({ top: 4, bottom: 2 })
+                ForEach(grp.lines, (item: ConfigLine) => {
+                  this.LineSwitchRow(item)
+                }, (item: ConfigLine): string => 'lsw_' + item.kind + '_' + item.url)
+              }
+              .width('100%')
+            }, (grp: LineSwitchGroup): string => 'lswgrp_' + grp.key)
+          }
+          .width('100%')
+        }
+        .height(320)
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring)
+        .margin({ bottom: 8 })
+      } else {
+        Column() {
+          Text(this.lineSwitchKeyword.length > 0 ? '当前类型下没有匹配的线路' : '该类型暂无线路')
+            .fontSize(13)
+            .fontColor(Palette.textTertiary(this.isDark))
+        }
+        .width('100%')
+        .height(220)
+        .justifyContent(FlexAlign.Center)
+      }
+    }
+    .width('100%')
+  }
+
   /** 线路切换列表行：显示类型标签，海阔与配置线路分区展示 */
   @Builder
   LineSwitchRow(item: ConfigLine) {
@@ -5274,46 +5440,17 @@ struct SettingsPage {
               onClose: () => { this.showHistoryDialog = false; }
             }) {
               Column() {
-                    Text('共 ' + this.configLines.length + ' 条线路（海阔独立线路 ' + this.hikerLines.length + ' 条），点击切换；可编辑名称')
-                      .fontSize(12)
-                      .fontColor(Palette.textSecondary(this.isDark))
-                      .margin({ bottom: 12 })
+                this.LineSwitchContent()
+                Text('共 ' + this.configLines.length + ' 条线路（海阔独立线路 ' + this.hikerLines.length + ' 条），点击线路直接切换；可编辑或删除')
+                  .fontSize(11)
+                  .fontColor(Palette.textTertiary(this.isDark))
+                  .width('100%')
+                  .margin({ bottom: 6 })
 
-                    if (this.configLines.length > 0) {
-                      Scroll() {
-                        Column() {
-                          if (this.hikerLines.length > 0) {
-                            Text('海阔独立线路（仅显示该规则源，不与其他线路混合）')
-                              .fontSize(12)
-                              .fontColor(Palette.accent())
-                              .width('100%')
-                              .margin({ top: 4, bottom: 6 })
-                            ForEach(this.hikerLines, (item: ConfigLine) => {
-                              this.LineSwitchRow(item)
-                            }, (item: ConfigLine): string => 'hiker_line_' + item.url)
-                          }
-
-                          if (this.configLinesOnly.length > 0) {
-                            Text('配置线路（TVBox / 猫源）')
-                              .fontSize(12)
-                              .fontColor(Palette.textSecondary(this.isDark))
-                              .width('100%')
-                              .margin({ top: 10, bottom: 6 })
-                            ForEach(this.configLinesOnly, (item: ConfigLine) => {
-                              this.LineSwitchRow(item)
-                            }, (item: ConfigLine): string => 'config_line_' + item.url)
-                          }
-                        }
-                      }
-                      .height(360)
-                      .margin({ bottom: 12 })
-                    }
-
-                    Button('关闭')
-                      .btnSecondarySettings(this.bp, this.isDark)
-                      .width('100%')
-                      .margin({ top: 14 })
-                      .onClick(() => { this.showHistoryDialog = false; })
+                Button('关闭')
+                  .btnSecondarySettings(this.bp, this.isDark)
+                  .width('100%')
+                  .onClick(() => { this.showHistoryDialog = false; })
               }
               .width('100%')
             }
