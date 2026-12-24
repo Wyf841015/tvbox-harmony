@@ -518,6 +518,7 @@ public class HikerRuntime {
     /** C9: $.require / $.exports / storage0（在 Hikerurl.js 插件之后注入） */
     private static final String PLUGIN_EXT =
         "$.exports = {};\n" +
+        "$.importParam = undefined;\n" +
         "$.__cache = {};\n" +
         "$.require = function(path, importParam) {\n" +
         "  var key = String(path == null ? '' : path);\n" +
@@ -534,9 +535,10 @@ public class HikerRuntime {
         "    code = __hiker('requireRemote', key, importParam);\n" +
         "  }\n" +
         "  if (code === null || code === undefined || code === '') { $.__cache[cacheKey] = {}; return {}; }\n" +
-        "  var prev = $.exports;\n" +
+        "  var prev = $.exports, prevParam = $.importParam;\n" +
         "  var exp = {};\n" +
         "  $.exports = exp;\n" +
+        "  $.importParam = importParam;\n" +
         "  $.__cache[cacheKey] = exp;\n" +
         "  try {\n" +
         "    if (typeof __hikerJavaCompat === 'function') {\n" +
@@ -548,10 +550,16 @@ public class HikerRuntime {
         "    exp = $.exports;\n" +
         "  } finally {\n" +
         "    $.exports = prev;\n" +
+        "    $.importParam = prevParam;\n" +
         "  }\n" +
         "  if (exp === null || exp === undefined) exp = {};\n" +
         "  $.__cache[cacheKey] = exp;\n" +
         "  return exp;\n" +
+        "};\n" +
+        "$.importRequire = function(path, importParam, scope) {\n" +
+        "  var m = $.require(path, importParam), dst = scope || $.hiker;\n" +
+        "  if (m && typeof m === 'object') for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) dst[k] = m[k];\n" +
+        "  return m;\n" +
         "};\n" +
         "function require(c, options, version) {\n" +
         "  var key = String(c == null ? '' : c);\n" +

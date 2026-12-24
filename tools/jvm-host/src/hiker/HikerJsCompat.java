@@ -113,7 +113,8 @@ public final class HikerJsCompat {
 
     public static String transform(String js) {
         if (js == null || js.isEmpty()) return js == null ? "" : js;
-        if (js.indexOf('`') < 0 && js.indexOf("eval") < 0 && !looksLikeShorthand(js)) return js;
+        if (js.indexOf('`') < 0 && js.indexOf("eval") < 0 && js.indexOf("catch") < 0
+            && !looksLikeShorthand(js)) return js;
         Scanner sc = new Scanner(js);
         StringBuilder out = new StringBuilder(js.length() + 64);
         Deque<Boolean> objStack = new ArrayDeque<Boolean>();
@@ -165,9 +166,14 @@ public final class HikerJsCompat {
                     && !KEYWORDS.contains(id) && (",".equals(next) || "}".equals(next));
                 boolean isDirectEval = "eval".equals(id) && "(".equals(next)
                     && !rawEval && !".".equals(prev) && !"function".equals(prev);
+                boolean isOptionalCatch = "catch".equals(id) && "{".equals(next)
+                    && !".".equals(prev);
                 if (isDirectEval) {
                     out.append("/*RAW*/eval(__hiker('compat', String(");
                     pendingEval = true;
+                } else if (isOptionalCatch) {
+                    // Rhino 1.7.13 不支持 ES2019 catch {} 可选绑定
+                    out.append("catch (e)");
                 } else if (isObjKey) {
                     out.append(id).append(": ").append(id);
                 } else {
@@ -368,36 +374,24 @@ public final class HikerJsCompat {
             StringBuilder parts = new StringBuilder("\"\"");
             StringBuilder lit = new StringBuilder();
             while (pos < s.length()) {
-                char c = s.charAt(pos++);
+                char c = s.charAt(pos);
                 if (c == '`') {
+                    pos++;
                     if (lit.length() > 0) appendPart(parts, lit.toString());
                     return parts.toString();
                 }
-                if (c == '$' && peek() == '{') {
-                    pos++; // '{'
+                if (c == '$' && pos + 1 < s.length() && s.charAt(pos + 1) == '{') {
+                    pos += 2;
                     if (lit.length() > 0) {
                         appendPart(parts, lit.toString());
                         lit.setLength(0);
                     }
-                    int depth = 1;
-                    int exprStart = pos;
-                    while (pos < s.length() && depth > 0) {
-                        char e = s.charAt(pos++);
-                        if (e == '\'' || e == '"') {
-                            readString();
-                        } else if (e == '`') {
-                            readTemplate();
-                        } else if (e == '{') {
-                            depth++;
-                        } else if (e == '}') {
-                            depth--;
-                        }
-                    }
-                    String expr = s.substring(exprStart, Math.max(exprStart, pos - 1));
+                    String expr = readTemplateExpr();
                     parts.append(" + (").append(transform(expr)).append(")");
                     continue;
                 }
-                if (c == '\\' && pos < s.length()) {
+                if (c == '\\' && pos + 1 < s.length()) {
+                    pos++;
                     char e = s.charAt(pos++);
                     switch (e) {
                         case 'n': lit.append('\n'); break;
@@ -431,10 +425,45 @@ public final class HikerJsCompat {
                     }
                 } else {
                     lit.append(c);
+                    pos++;
                 }
             }
             if (lit.length() > 0) appendPart(parts, lit.toString());
             return parts.toString();
+        }
+
+        /** 扫描 ${...} 表达式，正确跳过字符串/嵌套模板/注释，pos 停在 '}' 之后 */
+        private String readTemplateExpr() {
+            int start = pos;
+            int brace = 1;
+            int paren = 0;
+            while (pos < s.length() && brace > 0) {
+                char e = s.charAt(pos);
+                if (e == '\'' || e == '"') {
+                    readString();
+                } else if (e == '`') {
+                    readTemplate();
+                } else if (e == '/' && pos + 1 < s.length() && s.charAt(pos + 1) == '/') {
+                    readLineComment();
+                } else if (e == '/' && pos + 1 < s.length() && s.charAt(pos + 1) == '*') {
+                    readBlockComment();
+                } else if (e == '{') {
+                    brace++;
+                    pos++;
+                } else if (e == '}') {
+                    brace--;
+                    pos++;
+                } else if (e == '(') {
+                    paren++;
+                    pos++;
+                } else if (e == ')') {
+                    if (paren > 0) paren--;
+                    pos++;
+                } else {
+                    pos++;
+                }
+            }
+            return s.substring(start, Math.max(start, pos - 1));
         }
 
         private static void appendPart(StringBuilder parts, String lit) {
