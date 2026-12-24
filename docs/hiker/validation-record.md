@@ -83,3 +83,16 @@
 - `SettingsPage.ets`：配置地址弹窗新增「源类型（自动识别 / TVBox / 猫源 / 海阔）」；海阔单独输入时导入并激活为独立线路，禁止与 TVBox/猫源混填；「线路切换」分区显示「海阔独立线路」与「配置线路（TVBox / 猫源）」，并带类型标签与激活高亮；导入海阔规则自动创建并激活独立线路，删除海阔线路同步删规则。
 - 离线验证：`detectConfigLineKind` / `createConfigLine` 10/10 通过；ArkTS 编译通过（`CompileArkTS` 0 error）。
 - 当前阻塞：D 盘空间被后台进程持续占满（仅约 114MB 可用），签名阶段 `SignHap` 报 `Write zip file failed`，签名 HAP 与真机验收待磁盘空间恢复后继续。为避免数据丢失，已将本任务产生的临时参考克隆/旧备份/旧测试副本移至 `C:/Users/hananyinong/AppData/Local/Temp/`（`_ref_hikerview`、`tvbox-harmony-backup-20261221`、`tvbox-harmony-remote-test`、`entry-default-unsigned.hap`），未删除任何用户个人文件。
+
+### 8.1 真机验收结果（设备 4DT0224C18033421，版本 0.10.1 / 10010000）
+
+D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本地提交 `7eda886`、`90e4856`，均不推送）：
+
+1. **配置地址源类型选择**：数据页「配置地址」弹窗新增「源类型」四项（自动识别 / TVBox / 猫源 / 海阔），提示文案随选择实时更新；选择「猫源」并输入 `.js.md5` 时命名弹窗正确识别 `[猫源]` 且沿用原名称。
+2. **自动识别海阔云口令**：源类型保持「自动识别」，输入 `云6oooole/xxxxxx/vp9sc0mtmc7vdazk` 后正确识别为海阔，导入并激活独立线路；日志 `parseConfig: Hiker-only line key=hiker:41b29b45c6f701c7 count=1`、`loadHikerLine: sources=1`、`activateHikerLine: sources=1`，首页源 chip 显示「聚合影视」，首页 36 条数据。
+3. **手动指定「海阔」**：同样导入成功并激活独立线路，提示「海阔规则将作为独立线路导入并激活，不与其它线路混合」。
+4. **重启持久化（发现并修复缺陷）**：首次冷启动 15:44:24 正确加载 Hiker-only，15:44:29 被 `HomePage.refreshConfigInBackground` 的订阅后台刷新覆盖回 `nodejs_douban`。修复：`ApiConfig.loadConfigs` 与 `HomePage.refreshConfigInBackground` 在海阔独立线路激活时跳过订阅后台刷新（`7eda886`）；同时修复重启后设置页「配置地址」显示底层订阅 URL 的问题，改为显示 `activeHikerKey`（`90e4856`）。最终包冷启动日志确认：`parseConfig: Hiker-only ... count=1` → `loadHomeContent started, sourceKey=hiker:...` → `refreshConfigInBackground: 海阔独立线路已激活，跳过订阅刷新`，设置页显示 `hiker:41b29b45c6f701c7`。
+5. **线路互斥**：从海阔线路切回原猫源线路（`https://9280.kstore.space/ceshi/index.js.md5`）后，不再出现 `Hiker-only line` 日志，配置恢复为 96 个猫源源，全源检测「共 96 个源，已检测 96 个，成功 61 个，失败 35 个」，无 Hiker 源混入；首页恢复原「豆瓣首页」。
+6. **功能开关**：设置页「启用海阔规则」可正常开关，关闭后原 App 订阅行为不变，验收后已恢复为开启。
+
+未覆盖项：真机通话浮层会拦截屏幕中部点击，本次未逐条点开「线路切换」弹窗中的海阔独立线路分区及详情页/播放链；该分区渲染逻辑与海阔首页链路已通过布局/日志与离线 `JuheProbe`/`RealSampleTest`/`RuleTest` 验证，后续无通话干扰时可补点。
