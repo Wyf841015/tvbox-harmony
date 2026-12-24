@@ -668,3 +668,39 @@ PASS: 票根错误仅清理当前规则 mino_s / ay_items_v1 / dx_backup_v4_*，
 宿主类经 `JH=/d/HarmonyOS/jdk-17.0.2 bash tools/jvm-host/build-host.sh` 重编译，签名 HAP 经 DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 编译成功（`BUILD SUCCESSFUL in 48 s 393 ms`），真机 `4DT0224C18033421` 安装并启动 `com.wyf.tvbox` 正常，配置加载 `hiker:30ef7dea8325e349`（麦田影院）无崩溃。具体 4805 场景下的端到端恢复需在用户点播聚合影视影片时复验。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+#### G. 其他海阔源分类筛选缺失排查与通用 UI 筛选桥接
+
+针对「除聚合影视外，其他海阔源的分类筛选都没出现」，用 13 条真实云口令规则（云规则样本见 `%LOCALAPPDATA%\Temp\hiker-audit\cloud_rules\`）全量跑 `HikerRule.homeContent(true)` 审计，确认此前仅聚合影视与河豚输出 `filters`，其余 11 条为空。根因是多数小程序式海阔规则并不使用 `hs.getCategoryZones / _pd().categories` 结构化接口，而是把分类与筛选渲染成 `scroll_button / flex_button / icon_*` 过程式按钮行，宿主 `filterContentItems()` 将这些按钮过滤后只输出空 `filters`，首页分类栏则退化为「首页 / 分类 / 热榜」等导航按钮。
+
+实现（不按规则名硬编码、D3 沙箱边界不变）：
+
+- `HikerRule` 新增 `HikerUiOption / HikerUiGroup` 与 `HikerCategorySchema.uiGroups / uiContextAction`；
+- `probeUiFilterSchema()` 从规则渲染出的按钮 `@lazyRule=.js:` 动作中通用解析 `putMyVar(key, value)`（含闭包调用实参），同键多值归为一个筛选组，过滤 `navtitle` 导航切换键与「收藏」等无意义项；
+- 主分类组按 key/名称评分自动选出并映射为 `hiker_cate:<value>` 真实 TVBox 分类，其余组映射为下拉 `filters`（分类 / 地区 / 年份 / 排序 / 语言）；
+- 存在「分类」导航时额外采集一次该页按钮并合入，记录 `uiContextAction`；探测结束通过 `HikerSession.snapshotProcessVars() / restoreProcessVars()` 恢复进程变量，不污染首页状态；
+- `categoryUiFilterContent()` 回放分类与下拉选项对应的状态写入动作后重新执行规则渲染，输出筛选后的视频列表。
+
+13 条真实规则回归审计（宿主 `build-host.sh` 编译 + `RuleFilterAudit`）：
+
+```text
+麦田影院     class=5  list=27  filters=（源站分类页当前触发人机验证）
+Y5影院       class=6  list=85  filters=hiker_cate:*={排序2}
+皮皮驴       class=5  list=80  filters=
+275听书      class=4  list=20  filters=
+4K影视       class=4  list=37  filters=（复杂模块内状态，未走 putMyVar 按钮）
+辉煌影视     class=24 list=12  filters=（navClasses 兜底）
+奇优影院     class=5  list=26  filters=
+河豚4K       class=2  list=0   filters=（navClasses 兜底）
+咸鱼影视     class=2  list=24  filters=（navClasses 兜底）
+疯狂影视     class=16 list=125 filters=（navClasses 兜底）
+聚合影视     class=6  list=24  filters=hiker_cate:23/24/25/26/9/27={类型5,分类19,地区9,语言7,年份8,排序3}
+青花瓷影视   class=6  list=65  filters=hiker_cate:*={排序2}
+河豚         class=4  list=36  filters=hiker_cate:movie/series/variety/anime={类型15,地区12,年份11,排序3}
+```
+
+功能探针 `UiFilterRunProbe` 验证筛选可执行：Y5影院选「电视剧 + 最热」返回 24 条剧集（`vod_remarks` 含评分），4K影视选「剧集」返回 21 条。麦田影院分类页实测触发源站人机验证提示，属上游反爬，非解析缺陷；河豚4K / 咸鱼 / 疯狂 / 辉煌等规则按钮动作不采用 `putMyVar`，仍保持 `navClasses` 兜底不退化。
+
+离线单测 `SecurityTest / CompatTest / CryptoTest / RuntimeTest / ParserTest / SelectorTest / StoreTest / ModuleTest / HttpTest` 9 套全部通过；DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 签名编译成功（`BUILD SUCCESSFUL in 47 s 167 ms`），真机 `4DT0224C18033421` 安装启动正常，当前海阔线路 `hiker:c567f1e08adc5e50`（疯狂影视）首页 `sortList=16 videoList=125`，无崩溃。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。

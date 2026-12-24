@@ -36,6 +36,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * C11/D1: 海阔视界规则 → TVBox/CatVod Spider 桥接。
@@ -101,15 +103,43 @@ public class HikerRule extends Spider {
         }
     }
 
+    /** 规则内 UI 筛选按钮的一个可选项：[value, label, actionJs] */
+    private static final class HikerUiOption {
+        final String value;
+        final String label;
+        final String action;
+        HikerUiOption(String value, String label, String action) {
+            this.value = value;
+            this.label = label;
+            this.action = action;
+        }
+    }
+
+    /** 规则内同一状态键的一组 UI 筛选按钮（由 scroll_button / flex_button / icon_* 通用提取） */
+    private static final class HikerUiGroup {
+        final String key;
+        final String name;
+        final boolean primary;
+        final List<HikerUiOption> options = new ArrayList<HikerUiOption>();
+        HikerUiGroup(String key, String name, boolean primary) {
+            this.key = key;
+            this.name = name;
+            this.primary = primary;
+        }
+    }
+
     /** 从规则自身子页面解析出的真实分类分区与筛选配置 */
     private static final class HikerCategorySchema {
         final List<String[]> zones = new ArrayList<String[]>(); // [type_id, type_name]
         final List<HikerFilterGroup> groups = new ArrayList<HikerFilterGroup>();
         /** 小程序式规则内下拉筛选：TVBox 筛选 key -> 规则状态 key */
         final List<String[]> rowFilterKeys = new ArrayList<String[]>();
+        /** 规则内 UI 按钮提取的分类/筛选组：主组作为 zones，其余作为下拉 filters */
+        final List<HikerUiGroup> uiGroups = new ArrayList<HikerUiGroup>();
         String defaultChannel = "电影";
         String rowModule = "";
         String rowStateKey = "";
+        String uiContextAction = "";
 
         boolean available() {
             return !zones.isEmpty();
@@ -117,6 +147,10 @@ public class HikerRule extends Spider {
 
         boolean useRowFilters() {
             return !rowFilterKeys.isEmpty() && !rowModule.isEmpty();
+        }
+
+        boolean useUiFilters() {
+            return !uiGroups.isEmpty();
         }
 
         boolean hasZone(String id) {
@@ -281,7 +315,7 @@ public class HikerRule extends Spider {
             List<HikerItem> items = runListRule(model.getFindRule(), url, "home", 1, "", "", classUrl, paramsJson());
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             List<HikerItem> navItems = extractNavItems(items);
-            HikerCategorySchema schema = categorySchema();
+            HikerCategorySchema schema = categorySchema(items, navItems);
             if (schema.available()) {
                 // 小程序式规则优先使用规则自身真实分类筛选（平台/类型/分类/地区/语言/年份/排序），
                 // 首页导航按钮（含收藏、搜索等无内容项）不再冒充 TVBox 分类。
@@ -431,6 +465,10 @@ public class HikerRule extends Spider {
      * 解析结果仅读取 getCategoryZones()/getCategoryFilters()，不写入规则变量，避免污染首页状态。
      */
     private HikerCategorySchema categorySchema() {
+        return categorySchema(null, null);
+    }
+
+    private HikerCategorySchema categorySchema(List<HikerItem> homeItems, List<HikerItem> navItems) {
         String key = navActionKey();
         HikerCategorySchema cached = CATEGORY_SCHEMAS.get(key);
         if (cached != null) return cached;
@@ -441,6 +479,7 @@ public class HikerRule extends Spider {
             return schema;
         }
         if (ruleJson.isEmpty() || (!ruleJson.contains("getCategoryZones") && !ruleJson.contains("CategoryFilter"))) {
+            probeUiFilterSchema(schema, homeItems, navItems);
             CATEGORY_SCHEMAS.put(key, schema);
             return schema;
         }
@@ -499,6 +538,7 @@ public class HikerRule extends Spider {
             }
         } catch (Exception ignored) {
         }
+        if (!schema.available()) probeUiFilterSchema(schema, homeItems, navItems);
         CATEGORY_SCHEMAS.put(key, schema);
         return schema;
     }
@@ -606,6 +646,236 @@ public class HikerRule extends Spider {
         }
     }
 
+    /**
+     * 通用探测规则内过程式 UI 分类/筛选按钮（scroll_button / flex_button / icon_*）：
+     * 从按钮 @lazyRule/@rule 中解析 putMyVar(key, value) 状态动作，同键多值归为一组；
+     * 主组映射为 TVBox 分类，其余组映射为下拉筛选，点击时回放对应动作并重跑规则渲染。
+     * 不依赖规则名或上游业务 API，保持 D3 沙箱边界不变。
+     */
+    private void probeUiFilterSchema(HikerCategorySchema schema, List<HikerItem> homeItems,
+                                     List<HikerItem> navItems) {
+        if (ruleJson.isEmpty() || model == null) return;
+        List<HikerItem> pageItems = homeItems;
+        String contextAction = "";
+        if (pageItems == null || pageItems.isEmpty()) {
+            pageItems = runHomeItems(1, "", "");
+        }
+        List<HikerUiGroup> groups = extractUiGroups(pageItems);
+        // 存在「分类」导航时始终采集一次其页内筛选按钮，合并到首页采集结果
+        if (navItems != null) {
+            for (HikerItem nav : navItems) {
+                String title = cleanNavTitle(nav.title);
+                if (!title.contains("分类") && !title.contains("频道")) continue;
+                String action = stripRefresh(uiActionFromUrl(nav.url == null ? "" : nav.url));
+                if (action.isEmpty()) continue;
+                Map<String, String> saved = saveUiVars(action);
+                try {
+                    runJsRule(action, "hiker://empty##cate##1", "home", 1, "", "", "", paramsJson());
+                    List<HikerItem> cateItems = runHomeItems(1, title, "");
+                    List<HikerUiGroup> cateGroups = extractUiGroups(cateItems);
+                    if (!cateGroups.isEmpty()) {
+                        mergeUiGroups(groups, cateGroups);
+                        contextAction = action;
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    restoreUiVars(saved);
+                }
+                break;
+            }
+        }
+        if (groups.isEmpty()) return;
+        int primary = 0;
+        int best = -1;
+        for (int i = 0; i < groups.size(); i++) {
+            int score = uiPrimaryScore(groups.get(i));
+            if (score > best) { best = score; primary = i; }
+        }
+        HikerUiGroup main = groups.remove(primary);
+        for (HikerUiOption opt : main.options) {
+            if (!schema.hasZone(opt.value)) schema.zones.add(new String[]{opt.value, opt.label});
+        }
+        if (!main.options.isEmpty()) schema.defaultChannel = main.options.get(0).label;
+        schema.uiContextAction = contextAction;
+        schema.uiGroups.add(new HikerUiGroup(main.key, main.name, true));
+        schema.uiGroups.get(0).options.addAll(main.options);
+        for (HikerUiGroup g : groups) {
+            schema.uiGroups.add(g);
+            String key = uiFilterKey(g.key, g.name);
+            List<String[]> opts = new ArrayList<String[]>();
+            for (HikerUiOption opt : g.options) opts.add(new String[]{opt.value, opt.label});
+            addFilterGroup(schema.groups, key, g.name, "", opts, false);
+        }
+    }
+
+    private List<HikerItem> runHomeItems(int page, String className, String classUrl) {
+        try {
+            String url = HikerSelector.parsePageClassUrl(model.getUrl(), page, classUrl, "", "", "", "");
+            return runListRule(model.getFindRule(), url, "home", page, "", className, classUrl, paramsJson());
+        } catch (Exception ignored) {
+            return new ArrayList<HikerItem>();
+        }
+    }
+
+    private static String uiActionFromUrl(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        int idx = raw.indexOf("@lazyRule=");
+        if (idx < 0) idx = raw.indexOf("@rule=");
+        if (idx < 0) return "";
+        String rest = raw.substring(idx);
+        if (rest.startsWith("@lazyRule=")) rest = rest.substring("@lazyRule=".length());
+        else if (rest.startsWith("@rule=")) rest = rest.substring("@rule=".length());
+        if (rest.startsWith(".js:")) rest = rest.substring(4);
+        else if (rest.startsWith("js:")) rest = rest.substring(3);
+        else return "";
+        return rest.trim();
+    }
+
+    /** 去掉 refreshPage(...) 副作用，仅保留状态写入动作 */
+    private static String stripRefresh(String js) {
+        if (js == null || js.isEmpty()) return "";
+        return js.replaceAll("refreshPage\\s*\\([^)]*\\)", ";").trim();
+    }
+
+    private static final Pattern UI_PUT_VAR = Pattern.compile(
+        "(?:putMyVar|setMyVar)\\s*\\(\\s*['\"]([^'\"]+)['\"]\\s*,\\s*([^);]+)\\)");
+    private static final Pattern UI_CALL_ARG = Pattern.compile(
+        "\\)\\s*\\(\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'([^']*)'|([^)]*?))\\s*\\)\\s*$");
+
+    /** 从按钮动作 JS 中解析 (状态键, 状态值, 可执行动作) */
+    private static String[] parseUiButtonAction(String js) {
+        if (js == null || js.isEmpty()) return null;
+        Matcher pm = UI_PUT_VAR.matcher(js);
+        if (!pm.find()) return null;
+        String key = pm.group(1).trim();
+        String raw = pm.group(2).trim();
+        String val = "";
+        if (raw.length() >= 2 && (raw.startsWith("\"") && raw.endsWith("\"")
+            || raw.startsWith("'") && raw.endsWith("'"))) {
+            val = raw.substring(1, raw.length() - 1);
+        } else if (raw.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+            Matcher cm = UI_CALL_ARG.matcher(js.trim());
+            if (cm.find()) {
+                val = firstNonEmpty(cm.group(1), cm.group(2), cm.group(3)).trim();
+                if (val.startsWith("\"") || val.startsWith("'")) {
+                    val = val.length() >= 2 ? val.substring(1, val.length() - 1) : "";
+                }
+            }
+        } else {
+            return null;
+        }
+        if (key.isEmpty() || val.isEmpty() || "全部".equals(val)) return null;
+        return new String[]{key, val, stripRefresh(js)};
+    }
+
+    private static void mergeUiGroups(List<HikerUiGroup> target, List<HikerUiGroup> extra) {
+        for (HikerUiGroup g : extra) {
+            HikerUiGroup found = null;
+            for (HikerUiGroup t : target) if (t.key.equals(g.key)) { found = t; break; }
+            if (found == null) {
+                target.add(g);
+            } else {
+                for (HikerUiOption o : g.options) {
+                    boolean exists = false;
+                    for (HikerUiOption e : found.options) if (e.value.equals(o.value)) { exists = true; break; }
+                    if (!exists) found.options.add(o);
+                }
+            }
+        }
+    }
+
+    private static List<HikerUiGroup> extractUiGroups(List<HikerItem> items) {
+        List<HikerUiGroup> out = new ArrayList<HikerUiGroup>();
+        if (items == null) return out;
+        HikerUiGroup current = null;
+        String lastLabel = "";
+        for (HikerItem it : items) {
+            if (it == null) { current = null; lastLabel = ""; continue; }
+            String ct = lower(it.colType);
+            boolean button = ct.equals("scroll_button") || ct.equals("flex_button") || ct.startsWith("icon_");
+            if (!button) {
+                String text = cleanNavTitle(it.title);
+                if (!text.isEmpty() && text.length() <= 12) lastLabel = text;
+                current = null;
+                continue;
+            }
+            String[] parsed = parseUiButtonAction(uiActionFromUrl(it.url));
+            if (parsed == null) { current = null; continue; }
+            String key = parsed[0];
+            String val = parsed[1];
+            String action = parsed[2];
+            String label = cleanNavTitle(it.title).replaceFirst("^[●•·✓✔√\\s]+", "").trim();
+            if (label.isEmpty() || action.isEmpty() || isMeaninglessNavTitle(label)) {
+                current = null;
+                continue;
+            }
+            if (current == null || !current.key.equals(key)) {
+                current = null;
+                for (HikerUiGroup g : out) {
+                    if (g.key.equals(key)) { current = g; break; }
+                }
+                if (current == null) {
+                    String name = uiGroupName(key, lastLabel);
+                    if (name.isEmpty()) continue;
+                    current = new HikerUiGroup(key, name, false);
+                    out.add(current);
+                }
+            }
+            boolean exists = false;
+            for (HikerUiOption o : current.options) if (o.value.equals(val)) { exists = true; break; }
+            if (!exists) current.options.add(new HikerUiOption(val, label, action));
+        }
+        List<HikerUiGroup> valid = new ArrayList<HikerUiGroup>();
+        for (HikerUiGroup g : out) {
+            String k = g.key.toLowerCase(Locale.ROOT);
+            if (k.contains("nav") || "频道".equals(g.name)) continue;
+            if (g.options.size() >= 2) valid.add(g);
+        }
+        return valid;
+    }
+
+    private static String uiGroupName(String key, String lastLabel) {
+        String k = key.toLowerCase(Locale.ROOT);
+        if (k.contains("type") || k.contains("cls") || k.contains("cate")) return "分类";
+        if (k.contains("area")) return "地区";
+        if (k.contains("year")) return "年份";
+        if (k.contains("sort")) return "排序";
+        if (k.contains("lang")) return "语言";
+        if (k.contains("nav")) return "频道";
+        if (!lastLabel.isEmpty() && lastLabel.length() <= 4
+            && !lastLabel.matches(".*(首页|分类|热榜|搜索|收藏|最新|更多|榜单).*")) return lastLabel;
+        return "";
+    }
+
+    private static int uiPrimaryScore(HikerUiGroup g) {
+        String k = g.key.toLowerCase(Locale.ROOT);
+        String n = g.name;
+        int score = 0;
+        if (k.contains("subtype") || k.contains("type") || k.contains("cls")
+            || k.contains("cate") || k.contains("channel")) score += 5;
+        if (n.contains("分类") || n.contains("类型") || n.contains("频道")) score += 3;
+        if (g.options.size() >= 3) score += 1;
+        return score;
+    }
+
+    private static String uiFilterKey(String key, String name) {
+        if (name.contains("分类") || name.contains("类型")) return FILTER_KEY_CLASS;
+        if (name.contains("地区")) return FILTER_KEY_AREA;
+        if (name.contains("年份")) return FILTER_KEY_YEAR;
+        if (name.contains("排序")) return FILTER_KEY_SORT;
+        if (name.contains("语言")) return FILTER_KEY_LANG;
+        if (name.contains("频道")) return FILTER_KEY_CHANNEL;
+        return key;
+    }
+
+    private static Map<String, String> saveUiVars(String js) {
+        return HikerSession.snapshotProcessVars();
+    }
+
+    private static void restoreUiVars(Map<String, String> saved) {
+        HikerSession.restoreProcessVars(saved);
+    }
+
     private static String rowGroupKey(String label, String stateProp) {
         if (label.contains("类型") || label.contains("分类")) return FILTER_KEY_CLASS;
         if (label.contains("地区")) return FILTER_KEY_AREA;
@@ -621,6 +891,7 @@ public class HikerRule extends Spider {
         String zoneId = tid.substring(CATE_PREFIX.length()).trim();
         if (!schema.available() || !schema.hasZone(zoneId)) return emptyList(page);
         if (schema.useRowFilters()) return categoryRowFilterContent(schema, zoneId, page, extend);
+        if (schema.useUiFilters()) return categoryUiFilterContent(schema, zoneId, page, extend);
         HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
         String channel = firstNonEmpty(ext.get(FILTER_KEY_CHANNEL), schema.defaultChannel);
         String cls = firstNonEmpty(ext.get(FILTER_KEY_CLASS));
@@ -687,6 +958,35 @@ public class HikerRule extends Spider {
             List<HikerItem> items = runJsRule(js, "hiker://empty##cate##" + page, "home", page,
                 "", "", CATE_PREFIX + zoneId, paramsJson());
             return listJson(items, page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    /** 规则内 UI 按钮筛选：回放分类与筛选项对应的状态写入动作，再重新渲染规则列表 */
+    private String categoryUiFilterContent(HikerCategorySchema schema, String zoneId, int page,
+                                           HashMap<String, String> extend) {
+        HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
+        StringBuilder js = new StringBuilder();
+        if (!schema.uiContextAction.isEmpty()) js.append(schema.uiContextAction).append(";");
+        for (HikerUiGroup g : schema.uiGroups) {
+            String selected = g.primary ? zoneId : firstNonEmpty(ext.get(uiFilterKey(g.key, g.name)));
+            if (selected.isEmpty()) continue;
+            for (HikerUiOption opt : g.options) {
+                if (selected.equals(opt.value)) {
+                    js.append(opt.action).append(";");
+                    break;
+                }
+            }
+        }
+        try {
+            String act = js.toString().trim();
+            if (!act.isEmpty()) {
+                runJsRule(act, "hiker://empty##cate##" + page, "home", page,
+                    "", "", CATE_PREFIX + zoneId, paramsJson());
+            }
+            List<HikerItem> items = runHomeItems(page, "", "");
+            return listJson(filterContentItems(items), page);
         } catch (Exception e) {
             return emptyList(page);
         }

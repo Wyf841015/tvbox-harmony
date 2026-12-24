@@ -75,6 +75,21 @@ public class HikerSession {
         return PROCESS_VARS.size();
     }
 
+    /** 快照与恢复进程级变量（宿主探测规则内 UI 筛选时避免污染首页状态，不暴露给规则 JS） */
+    public static Map<String, String> snapshotProcessVars() {
+        synchronized (PROCESS_VARS) {
+            return new LinkedHashMap<String, String>(PROCESS_VARS);
+        }
+    }
+
+    public static void restoreProcessVars(Map<String, String> snapshot) {
+        if (snapshot == null) return;
+        synchronized (PROCESS_VARS) {
+            PROCESS_VARS.clear();
+            PROCESS_VARS.putAll(snapshot);
+        }
+    }
+
     /** 列出当前规则的进程级变量名（去掉 ruleTitle@ 前缀），对齐手册 listMyVarKeys */
     public static String listProcessVarKeys(String ruleTitle) {
         String prefix = (ruleTitle == null ? "" : ruleTitle) + "@";
