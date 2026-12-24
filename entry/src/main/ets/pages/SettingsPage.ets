@@ -63,8 +63,9 @@ import { isPythonNativeStarted, pythonModeLabel } from '../api/PythonRuntime';
 import { APP_ICONS, applyAppIcon, getIconById, isAlternateIconSupported, DEFAULT_ICON_ID, IconItem } from '../utils/AppIconManager';
 import { resetAppDataSelective } from '../utils/AppReset';
 import {
-  HIKER_FEATURE_KEY, HikerImportResult, HikerIndexEntry, deleteHikerRule,
-  isHikerRulesEnabledSync, importHikerCloudCode, importHikerRuleText, loadHikerIndex
+  HIKER_FEATURE_KEY, HikerImportResult, HikerIndexEntry, HikerBatchImportResult, deleteHikerRule,
+  isHikerRulesEnabledSync, importHikerCloudCode, importHikerRuleText, loadHikerIndex,
+  extractHikerCloudCodes, batchImportHikerCloudCodes
 } from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
@@ -367,6 +368,8 @@ struct SettingsPage {
 
   // 弹窗内输入临时值
   @State inputConfigUrl: string = '';
+  @State hikerBatchImporting: boolean = false;
+  @State hikerBatchProgress: string = '';
   @State inputLiveUrl: string = '';
   @State liveHistoryList: string[] = [];
   @State historyList: string[] = [];
@@ -1410,7 +1413,7 @@ struct SettingsPage {
 
   private configInputPlaceholder(): string {
     if (this.inputConfigKind === LINE_KIND_HIKER) {
-      return '粘贴海阔云口令（云6oooole/xxxxxx/<id>）、base64 口令或 rule.json；导入后作为独立线路切换';
+      return '粘贴海阔云口令（可多行批量，云6oooole/xxxxxx/<id>）、base64 口令或 rule.json；点「批量导入海阔口令」一次全部加入线路';
     }
     if (this.inputConfigKind === LINE_KIND_CATVOD) {
       return '输入猫源地址（.js.md5 或 .js），将启动猫源 Node 运行时（最多 10 条）';
@@ -1706,6 +1709,10 @@ struct SettingsPage {
   private validateConfigInput(raw: string): string {
     const parts: string[] = normalizeConfigAddress(raw).split('\n').map((s: string): string => s.trim()).filter((s: string): boolean => s.length > 0);
     if (parts.length === 0) return '';
+    const hikerCodes: number = extractHikerCloudCodes(raw).length;
+    if (hikerCodes > 1 && this.inputConfigKind !== LINE_KIND_TVBOX && this.inputConfigKind !== LINE_KIND_CATVOD) {
+      return '检测到 ' + hikerCodes + ' 条海阔云口令，请点「批量导入海阔口令」一次全部加入线路';
+    }
     if (parts.length > 10) return '最多 10 条地址，当前 ' + parts.length + ' 条';
     for (let i = 0; i < parts.length; i++) {
       const u: string = parts[i];
@@ -1832,7 +1839,10 @@ struct SettingsPage {
     }
     if (effectiveKinds.indexOf(LINE_KIND_HIKER) >= 0) {
       if (urls.length > 1 || effectiveKinds.some((k: string): boolean => k !== LINE_KIND_HIKER)) {
-        promptAction.showToast({ message: '海阔规则需单独输入并作为独立线路，请勿与 TVBox / 猫源地址混填' } as ToastOptions);
+        const nCodes: number = extractHikerCloudCodes(raw).length;
+        promptAction.showToast({ message: nCodes > 1
+          ? ('检测到 ' + nCodes + ' 条海阔云口令，请点「批量导入海阔口令」一次全部加入线路')
+          : '海阔规则需单独输入并作为独立线路，请勿与 TVBox / 猫源地址混填' } as ToastOptions);
         return;
       }
       const hr: HikerImportResult = await this.importHikerInput(urls[0]);
@@ -2346,6 +2356,52 @@ struct SettingsPage {
       this.hikerImportResult = '导入失败：' + (e instanceof Error ? e.message : String(e));
     } finally {
       this.hikerImporting = false;
+    }
+  }
+
+  /** 配置地址弹窗：批量导入粘贴的全部海阔云口令，一次加入独立线路并自动去重，不切换当前播放线路 */
+  private async batchImportHikerCodes(): Promise<void> {
+    if (this.hikerBatchImporting) return;
+    const raw: string = this.inputConfigUrl;
+    const codes: number = extractHikerCloudCodes(raw).length;
+    if (codes === 0) {
+      this.inputUrlHint = '未识别到海阔云口令，请粘贴 云6oooole/xxxxxx/<id>（支持多行）';
+      promptAction.showToast({ message: this.inputUrlHint } as ToastOptions);
+      return;
+    }
+    this.hikerBatchImporting = true;
+    this.hikerBatchProgress = '正在导入 0/' + codes + ' 条…';
+    try {
+      const r: HikerBatchImportResult = await batchImportHikerCloudCodes(raw,
+        (done: number, total: number): void => {
+          this.hikerBatchProgress = '正在导入 ' + done + '/' + total + ' 条…';
+        });
+      this.hikerBatchProgress = '';
+      if (r.imported.length > 0 || r.duplicates.length > 0) {
+        this.setConfigLines(this.mergeHikerLines(this.configLines));
+        await saveConfigLines(this.configLines);
+        this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
+        this.historyEditList = this.historyList.slice();
+        const parts: string[] = [];
+        if (r.imported.length > 0) parts.push('新增 ' + r.imported.length + ' 条');
+        if (r.duplicates.length > 0) parts.push('跳过重复 ' + r.duplicates.length + ' 条');
+        if (r.failed.length > 0) parts.push('失败 ' + r.failed.length + ' 条');
+        const msg: string = '批量导入完成：' + parts.join('、') + '；已全部加入海阔线路';
+        this.inputUrlHint = msg + (r.failed.length > 0
+          ? '（首条失败：' + r.failed[0].code + ' ' + r.failed[0].reason + '）' : '');
+        promptAction.showToast({ message: msg } as ToastOptions);
+        hilog.info(0x0001, 'YSC', 'batchImportHikerCodes total=%{public}d imported=%{public}d dup=%{public}d fail=%{public}d',
+          r.total, r.imported.length, r.duplicates.length, r.failed.length);
+      } else {
+        this.inputUrlHint = '批量导入失败：' + r.error;
+        promptAction.showToast({ message: this.inputUrlHint } as ToastOptions);
+      }
+    } catch (e) {
+      this.hikerBatchProgress = '';
+      this.inputUrlHint = '批量导入失败：' + formatError(e);
+      promptAction.showToast({ message: this.inputUrlHint } as ToastOptions);
+    } finally {
+      this.hikerBatchImporting = false;
     }
   }
 
@@ -5014,12 +5070,30 @@ struct SettingsPage {
 
                     Text(this.inputUrlHint.length > 0 ? this.inputUrlHint :
                       (this.inputConfigKind === LINE_KIND_HIKER
-                        ? '海阔规则将作为独立线路导入并激活，不与其它线路混合'
+                        ? '多条云口令请点「批量导入海阔口令」一次全部加入线路；单条可直接点「加载」激活'
                         : '当前类型：' + this.configKindLabel() + '；每行一个地址（最多 10 条），加载后合并所有源'))
                       .fontSize(DS.smallFont(this.bp) - 1)
                       .fontColor(this.inputUrlHint.length > 0 ? $r('app.color.warning') : Palette.textTertiary(this.isDark))
                       .width('100%')
                       .margin({ top: 8 })
+
+                    if (this.inputConfigKind === LINE_KIND_HIKER || extractHikerCloudCodes(this.inputConfigUrl).length > 0) {
+                      Column() {
+                        Button(this.hikerBatchImporting ? this.hikerBatchProgress
+                          : '批量导入海阔口令（一次全部加入线路，自动去重）')
+                          .btnSecondarySettings(this.bp, this.isDark)
+                          .width('100%')
+                          .enabled(!this.loading && !this.hikerBatchImporting)
+                          .onClick(() => { this.batchImportHikerCodes().catch((): void => {}); })
+                        Text('支持多行粘贴「云6oooole/xxxxxx/<id> + 小程序：名称」分享文本；重复口令与相同规则自动跳过，不切换当前播放线路')
+                          .fontSize(DS.smallFont(this.bp) - 2)
+                          .fontColor(Palette.textTertiary(this.isDark))
+                          .width('100%')
+                          .margin({ top: 4 })
+                      }
+                      .width('100%')
+                      .margin({ top: 10 })
+                    }
 
                     if (this.failedConfigUrls.length > 0 && this.getConfigUrlLines().length > 0) {
                       Scroll() {

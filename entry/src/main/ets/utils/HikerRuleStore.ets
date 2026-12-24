@@ -34,6 +34,9 @@ export function isHikerApi(api: string): boolean {
 const DIR_NAME: string = 'hiker';
 const RULES_DIR: string = 'rules';
 const INDEX_FILE: string = 'index.json';
+const KEY_CLOUD_MAP: string = 'hiker_cloud_code_map_v1';
+const MAX_CLOUD_MAP: number = 512;
+const MAX_BATCH_CODES: number = 64;
 const MAX_RULE_BYTES: number = 4 * 1024 * 1024;
 const MAX_COLLECTION: number = 64;
 const MAX_ZIP_BYTES: number = 16 * 1024 * 1024;
@@ -62,6 +65,38 @@ export interface HikerImportResult {
   /** 导入成功规则的稳定 key（hiker:<16hex>），用于生成独立线路 */
   keys?: string[];
   skipped: number;
+  error: string;
+}
+
+/** 从分享文本中提取的一条海阔云口令 */
+export interface HikerCloudCodeEntry {
+  /** 规范化口令：云6oooole/xxxxxx/<id> */
+  code: string;
+  /** 口令 ID */
+  id: string;
+  /** 云口令版本：5 / 6 */
+  version: string;
+}
+
+/** 批量导入结果：区分新导入、重复跳过与失败原因 */
+export interface HikerRuleKeyPreview {
+  name: string;
+  key: string;
+}
+
+export interface HikerBatchFailure {
+  code: string;
+  reason: string;
+}
+
+export interface HikerBatchImportResult {
+  ok: boolean;
+  imported: string[];
+  keys: string[];
+  duplicates: string[];
+  failed: HikerBatchFailure[];
+  /** 本次识别到的唯一口令总数 */
+  total: number;
   error: string;
 }
 
@@ -232,6 +267,32 @@ export function parseHikerCloudCode(code: string): string {
     throw fail('云5oooole 映射未验证，暂不支持；请使用云6oooole 口令');
   }
   return m[2];
+}
+
+/**
+ * 从任意粘贴文本中按顺序提取全部唯一海阔云口令。
+ * 自动忽略「小程序：xxx」等说明行、空行与标点，并按 ID 去重（同一口令只出现一次）。
+ */
+export function extractHikerCloudCodes(text: string): HikerCloudCodeEntry[] {
+  const src: string = text === undefined || text === null ? '' : text;
+  const out: HikerCloudCodeEntry[] = [];
+  const seen: Record<string, boolean> = {};
+  const re: RegExp = /云([56])oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)/gi;
+  let m: RegExpExecArray | null = re.exec(src);
+  while (m !== null) {
+    const version: string = m[1];
+    const id: string = m[3];
+    if (seen[id] !== true) {
+      seen[id] = true;
+      out.push({
+        code: '云' + version + 'oooole/' + m[2] + '/' + id,
+        id: id,
+        version: version
+      });
+    }
+    m = re.exec(src);
+  }
+  return out;
 }
 
 /** 拉取云口令内容（带 Hiker 要求的 Referer） */
@@ -412,31 +473,146 @@ async function fetchHikerUrlPayload(url: string): Promise<string> {
   }
 }
 
+/** 按口令形态解析出规则原文（不落盘），供单条与批量导入共用 */
+async function loadHikerPayload(clean: string): Promise<string> {
+  const id: string = parseHikerCloudCode(clean);
+  if (id.length > 0) return await fetchHikerCloudPayload(id);
+  const proto: HikerImportProtocol = detectHikerImportProtocol(clean);
+  if (proto.kind === '@import=js:') {
+    throw fail('@import=js: 需经沙箱执行；已拒绝在宿主直接执行任意 JS');
+  }
+  if (proto.kind.length === 0) {
+    throw fail('未识别云口令，格式应为 云6oooole/xxxxxx/<id>');
+  }
+  let payload: string = proto.payload;
+  if (/^https?:\/\//i.test(payload) && (proto.kind.endsWith('_url') || proto.kind === 'home_sub' || proto.kind === 'search_engine_url')) {
+    payload = await fetchHikerUrlPayload(payload);
+  }
+  return payload;
+}
+
 /** 云口令一键导入：云6oooole/xxxxxx/<id> 或手册 §08 各类 ￥xxx￥ 口令 */
 export async function importHikerCloudCode(code: string): Promise<HikerImportResult> {
   try {
     const clean: string = normalizeConfigAddress(code);
-    const id: string = parseHikerCloudCode(clean);
-    let payload: string = '';
-    if (id.length > 0) {
-      payload = await fetchHikerCloudPayload(id);
-    } else {
-      const proto: HikerImportProtocol = detectHikerImportProtocol(clean);
-      if (proto.kind === '@import=js:') {
-        return { ok: false, imported: [], skipped: 0, error: '@import=js: 需经沙箱执行；已拒绝在宿主直接执行任意 JS' };
-      }
-      if (proto.kind.length === 0) {
-        return { ok: false, imported: [], skipped: 0, error: '未识别云口令，格式应为 云6oooole/xxxxxx/<id>' };
-      }
-      payload = proto.payload;
-      if (/^https?:\/\//i.test(payload) && (proto.kind.endsWith('_url') || proto.kind === 'home_sub' || proto.kind === 'search_engine_url')) {
-        payload = await fetchHikerUrlPayload(payload);
-      }
-    }
+    const payload: string = await loadHikerPayload(clean);
     return importHikerRuleText(payload);
   } catch (e) {
     return { ok: false, imported: [], skipped: 0, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** 只解析规则名称与稳定 key，不落盘；用于批量导入前判断重复 */
+export function parseHikerRuleKeys(payload: string): HikerRuleKeyPreview[] {
+  const objs: Record<string, Object>[] = extractRulesFromText(payload);
+  const out: HikerRuleKeyPreview[] = [];
+  for (const obj of objs) {
+    const keys: string[] = Object.keys(obj);
+    if (keys.indexOf('find_rule') < 0 && keys.indexOf('pages') < 0 && keys.indexOf('searchFind') < 0) continue;
+    const json: string = JSON.stringify(obj);
+    out.push({ name: ruleTitle(obj, '海阔规则'), key: hikerRuleKey(json) });
+  }
+  return out;
+}
+
+async function loadHikerCloudCodeMap(): Promise<Record<string, string>> {
+  const raw: string = await PreferencesUtil.get(KEY_CLOUD_MAP, '{}');
+  try {
+    const obj: Object = JSON.parse(raw);
+    if (obj !== null && typeof obj === 'object' && !(obj instanceof Array)) {
+      return obj as Record<string, string>;
+    }
+  } catch (_e) {}
+  return {};
+}
+
+async function saveHikerCloudCodeMap(map: Record<string, string>): Promise<void> {
+  const all: string[] = Object.keys(map);
+  if (all.length > MAX_CLOUD_MAP) {
+    const trimmed: Record<string, string> = {};
+    for (let i: number = all.length - MAX_CLOUD_MAP; i < all.length; i++) {
+      trimmed[all[i]] = map[all[i]];
+    }
+    await PreferencesUtil.put(KEY_CLOUD_MAP, JSON.stringify(trimmed));
+  } else {
+    await PreferencesUtil.put(KEY_CLOUD_MAP, JSON.stringify(map));
+  }
+}
+
+/**
+ * 批量导入海阔云口令：一次将所有口令加入独立线路，自动按「口令 ID + 规则内容 key」去重。
+ * 已存在的口令直接跳过不再请求网络；不同口令指向同一规则内容时也只保留一条线路。
+ */
+export async function batchImportHikerCloudCodes(rawText: string,
+  onProgress?: (done: number, total: number) => void): Promise<HikerBatchImportResult> {
+  const all: HikerCloudCodeEntry[] = extractHikerCloudCodes(rawText);
+  const entries: HikerCloudCodeEntry[] = all.slice(0, MAX_BATCH_CODES);
+  const res: HikerBatchImportResult = {
+    ok: false, imported: [], keys: [], duplicates: [], failed: [], total: all.length, error: ''
+  };
+  if (entries.length === 0) {
+    res.error = '未识别到海阔云口令，格式：云6oooole/xxxxxx/<id>';
+    return res;
+  }
+  const map: Record<string, string> = await loadHikerCloudCodeMap();
+  const indexKeys: Record<string, HikerIndexEntry> = {};
+  for (const e of loadHikerIndex()) indexKeys[e.key] = e;
+  let mapDirty: boolean = false;
+  for (let i: number = 0; i < entries.length; i++) {
+    const entry: HikerCloudCodeEntry = entries[i];
+    const knownKey: string | undefined = map[entry.id];
+    if (knownKey !== undefined && indexKeys[knownKey] !== undefined) {
+      res.duplicates.push(indexKeys[knownKey].name);
+      if (onProgress !== undefined) onProgress(i + 1, entries.length);
+      continue;
+    }
+    if (entry.version === '5') {
+      res.failed.push({ code: entry.code, reason: '云5 映射未验证，暂不支持' });
+      if (onProgress !== undefined) onProgress(i + 1, entries.length);
+      continue;
+    }
+    try {
+      const payload: string = await fetchHikerCloudPayload(entry.id);
+      const previews: HikerRuleKeyPreview[] = parseHikerRuleKeys(payload);
+      if (previews.length === 0) {
+        res.failed.push({ code: entry.code, reason: '规则缺少 find_rule/pages/searchFind' });
+      } else {
+        const existing: HikerIndexEntry | undefined = indexKeys[previews[0].key];
+        if (existing !== undefined) {
+          res.duplicates.push(existing.name);
+          map[entry.id] = previews[0].key;
+          mapDirty = true;
+        } else {
+          const r: HikerImportResult = importHikerRuleText(payload);
+          if (r.ok && r.keys !== undefined && r.keys.length > 0) {
+            for (let j: number = 0; j < r.keys.length; j++) {
+              const k: string = r.keys[j];
+              indexKeys[k] = {
+                key: k, name: r.imported[j], version: '', enabled: true, updatedAt: Date.now(), bytes: 0
+              };
+              res.keys.push(k);
+            }
+            for (const n of r.imported) res.imported.push(n);
+            map[entry.id] = r.keys[0];
+            mapDirty = true;
+          } else {
+            res.failed.push({ code: entry.code, reason: r.error.length > 0 ? r.error : '规则落盘失败' });
+          }
+        }
+      }
+    } catch (e) {
+      res.failed.push({ code: entry.code, reason: e instanceof Error ? e.message : String(e) });
+    }
+    if (onProgress !== undefined) onProgress(i + 1, entries.length);
+  }
+  if (mapDirty) await saveHikerCloudCodeMap(map);
+  res.ok = res.imported.length > 0 || res.duplicates.length > 0;
+  if (!res.ok) res.error = res.failed.length > 0 ? res.failed[0].reason : '导入失败';
+  if (all.length > MAX_BATCH_CODES) {
+    res.error = '单次最多导入 ' + MAX_BATCH_CODES + ' 条，已处理前 ' + MAX_BATCH_CODES + ' 条'
+      + (res.error.length > 0 ? '；' + res.error : '');
+  }
+  return res;
 }
 
 /** 手册 §09：安全执行 .hkshell 的 COPY 指令（仅允许 COPY，限定在 hiker://files/ 沙箱内） */
