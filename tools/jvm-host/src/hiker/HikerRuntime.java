@@ -344,6 +344,153 @@ public class HikerRuntime {
         "var be = batchExecute;\n" +
         "function syncExecute(task) { return batchExecute([task], null, 1); }\n";
 
+    /** 手册 §01-§86 全量 JS API 外观（UI/系统能力按 D3 沙箱安全降级） */
+    private static final String HANDBOOK_EXT =
+        "var error = setError, bf = batchFetch, closeMe = function() {};\n" +
+        "function registerDNS(o) { __hiker('registerDNS', o); }\n" +
+        "function ipping(ip, t) { return __hiker('ipping', ip, t) + '' == 'true'; }\n" +
+        "function findReachableIP(ips, t) { return __hiker('findReachableIP', ips, t); }\n" +
+        "function getColTypes() { return JSON.parse(__hiker('getColTypes')); }\n" +
+        "function getLastRules(n) { return JSON.parse(__hiker('getLastRules', n)); }\n" +
+        "function getRuleCount() { return __hiker('getRuleCount'); }\n" +
+        "function getHomeSub() { return JSON.parse(__hiker('getHomeSub')); }\n" +
+        "function hasHomeSub(u) { return __hiker('hasHomeSub', u) + '' == 'true'; }\n" +
+        "function getPastes() { return JSON.parse(__hiker('getPastes')); }\n" +
+        "function sharePaste(c, p) { return __hiker('sharePaste', c, p); }\n" +
+        "function parsePaste(u) { return __hiker('parsePaste', u); }\n" +
+        "function saveImage(urls, path) { return __hiker('saveImage', urls, path); }\n" +
+        "function getPageTitle() { return __hiker('getPageTitle'); }\n" +
+        "function setPageParams(o) { __hiker('setPageParams', o); }\n" +
+        "function setLastChapterRule(r) { __hiker('setLastChapterRule', r); }\n" +
+        "function backToHome() { __hiker('backToHome'); }\n" +
+        "function refreshX5WebView(u) { __hiker('refreshX5WebView', u); }\n" +
+        "function refreshX5Desc(r) { __hiker('refreshX5Desc', r); }\n" +
+        "function downloadFile(u, t, h) { return __hiker('downloadFile', u, t, h); }\n" +
+        "function requireDownload(u, t, h) { return __hiker('requireDownload', u, t, h); }\n" +
+        "function cacheM3u8(u, o, n) { return __hiker('cacheM3u8', u, o, n); }\n" +
+        "function batchCacheM3u8(a) { return JSON.parse(__hiker('batchCacheM3u8', a)); }\n" +
+        "var bcm = batchCacheM3u8;\n" +
+        "function cacheM3u8WithPngProxy(u, o, n) { return __hiker('cacheM3u8WithPngProxy', u, o, n); }\n" +
+        "function convertM3u8WithPngProxy(c, o) { return __hiker('convertM3u8WithPngProxy', c, o); }\n" +
+        "function clearM3u8AdLazy(u, o, rules) { return __hiker('clearM3u8AdLazy', u, o, rules); }\n" +
+        "function getIP() { return __hiker('getIP'); }\n" +
+        "function hexToBase64(hex) { return __hiker('hexToBase64', hex); }\n" +
+        "function hexToBytes(hex) {\n" +
+        "  var a = JSON.parse(__hiker('hexToBytes', hex));\n" +
+        "  return typeof Uint8Array === 'function' ? new Uint8Array(a) : a;\n" +
+        "}\n" +
+        "function convertBase64Image(u) { return __hiker('convertBase64Image', u); }\n" +
+        "function xpath(item, expr, type) { return __hiker('xpath', item, expr, type); }\n" +
+        "function xpathArray(item, expr) { return JSON.parse(__hiker('xpathArray', item, expr)); }\n" +
+        "var xpa = xpathArray;\n" +
+        "function searchContains(text, key, ignoreCase) { return __hiker('searchContains', text, key, ignoreCase) + '' == 'true'; }\n" +
+        "function getSearchMode() { return Number(__hiker('getSearchMode')); }\n" +
+        "function setSearchMode(mode) { __hiker('setSearchMode', mode); }\n" +
+        "function setPageReverse(b) { __hiker('setPageReverse', b); }\n" +
+        "function isPageReversed() { return __hiker('isPageReversed') + '' == 'true'; }\n" +
+        "var config = {};\n" +
+        "function initConfig(o) { config = o || {}; __hiker('initConfig', config); return config; }\n" +
+        "function requireCache(url, hours, version) {\n" +
+        "  var key = '__hiker_rc_' + md5(String(url) + '|' + (version || ''));\n" +
+        "  var cached = getItem(key, ''), ts = Number(getItem(key + '_t', '0'));\n" +
+        "  if (cached && (!hours || Date.now() - ts < Number(hours) * 3600000)) return __globalEval(cached);\n" +
+        "  var code = String(url).indexOf('http://') === 0 || String(url).indexOf('https://') === 0\n" +
+        "    ? fetch(String(url), options || {}) : readFile(String(url));\n" +
+        "  if (code) { setItem(key, String(code)); setItem(key + '_t', String(Date.now())); return __globalEval(String(code)); }\n" +
+        "  return undefined;\n" +
+        "}\n" +
+        "var rc = requireCache;\n" +
+        "function fetchCache(url, hours, version, options) {\n" +
+        "  var key = '__hiker_fc_' + md5(String(url) + '|' + (version || ''));\n" +
+        "  var cached = getItem(key, ''), ts = Number(getItem(key + '_t', '0'));\n" +
+        "  if (cached && (!hours || Date.now() - ts < Number(hours) * 3600000)) return cached;\n" +
+        "  var code = fetch(String(url), options || {});\n" +
+        "  if (code) { setItem(key, String(code)); setItem(key + '_t', String(Date.now())); }\n" +
+        "  return code;\n" +
+        "}\n" +
+        "var fc = fetchCache;\n" +
+        "function deleteCache(url) {\n" +
+        "  if (url) {\n" +
+        "    var k = md5(String(url) + '|');\n" +
+        "    clearItem('__hiker_rc_' + k); clearItem('__hiker_rc_' + k + '_t');\n" +
+        "    clearItem('__hiker_fc_' + k); clearItem('__hiker_fc_' + k + '_t');\n" +
+        "  } else {\n" +
+        "    var keys = listMyVarKeys();\n" +
+        "    for (var i = 0; i < keys.length; i++) {\n" +
+        "      if (keys[i].indexOf('__hiker_rc_') === 0 || keys[i].indexOf('__hiker_fc_') === 0) clearItem(keys[i]);\n" +
+        "    }\n" +
+        "  }\n" +
+        "}\n" +
+        "var requirejs = (function() {\n" +
+        "  var cache = {};\n" +
+        "  return function(name, options) {\n" +
+        "    var key = String(name == null ? '' : name);\n" +
+        "    if (cache[key]) return cache[key];\n" +
+        "    var code;\n" +
+        "    if (key.indexOf('http://') === 0 || key.indexOf('https://') === 0) code = __hiker('requireRemote', key, options);\n" +
+        "    else code = readFile('hiker://files/libs/' + key + (key.indexOf('.js') >= 0 ? '' : '.js'));\n" +
+        "    if (!code) return {};\n" +
+        "    var mod = { exports: {} };\n" +
+        "    cache[key] = mod.exports;\n" +
+        "    try { new Function('module', 'exports', 'require', String(code))(mod, mod.exports, requirejs); }\n" +
+        "    catch (e) { setError(e); }\n" +
+        "    cache[key] = mod.exports;\n" +
+        "    return mod.exports;\n" +
+        "  };\n" +
+        "})();\n" +
+        "var window0 = { btoa: function(s) { return base64Encode(s); }, atob: function(s) { return base64Decode(s); } };\n" +
+        "function __httpReq(kind, url, options) {\n" +
+        "  var o = options || {}, hs = null, okcb = null, errcb = null;\n" +
+        "  var chain = {\n" +
+        "    headers: function(h) { hs = h; return chain; },\n" +
+        "    success: function(cb) { okcb = cb; return chain; },\n" +
+        "    error: function(cb) { errcb = cb; return chain; },\n" +
+        "    start: function() {\n" +
+        "      if (hs) { if (!o.headers) o.headers = {}; for (var k in hs) o.headers[k] = hs[k]; }\n" +
+        "      var r = kind === 'post' ? post(url, o) : (kind === 'request' ? request(url, o) : fetch(url, o));\n" +
+        "      var data = r;\n" +
+        "      if (typeof r === 'string' && r) { try { data = JSON.parse(r); } catch (e) { data = r; } }\n" +
+        "      if (okcb) okcb(data);\n" +
+        "      return { fetch: function(u2, o2) { return __httpReq('fetch', u2, o2); }, start: function() { return chain.start(); } };\n" +
+        "    }\n" +
+        "  };\n" +
+        "  chain.fetch = function(u2, o2) { return __httpReq('fetch', u2, o2); };\n" +
+        "  return chain;\n" +
+        "}\n" +
+        "var http = {\n" +
+        "  fetch: function(u, o) { return __httpReq('fetch', u, o); },\n" +
+        "  post: function(u, o) { return __httpReq('post', u, o); },\n" +
+        "  request: function(u, o) { return __httpReq('request', u, o); }\n" +
+        "};\n" +
+        "function fetchCodeByWebView(u, o) { return __hiker('fetchCodeByWebView', u, o); }\n" +
+        "function executeWebRule(u, js, o) { return __hiker('executeWebRule', u, js, o); }\n" +
+        "function refreshVideoUrl(u, restart) { __hiker('refreshVideoUrl', u, restart); }\n" +
+        "function publishRule(r) { __hiker('publishRule', r); }\n" +
+        "function openAppIntent(pkg, cls, extra) { __hiker('openAppIntent', pkg, cls, extra); }\n" +
+        "function createQRCode(text, showInput) { __hiker('createQRCode', text, showInput); }\n" +
+        "function createQRCodeToFile(text) { return __hiker('createQRCodeToFile', text); }\n" +
+        "function startQRScanPage() { __hiker('startQRScanPage'); }\n" +
+        "function shareDirectory(path, name) { __hiker('shareDirectory', path, name); }\n" +
+        "function registerTask(id, time, js) { __hiker('registerTask', id, time, js); return id || 'hiker_task'; }\n" +
+        "function unRegisterTask(id) { __hiker('unRegisterTask', id); }\n" +
+        "function getCpuAbi() { return __hiker('getCpuAbi'); }\n" +
+        "function startProxyServer(js) { return __hiker('startProxyServer', js); }\n" +
+        "function getReadContentData(url, options) {\n" +
+        "  var u = url || MY_URL;\n" +
+        "  var body = executeWebRule(u, \"document.body ? document.body.innerText : ''\", options) || '';\n" +
+        "  return { content: String(body), nextUrl: '' };\n" +
+        "}\n" +
+        "function loadReadContentPage(url, options) {\n" +
+        "  var d = [], data = getReadContentData(url, options);\n" +
+        "  var lines = String(data.content || '').split(/\\r?\\n/);\n" +
+        "  for (var i = 0; i < lines.length; i++) {\n" +
+        "    var t = lines[i].trim();\n" +
+        "    if (t) d.push({ title: t, url: 'hiker://empty', col_type: 'long_text' });\n" +
+        "  }\n" +
+        "  setResult(d);\n" +
+        "  return d;\n" +
+        "}\n";
+
     /** C9: $.require / $.exports / storage0（在 Hikerurl.js 插件之后注入） */
     private static final String PLUGIN_EXT =
         "$.exports = {};\n" +
@@ -608,6 +755,7 @@ public class HikerRuntime {
     private String buildScript(String js) {
         StringBuilder sb = new StringBuilder(1024);
         sb.append(PRELUDE);
+        sb.append(HANDBOOK_EXT);
         sb.append("const my_rule = ").append(HikerJs.jsString(ruleJson)).append(";\n");
         sb.append("const MY_RULE = JSON.parse(my_rule);\n");
         sb.append(HikerJs.jsVar("MY_TICKET", ticket));
@@ -619,6 +767,13 @@ public class HikerRuntime {
         sb.append(HikerJs.jsVar("MY_KEYWORD", keyword));
         sb.append(HikerJs.jsVar("MY_CLASS_NAME", className));
         sb.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
+        sb.append(HikerJs.jsVar("MY_YEAR_NAME", ""));
+        sb.append(HikerJs.jsVar("MY_YEAR_URL", ""));
+        sb.append(HikerJs.jsVar("MY_AREA_NAME", ""));
+        sb.append(HikerJs.jsVar("MY_AREA_URL", ""));
+        sb.append(HikerJs.jsVar("MY_SORT_NAME", ""));
+        sb.append(HikerJs.jsVar("MY_SORT_URL", ""));
+        sb.append(HikerJs.jsVar("MY_PATH", HikerStore.getPath("hiker://files/")));
         sb.append(HikerJs.jsVar("MY_NAME", ruleTitle()));
         sb.append(HikerJs.jsVar("MOBILE_UA", MOBILE_UA));
         sb.append(HikerJs.jsVar("PC_UA", PC_UA));

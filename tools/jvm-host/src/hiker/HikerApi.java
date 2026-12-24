@@ -2,6 +2,7 @@ package hiker;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
@@ -252,8 +253,6 @@ public class HikerApi {
                 return HikerCrypto.rsaEncrypt(asString(arg(a, 0)), asString(arg(a, 1)), arg(a, 2));
             case "rsaDecrypt":
                 return HikerCrypto.rsaDecrypt(asString(arg(a, 0)), asString(arg(a, 1)), arg(a, 2));
-            case "md5":
-                return HikerCrypto.md5(asString(arg(a, 0)));
             case "getCryptoJS":
                 return HikerCrypto.getCryptoJS();
             case "getPrivateJS":
@@ -282,8 +281,149 @@ public class HikerApi {
                 return HikerRuntime.MOBILE_UA;
             case "clearM3u8Ad":
                 return doClearM3u8Ad(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "clearM3u8AdLazy":
+                return "hiker://empty@lazyRule=.js:setResult(clearM3u8Ad('"
+                    + String.valueOf(arg(a, 0)).replace("'", "\\'") + "', {}, null))";
             case "fixM3u8":
                 return doFixM3u8(arg(a, 0), arg(a, 1));
+            // ---- 手册 §01-§86：补齐脚本可调用的辅助 API ----
+            case "registerDNS": {
+                Object v = arg(a, 0);
+                if (v instanceof Map) {
+                    Map<String, String> rules = new LinkedHashMap<String, String>();
+                    for (Map.Entry<?, ?> e : ((Map<?, ?>) v).entrySet()) {
+                        rules.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                    }
+                    HikerHttp.registerDns(rules);
+                }
+                return null;
+            }
+            case "ipping": {
+                Object t = arg(a, 1);
+                int timeout = 3000;
+                if (t instanceof Number) timeout = ((Number) t).intValue();
+                return HikerHttp.ipReachable(asString(arg(a, 0)), timeout) ? "true" : "false";
+            }
+            case "findReachableIP": {
+                Object v = arg(a, 0);
+                Object t = arg(a, 1);
+                int timeout = 3000;
+                if (t instanceof Number) timeout = ((Number) t).intValue();
+                if (v instanceof List) {
+                    for (Object item : (List<?>) v) {
+                        String ip = asString(item);
+                        if (ip != null && HikerHttp.ipReachable(ip.trim(), timeout)) return ip.trim();
+                    }
+                } else if (v instanceof String) {
+                    for (String ip : ((String) v).split("[\\s,;]+")) {
+                        if (!ip.isEmpty() && HikerHttp.ipReachable(ip, timeout)) return ip;
+                    }
+                }
+                return "";
+            }
+            case "getColTypes":
+                return HikerHandbook.colTypesJson();
+            case "getLastRules":
+                return "[]";
+            case "getRuleCount":
+                return "0";
+            case "getHomeSub":
+                return "[]";
+            case "hasHomeSub":
+                return "false";
+            case "getPastes":
+                return "[]";
+            case "sharePaste":
+            case "parsePaste":
+                return "";
+            case "getPageTitle":
+                return session.getPageTitle() == null ? "" : session.getPageTitle();
+            case "setPageParams":
+            case "setLastChapterRule":
+            case "backToHome":
+            case "refreshX5WebView":
+            case "refreshX5Desc":
+            case "refreshVideoUrl":
+            case "publishRule":
+            case "openAppIntent":
+            case "createQRCode":
+            case "createQRCodeToFile":
+            case "startQRScanPage":
+            case "shareDirectory":
+            case "registerTask":
+            case "unRegisterTask":
+            case "startProxyServer":
+                return "";
+            case "fetchCodeByWebView":
+            case "executeWebRule":
+                return HikerHttp.fetch(asString(arg(a, 0)), asOptions(arg(a, 2)));
+            case "getCpuAbi":
+                return "arm64-v8a";
+            case "getIP":
+                return HikerHandbook.getIP();
+            case "md5":
+                return HikerHandbook.md5(asString(arg(a, 0)));
+            case "hexToBase64":
+                return HikerHandbook.hexToBase64(asString(arg(a, 0)));
+            case "hexToBytes":
+                return HikerHandbook.hexToBytesJson(asString(arg(a, 0)));
+            case "convertBase64Image":
+                return HikerHandbook.convertBase64Image(asString(arg(a, 0)));
+            case "saveImage":
+                return HikerHandbook.saveImage(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "downloadFile":
+            case "requireDownload":
+                return HikerHandbook.downloadFile(asString(arg(a, 0)), asString(arg(a, 1)), asOptions(arg(a, 2)));
+            case "cacheM3u8":
+                return HikerHandbook.cacheM3u8(asString(arg(a, 0)), asOptions(arg(a, 1)), asString(arg(a, 2)));
+            case "cacheM3u8WithPngProxy":
+                return HikerHandbook.cacheM3u8(asString(arg(a, 0)), asOptions(arg(a, 1)), asString(arg(a, 2)));
+            case "convertM3u8WithPngProxy":
+                return asString(arg(a, 0)) == null ? "" : asString(arg(a, 0));
+            case "batchCacheM3u8": {
+                Object v = arg(a, 0);
+                JsonArray out = new JsonArray();
+                if (v instanceof List) {
+                    for (Object item : (List<?>) v) {
+                        if (!(item instanceof Map)) { out.add(""); continue; }
+                        Map<?, ?> m = (Map<?, ?>) item;
+                        Object opts = m.get("options");
+                        out.add(HikerHandbook.cacheM3u8(String.valueOf(m.get("url")),
+                            opts instanceof Map ? asOptions(opts) : null, null));
+                    }
+                }
+                return out.toString();
+            }
+            case "xpath":
+                return HikerHandbook.xpath(arg(a, 0), asString(arg(a, 1)), asString(arg(a, 2)));
+            case "xpathArray":
+                return GSON.toJson(HikerHandbook.xpathArray(arg(a, 0), asString(arg(a, 1))));
+            case "searchContains":
+                return HikerHandbook.searchContains(asString(arg(a, 0)), asString(arg(a, 1)),
+                    arg(a, 2) instanceof Boolean && (Boolean) arg(a, 2)) ? "true" : "false";
+            case "getSearchMode": {
+                String v = HikerSession.getProcessVar("__hiker_search_mode");
+                return v == null ? "0" : v;
+            }
+            case "setSearchMode":
+                HikerSession.putProcessVar("__hiker_search_mode", oneOrZero(arg(a, 0)));
+                return null;
+            case "setPageReverse":
+                HikerSession.putProcessVar("__hiker_page_reverse", oneOrZero(arg(a, 0)));
+                return null;
+            case "isPageReversed": {
+                String v = HikerSession.getProcessVar("__hiker_page_reverse");
+                return "1".equals(v) ? "true" : "false";
+            }
+            case "initConfig": {
+                Object v = arg(a, 0);
+                if (v instanceof Map) {
+                    for (Map.Entry<?, ?> e : ((Map<?, ?>) v).entrySet()) {
+                        session.putVar("__hiker_config_" + e.getKey(), String.valueOf(e.getValue()));
+                    }
+                }
+                return null;
+            }
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;
@@ -477,6 +617,11 @@ public class HikerApi {
             sb.append(line);
         }
         return doFixM3u8(url, sb.toString());
+    }
+
+    public static String fixM3u8Text(String base, String text) {
+        Object out = doFixM3u8(base, text);
+        return out == null ? "" : String.valueOf(out);
     }
 
     /** 手册 §51：把 M3U8 文本中的相对 URI 按 base 补全为绝对路径 */
@@ -689,6 +834,13 @@ public class HikerApi {
     }
 
     // ---------- helpers ----------
+
+    private static String oneOrZero(Object o) {
+        if (o instanceof Boolean) return ((Boolean) o) ? "1" : "0";
+        if (o instanceof Number) return ((Number) o).doubleValue() != 0 ? "1" : "0";
+        String s = asString(o);
+        return "1".equals(s) || "true".equalsIgnoreCase(s) ? "1" : "0";
+    }
 
     private static Object arg(Object[] a, int i) {
         return i >= 0 && i < a.length ? a[i] : null;
