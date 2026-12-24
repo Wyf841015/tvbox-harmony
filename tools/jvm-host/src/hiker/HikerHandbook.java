@@ -413,6 +413,39 @@ public final class HikerHandbook {
         return nodes.get(0).getTextContent().trim();
     }
 
+    /** 手册 §35：解析 $(url,headers).image(fn) 生成的 @headers= / @js= 图片地址 */
+    public static String resolveImageUrl(String raw, String ruleJson, String baseUrl) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        String s = raw.trim();
+        if ("*".equals(s)) return "*";
+        int jsIdx = s.indexOf("@js=");
+        if (jsIdx > 0) {
+            String base = s.substring(0, jsIdx);
+            String js = s.substring(jsIdx + 4).trim();
+            if (!js.isEmpty()) {
+                try {
+                    String out = new HikerRuntime()
+                        .setRuleJson(ruleJson == null ? "{}" : ruleJson)
+                        .setUrl(baseUrl == null ? "" : baseUrl)
+                        .setType("eval")
+                        .setInput(stripImageHeaders(base))
+                        .evalJs(js);
+                    if (out != null && !out.isEmpty() && !out.startsWith("error:") && !"undefined".equals(out)) {
+                        return out.trim();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return stripImageHeaders(base);
+        }
+        return stripImageHeaders(s);
+    }
+
+    private static String stripImageHeaders(String s) {
+        int idx = s.indexOf("@headers=");
+        return idx > 0 ? s.substring(0, idx) : s;
+    }
+
     /** 校验 JSON 字符串合法性（用于可选解析） */
     public static JsonElement tryParseJson(String s) {
         if (s == null || s.trim().isEmpty()) return null;

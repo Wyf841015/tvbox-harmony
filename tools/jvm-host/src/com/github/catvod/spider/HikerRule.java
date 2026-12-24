@@ -8,6 +8,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import hiker.HikerApi;
+import hiker.HikerHandbook;
 import hiker.HikerHttp;
 import hiker.HikerItem;
 import hiker.HikerProtocol;
@@ -317,6 +318,10 @@ public class HikerRule extends Spider {
             String className = "";
             String classUrl = "";
             int idx = indexOfColumn(classes[1], tid == null ? "" : tid);
+            if (idx < 0 && tid != null && tid.matches("\\d+")) {
+                int numeric = parseInt(tid, -1);
+                if (numeric >= 0 && numeric < classes.length) idx = numeric;
+            }
             if (idx >= 0) {
                 classUrl = classes[1][idx];
                 className = classes[0][idx];
@@ -333,7 +338,13 @@ public class HikerRule extends Spider {
             String areaUrl = firstNonEmpty(ext.get("area"), ext.get("fyarea"), ext.get("fyarea_url"));
             String sortUrl = firstNonEmpty(ext.get("by"), ext.get("sort"), ext.get("fysort"), ext.get("fysort_url"));
 
-            String url = HikerSelector.parsePageClassUrl(model.getUrl(), page, classUrl, yearUrl, areaUrl, sortUrl, "");
+            String baseUrl = model.getUrl();
+            if (!baseUrl.contains("fyclass") && !classUrl.isEmpty()) {
+                // 手册 class_url 可为各分类独立页面地址；首页 url 无 fyclass 占位符时直接访问该地址
+                baseUrl = classUrl;
+            }
+            String url = HikerSelector.parsePageClassUrl(baseUrl, page,
+                baseUrl.equals(model.getUrl()) ? classUrl : "", yearUrl, areaUrl, sortUrl, "");
             runPreRule(url, "preHome");
             List<HikerItem> items = runListRule(model.getFindRule(), url, "home", page, "", className, classUrl, paramsJson());
             return listJson(items, page);
@@ -666,6 +677,12 @@ public class HikerRule extends Spider {
         try {
             String searchUrl = model.getSearchUrl();
             String findRule = model.getSearchFind();
+            if ("*".equals(findRule.trim())) {
+                // 手册《搜索规则的二级列表规则》：写 * 时继承首页 find_rule 的二级规则
+                String full = model.getFindRule();
+                int sep = full.indexOf("==>");
+                findRule = sep >= 0 ? full.substring(sep + 3).trim() : full;
+            }
             if (searchUrl.isEmpty() || findRule.isEmpty()) return emptyList(page);
             String kw = key == null ? "" : key;
             String encoded = searchUrl.trim().toLowerCase(Locale.ROOT).startsWith("hiker://")
@@ -708,6 +725,12 @@ public class HikerRule extends Spider {
             }
             if (!handled && !split.rule.isEmpty()) {
                 String rule = split.rule.trim();
+                if ("*".equals(rule)) {
+                    // 手册《搜索规则的二级列表规则》：二级规则写 * 时继承首页 find_rule 的二级规则
+                    String full = model == null ? "" : model.getFindRule();
+                    int sep = full.indexOf("==>");
+                    rule = sep >= 0 ? full.substring(sep + 3).trim() : full;
+                }
                 if (rule.startsWith("js:")) {
                     items = runJsRule(rule.substring(3), base, "home", 1, "", "", "", paramsJson);
                     handled = true;
@@ -1034,7 +1057,7 @@ public class HikerRule extends Spider {
         return out;
     }
 
-    private static List<Map<String, Object>> toVodList(List<HikerItem> items) {
+    private List<Map<String, Object>> toVodList(List<HikerItem> items) {
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         if (items == null) return out;
         for (HikerItem it : items) {
@@ -1044,8 +1067,12 @@ public class HikerRule extends Spider {
             Map<String, Object> m = new LinkedHashMap<String, Object>();
             m.put("vod_id", id);
             m.put("vod_name", it.title == null ? "" : it.title);
-            m.put("vod_pic", "*".equals(it.pic) ? "" : (it.pic == null ? "" : it.pic));
+            String pic = HikerHandbook.resolveImageUrl(it.pic, ruleJson, model == null ? "" : model.getUrl());
+            m.put("vod_pic", "*".equals(pic) ? "" : pic);
             m.put("vod_remarks", it.desc == null ? "" : it.desc);
+            // 保留海阔显示样式与 extra 语义（extra.longClick / pageTitle / inheritTitle / newWindow / cls 等）
+            m.put("hiker_col_type", it.colType == null ? "" : it.colType);
+            if (it.extra != null) m.put("hiker_extra", it.extra);
             out.add(m);
         }
         return out;
@@ -1168,7 +1195,7 @@ public class HikerRule extends Spider {
         Map<String, Object> vod = new LinkedHashMap<String, Object>();
         vod.put("vod_id", rawId);
         vod.put("vod_name", name);
-        vod.put("vod_pic", pic);
+        vod.put("vod_pic", HikerHandbook.resolveImageUrl(pic, ruleJson, model == null ? "" : model.getUrl()));
         vod.put("vod_content", content);
         vod.put("vod_remarks", remarks);
         vod.put("vod_play_from", playFrom.toString());
@@ -1298,7 +1325,7 @@ public class HikerRule extends Spider {
         return "{\"page\":" + page + ",\"pagecount\":0,\"limit\":20,\"total\":0,\"list\":[]}";
     }
 
-    private static String listJson(List<HikerItem> items, int page) {
+    private String listJson(List<HikerItem> items, int page) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         List<Map<String, Object>> list = toVodList(items);
         out.put("page", page);

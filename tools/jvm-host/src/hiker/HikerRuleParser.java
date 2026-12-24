@@ -113,10 +113,11 @@ public final class HikerRuleParser {
         if (ss.length < 2) throw new IllegalArgumentException("find_rule 格式错误: " + listRule);
 
         String urlRule;
-        if (sixthColType && ss.length == 6) {
-            if (ss[5] != null && !ss[5].trim().isEmpty() && !"*".equals(ss[5].trim())) {
-                colType = ss[5].trim();
-            }
+        if (ss.length == 6 || (sixthColType && ss.length > 5)) {
+            // 手册《二级列表规则》：列表;标题;图片;描述;链接;显示样式
+            // 首页、二级与深层嵌套均可带第 6 段显示样式；省略或 * 时继承上一级
+            String ct = ss[5] == null ? "" : ss[5].trim();
+            if (!ct.isEmpty() && !"*".equals(ct)) colType = ct;
             urlRule = ss[4];
         } else if (ss.length > 4) {
             urlRule = join(ss, 4, "&&");
@@ -200,8 +201,11 @@ public final class HikerRuleParser {
             return out;
         }
 
-        String[] ss = rule.split(";", -1);
-        if (ss.length < 3) throw new IllegalArgumentException("searchFind 格式错误: " + rule);
+        String[] parts = rule.split("==>", -1);
+        String listRule = parts[0];
+        String moreRule = parts.length > 1 ? join(parts, 1, "==>").trim() : "";
+        String[] ss = listRule.split(";", -1);
+        if (ss.length < 3) throw new IllegalArgumentException("searchFind 格式错误: " + listRule);
         HikerSelector.JsEval jsEval = selectorJsEval(ruleJson, pageUrl, paramsJson);
         Document doc = Jsoup.parse(html == null ? "" : html);
         Elements elements = selectListElements(doc, ss[0]);
@@ -211,6 +215,10 @@ public final class HikerRuleParser {
                 item.colType = "video";
                 item.title = HikerSelector.getTextByRule(el, ss[1], jsEval);
                 item.url = HikerSelector.getUrlByRule(pageUrl, el, ss[2], jsEval);
+                // 手册《搜索规则的二级列表规则》：搜索规则可写 ==>二级规则，写 * 时继承首页二级规则
+                if (!moreRule.isEmpty() && !item.url.isEmpty()) {
+                    item.url = item.url + "@rule=" + moreRule;
+                }
                 item.desc = title;
                 if (ss.length > 3 && !ss[3].trim().isEmpty() && !"*".equals(ss[3].trim())) {
                     item.descMore = HikerSelector.getTextByRule(el, ss[3], jsEval);
