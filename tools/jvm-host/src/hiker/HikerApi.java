@@ -881,6 +881,10 @@ public class HikerApi {
             if (dn != null && !String.valueOf(dn).isEmpty()) return String.valueOf(dn);
             Object t = m.get("title");
             if (t != null) return String.valueOf(t);
+        } else if (ruleKey instanceof String) {
+            // 规范隐藏注入键 ruleTitleKey = MY_TICKET：反查规则标题作为存储命名空间
+            String mapped = HikerRuntime.titleForTicket((String) ruleKey);
+            if (mapped != null) return mapped;
         }
         return "";
     }

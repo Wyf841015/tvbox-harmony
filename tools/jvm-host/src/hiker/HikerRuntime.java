@@ -9,7 +9,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * C2/C3: Hiker 规则 JS 运行时上下文。
@@ -25,6 +27,18 @@ public class HikerRuntime {
         "Mozilla/5.0 (Linux; Android 11; Mi 10 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/88.0.4324.152 Mobile Safari/537.36";
     public static final String PC_UA =
         "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/49.0.2623.87 Safari/537.36";
+
+    /** 规范 §6.3：MY_TICKET(UUID) ↔ 规则标题映射，供隐藏注入键 ruleTitleKey 反查存储命名空间 */
+    private static final Map<String, String> TICKET_TITLE = new ConcurrentHashMap<String, String>();
+
+    public static String ticketFor(String title) {
+        String t = title == null ? "" : title;
+        return UUID.nameUUIDFromBytes(t.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    public static String titleForTicket(String ticket) {
+        return ticket == null ? null : TICKET_TITLE.get(ticket);
+    }
 
     /** JS 侧 API 包装层：与海阔一致，callbackKey/ruleKey/typeKey 强制取全局值，urlKey 缺省取 MY_URL */
     private static final String PRELUDE =
@@ -146,47 +160,47 @@ public class HikerRuntime {
         "  __hiker('clearVar', o);\n" +
         "}\n" +
         "function getMyVar(o, defaultVal, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  return __hiker('getMyVar', o, defaultVal, ruleTitleKey);\n" +
         "}\n" +
         "function putMyVar(o, o2, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('putMyVar', o, o2, ruleTitleKey);\n" +
         "}\n" +
         "function clearMyVar(o, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('clearMyVar', o, ruleTitleKey);\n" +
         "}\n" +
         "function getItem(key, def, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  return __hiker('getItem', key, def, ruleTitleKey);\n" +
         "}\n" +
         "function setItem(key, v, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('setItem', key, v, ruleTitleKey);\n" +
         "}\n" +
         "function clearItem(key, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('clearItem', key, ruleTitleKey);\n" +
         "}\n" +
         "function fileExist(path, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  return __hiker('fileExist', path, ruleTitleKey) + '' == 'true';\n" +
         "}\n" +
         "var exist = fileExist;\n" +
         "function readFile(filePath, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  return __hiker('readFile', filePath, ruleTitleKey);\n" +
         "}\n" +
         "function writeFile(filePath, content) {\n" +
         "  __hiker('writeFile', filePath, content);\n" +
         "}\n" +
         "function saveFile(filePath, content, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('saveFile', filePath, content, ruleTitleKey);\n" +
         "}\n" +
         "function deleteFile(filePath, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  __hiker('deleteFile', filePath, ruleTitleKey);\n" +
         "}\n" +
         "function getPath(filePath) {\n" +
@@ -317,7 +331,7 @@ public class HikerRuntime {
         "  return b + (b.indexOf('?') < 0 ? '?' : '&') + q.join('&');\n" +
         "}\n" +
         "function listMyVarKeys(ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_RULE;\n" +
+        "  ruleTitleKey = MY_TICKET;\n" +
         "  var s = __hiker('listMyVarKeys', ruleTitleKey);\n" +
         "  return s ? JSON.parse(s) : [];\n" +
         "}\n" +
@@ -808,9 +822,9 @@ public class HikerRuntime {
             head.append("const _displayName = ").append(HikerJs.jsString(displayName)).append(";\n");
             head.append("MY_RULE._title = MY_RULE.title; MY_RULE.title = _displayName || MY_RULE.title;\n");
         }
-        this.ticket = UUID.nameUUIDFromBytes(
-            (displayName == null || displayName.isEmpty() ? ruleTitle() : displayName)
-                .getBytes(StandardCharsets.UTF_8)).toString();
+        String effectiveTitle = (displayName == null || displayName.isEmpty()) ? ruleTitle() : displayName;
+        this.ticket = ticketFor(effectiveTitle);
+        TICKET_TITLE.put(this.ticket, effectiveTitle);
         head.append("const MY_TICKET = ").append(HikerJs.jsString(ticket)).append(";\n");
         head.append(HikerJs.jsVar("MY_NAME", "海阔视界"));
         head.append(HikerJs.jsVar("MY_DIR", ""));
