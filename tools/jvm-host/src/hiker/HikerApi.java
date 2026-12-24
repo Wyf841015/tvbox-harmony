@@ -3,11 +3,15 @@ package hiker;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.Undefined;
 
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +27,9 @@ public class HikerApi {
     private final HikerSession session;
     private final String ruleJson;
     private final HikerRuleParser.RuleLookup ruleLookup;
+    /** pdfa/pdfh/pd 的元素句柄表：JS 侧只拿整数 id，绝不暴露 Java DOM 对象 */
+    private final Map<Integer, Element> domCache = new HashMap<Integer, Element>();
+    private int domSeq = 0;
 
     public HikerApi(HikerSession session) {
         this(session, "{}", null);
@@ -41,7 +48,7 @@ public class HikerApi {
         Object[] args = new Object[rawArgs.length - 1];
         for (int i = 1; i < rawArgs.length; i++) args[i - 1] = HikerJs.toJava(rawArgs[i]);
         try {
-            return call(cx, scope, name, args);
+            return HikerJs.toJs(cx, scope, call(cx, scope, name, args));
         } catch (Exception e) {
             session.setError("API " + name + " 执行出错：" + e.getMessage());
             return null;
@@ -52,6 +59,16 @@ public class HikerApi {
         switch (name) {
             case "compat":
                 return HikerJsCompat.transform(asString(arg(a, 0)));
+            case "pdfa":
+                return doPdfa(arg(a, 0), arg(a, 1));
+            case "pdfh":
+                return doPdfh(arg(a, 0), arg(a, 1));
+            case "pd":
+                return doPd(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "pdfla":
+                return doPdfla(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "joinUrl":
+                return HikerSelector.joinUrl(asString(arg(a, 0)), asString(arg(a, 1)));
             case "setResult":
                 doSetResult(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3));
                 return null;
@@ -414,6 +431,82 @@ public class HikerApi {
             try { threads = Integer.parseInt(String.valueOf(threadNum)); } catch (Exception ignored) {}
         }
         return HikerHttp.batchFetch((List<Object>) params, threads);
+    }
+
+    /** C12: pdfa/pdfh/pd DOM 辅助 API（对齐 drpy/HikerView，元素以整数句柄传递） */
+    private Element resolveDom(Object o) {
+        if (o instanceof Number) {
+            return domCache.get(Integer.valueOf(((Number) o).intValue()));
+        }
+        if (o instanceof Map) {
+            Object id = ((Map<?, ?>) o).get("__hikerDom");
+            if (id instanceof Number) return domCache.get(Integer.valueOf(((Number) id).intValue()));
+        }
+        String html = asString(o);
+        if (html == null || html.trim().isEmpty()) return null;
+        try {
+            return Jsoup.parse(html);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Object doPdfa(Object h, Object ruleObj) {
+        Element el = resolveDom(h);
+        String rule = asString(ruleObj);
+        if (el == null || rule == null || rule.isEmpty()) return new ArrayList<Map<String, Object>>();
+        String[] chain = rule.split("&&", -1);
+        List<Element> cur = new ArrayList<Element>();
+        cur.add(el);
+        for (int c = 0; c < chain.length; c++) {
+            String part = chain[c].trim();
+            if (part.isEmpty()) continue;
+            Elements next = new Elements();
+            for (int k = 0; k < cur.size(); k++) {
+                next.addAll(HikerSelector.selectElements(cur.get(k), part));
+            }
+            cur = new ArrayList<Element>(next);
+        }
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < cur.size(); i++) {
+            Element e = cur.get(i);
+            int id = ++domSeq;
+            domCache.put(Integer.valueOf(id), e);
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("__hikerDom", Integer.valueOf(id));
+            m.put("text", e.text());
+            m.put("html", e.html());
+            out.add(m);
+        }
+        return out;
+    }
+
+    private Object doPdfh(Object h, Object ruleObj) {
+        Element el = resolveDom(h);
+        String rule = asString(ruleObj);
+        if (el == null || rule == null || rule.isEmpty()) return "";
+        return HikerSelector.getTextByRule(el, rule, null);
+    }
+
+    private Object doPd(Object h, Object ruleObj, Object baseObj) {
+        Element el = resolveDom(h);
+        String rule = asString(ruleObj);
+        if (el == null || rule == null || rule.isEmpty()) return "";
+        String base = asString(baseObj);
+        return HikerSelector.getUrlByRule(base == null ? "" : base, el, rule, null);
+    }
+
+    private Object doPdfla(Object h, Object ruleObj, Object baseObj) {
+        Element el = resolveDom(h);
+        String rule = asString(ruleObj);
+        if (el == null || rule == null || rule.isEmpty()) return new ArrayList<String>();
+        Elements es = HikerSelector.selectElements(el, rule);
+        String base = asString(baseObj);
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < es.size(); i++) {
+            out.add(HikerSelector.getUrl(es.get(i), "href", base == null ? "" : base, null));
+        }
+        return out;
     }
 
     private void doSetResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {

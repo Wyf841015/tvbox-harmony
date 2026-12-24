@@ -78,6 +78,22 @@ public class HikerRuntime {
         "  urlKey = urlKey || MY_URL;\n" +
         "  return __hiker('getHome', url, urlKey);\n" +
         "}\n" +
+        "function pd(h, r, base) {\n" +
+        "  return __hiker('pd', h, r, base || MY_URL);\n" +
+        "}\n" +
+        "function pdfh(h, r) {\n" +
+        "  return __hiker('pdfh', h, r);\n" +
+        "}\n" +
+        "function pdfa(h, r) {\n" +
+        "  return __hiker('pdfa', h, r);\n" +
+        "}\n" +
+        "function pdfla(h, r, base) {\n" +
+        "  return __hiker('pdfla', h, r, base || MY_URL);\n" +
+        "}\n" +
+        "function joinUrl(base, child) {\n" +
+        "  return __hiker('joinUrl', base, child);\n" +
+        "}\n" +
+        "var defaultParser = {pd: pd, pdfh: pdfh, pdfa: pdfa, pdfla: pdfla};\n" +
         "function log(o, ruleKey) {\n" +
         "  ruleKey = MY_RULE;\n" +
         "  __hiker('log', o, ruleKey);\n" +

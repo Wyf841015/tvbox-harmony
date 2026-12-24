@@ -551,7 +551,7 @@ public class HikerRule extends Spider {
                 }
             }
             if (name.isEmpty() && ct.startsWith("movie_") && !it.title.trim().isEmpty()) {
-                name = it.title;
+                name = firstLine(it.title);
                 pic = "*".equals(it.pic) ? "" : it.pic;
                 remarks = it.desc;
                 content = it.content.isEmpty() ? it.desc : it.content;
@@ -559,6 +559,9 @@ public class HikerRule extends Spider {
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
             if (isUiControlItem(ct, it.title, u)) continue;
+            if (ct.contains("vertical_pic_blur") || ct.contains("detail_header")
+                || ct.equals("avatar") || ct.startsWith("line")
+                || u.equals(baseId) || u.startsWith(baseId + "#")) continue;
             if (u.contains("@lazyRule=") || u.contains("@rule=")
                 || HikerUrl.isVideoOrMusic(u)
                 || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
@@ -656,6 +659,15 @@ public class HikerRule extends Spider {
 
     private static String strOf(Object o) {
         return o == null ? "" : String.valueOf(o).trim();
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) return "";
+        String[] lines = s.split("\\r?\\n", -1);
+        for (String line : lines) {
+            if (!line.trim().isEmpty()) return line.trim();
+        }
+        return "";
     }
 
     private static boolean isPlayable(String url) {
