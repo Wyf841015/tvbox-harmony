@@ -1,0 +1,306 @@
+package hiker;
+
+import org.mozilla.javascript.BaseFunction;
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.Scriptable;
+import org.mozilla.javascript.ScriptableObject;
+
+import java.net.URL;
+import java.util.UUID;
+
+/**
+ * C2/C3: Hiker 规则 JS 运行时上下文。
+ *
+ * 负责注入海阔全局变量（MY_RULE/MY_URL/MY_HOME/MY_TYPE/MY_PARAMS/MY_PAGE/MY_KEYWORD/
+ * MY_CLASS_NAME/MY_CLASS_URL/MY_NAME/MY_TICKET/MOBILE_UA/PC_UA/input/CALLBACK_KEY），
+ * 注册结果 API（setResult/setHomeResult/setSearchResult/setStrResult/setLastChapterResult/
+ * setPreResult/setError/getResCode/getUrl/getParam/getRule/log/toast/back/refresh），
+ * 并通过 HikerSandbox 在严格白名单下执行。
+ */
+public class HikerRuntime {
+    public static final String MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 11; Mi 10 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/88.0.4324.152 Mobile Safari/537.36";
+    public static final String PC_UA =
+        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/49.0.2623.87 Safari/537.36";
+
+    /** JS 侧 API 包装层：与海阔一致，callbackKey/ruleKey/typeKey 强制取全局值，urlKey 缺省取 MY_URL */
+    private static final String PRELUDE =
+        "function setResult(o, callbackKey, ruleKey, typeKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE; typeKey = MY_TYPE;\n" +
+        "  __hiker('setResult', o, callbackKey, ruleKey, typeKey);\n" +
+        "}\n" +
+        "function setHomeResult(o, callbackKey, ruleKey, typeKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE; typeKey = MY_TYPE;\n" +
+        "  __hiker('setHomeResult', o, callbackKey, ruleKey, typeKey);\n" +
+        "}\n" +
+        "function setSearchResult(o, callbackKey, ruleKey, typeKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE; typeKey = MY_TYPE;\n" +
+        "  __hiker('setSearchResult', o, callbackKey, ruleKey, typeKey);\n" +
+        "}\n" +
+        "function setStrResult(o, callbackKey, ruleKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE;\n" +
+        "  __hiker('setStrResult', o, callbackKey, ruleKey);\n" +
+        "}\n" +
+        "function setLastChapterResult(o, callbackKey, ruleKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE;\n" +
+        "  __hiker('setLastChapterResult', o, callbackKey, ruleKey);\n" +
+        "}\n" +
+        "function setPreResult(o, callbackKey, ruleKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE;\n" +
+        "  __hiker('setPreResult', o, callbackKey, ruleKey);\n" +
+        "}\n" +
+        "function setError(o, callbackKey, ruleKey) {\n" +
+        "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE;\n" +
+        "  __hiker('setError', o, callbackKey, ruleKey);\n" +
+        "}\n" +
+        "function getResCode(callbackKey) {\n" +
+        "  callbackKey = CALLBACK_KEY;\n" +
+        "  return __hiker('getResCode', callbackKey);\n" +
+        "}\n" +
+        "var getCode = getResCode;\n" +
+        "function getUrl(urlKey) {\n" +
+        "  urlKey = urlKey || MY_URL;\n" +
+        "  return __hiker('getUrl', urlKey);\n" +
+        "}\n" +
+        "function getParam(key, defaultValue, urlKey) {\n" +
+        "  urlKey = urlKey || MY_URL;\n" +
+        "  return __hiker('getParam', key, defaultValue, urlKey);\n" +
+        "}\n" +
+        "function getRule(ruleStrKey) {\n" +
+        "  ruleStrKey = my_rule;\n" +
+        "  return __hiker('getRule', ruleStrKey);\n" +
+        "}\n" +
+        "function getHome(url, urlKey) {\n" +
+        "  urlKey = urlKey || MY_URL;\n" +
+        "  return __hiker('getHome', url, urlKey);\n" +
+        "}\n" +
+        "function log(o, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  __hiker('log', o, ruleKey);\n" +
+        "}\n" +
+        "function toast(str) {\n" +
+        "  __hiker('toast', str);\n" +
+        "}\n" +
+        "function back(refreshPage) {\n" +
+        "  __hiker('back', refreshPage);\n" +
+        "}\n" +
+        "function refresh(scrollTop) {\n" +
+        "  __hiker('refresh', scrollTop);\n" +
+        "}\n";
+
+    private String ruleJson = "{}";
+    private String url = "";
+    private String type = "home";
+    private String page = "";
+    private String keyword = "";
+    private String className = "";
+    private String classUrl = "";
+    private String paramsJson = "";
+    private String input = null;
+    private String callbackKey = UUID.randomUUID().toString();
+    private String ticket = UUID.randomUUID().toString();
+    private int timeoutMs = HikerSandbox.DEFAULT_TIMEOUT_MS;
+
+    private HikerSession session;
+    private HikerApi api;
+
+    public HikerRuntime setRuleJson(String ruleJson) {
+        this.ruleJson = ruleJson == null || ruleJson.trim().isEmpty() ? "{}" : ruleJson;
+        return this;
+    }
+
+    public HikerRuntime setUrl(String url) {
+        this.url = url == null ? "" : url;
+        return this;
+    }
+
+    public HikerRuntime setType(String type) {
+        this.type = type == null ? "" : type;
+        return this;
+    }
+
+    public HikerRuntime setPage(String page) {
+        this.page = page == null ? "" : page;
+        return this;
+    }
+
+    public HikerRuntime setKeyword(String keyword) {
+        this.keyword = keyword == null ? "" : keyword;
+        return this;
+    }
+
+    public HikerRuntime setClassName(String className) {
+        this.className = className == null ? "" : className;
+        return this;
+    }
+
+    public HikerRuntime setClassUrl(String classUrl) {
+        this.classUrl = classUrl == null ? "" : classUrl;
+        return this;
+    }
+
+    public HikerRuntime setParamsJson(String paramsJson) {
+        this.paramsJson = paramsJson == null ? "" : paramsJson;
+        return this;
+    }
+
+    public HikerRuntime setInput(String input) {
+        this.input = input;
+        return this;
+    }
+
+    public HikerRuntime setCallbackKey(String callbackKey) {
+        if (callbackKey != null && !callbackKey.isEmpty()) this.callbackKey = callbackKey;
+        return this;
+    }
+
+    public HikerRuntime setTimeoutMs(int timeoutMs) {
+        this.timeoutMs = timeoutMs > 0 ? timeoutMs : HikerSandbox.DEFAULT_TIMEOUT_MS;
+        return this;
+    }
+
+    public String getCallbackKey() {
+        return callbackKey;
+    }
+
+    public String getTicket() {
+        return ticket;
+    }
+
+    /** 执行一段规则 JS（自动拼接全局变量与结果 API），返回本次会话状态 */
+    public HikerSession runScript(String js) {
+        session = new HikerSession();
+        api = new HikerApi(session);
+        if (input != null) session.putResCode(callbackKey, input);
+        final String script = buildScript(js);
+        try {
+            HikerSandbox.runInContext((cx, global) -> {
+                ScriptableObject.putProperty(global, "__hiker", new NativeHiker(api));
+                cx.evaluateString(global, script, "hiker-rule", 1, null);
+                return null;
+            }, timeoutMs);
+        } catch (IllegalStateException e) {
+            if (!session.hasError()) session.setError(e.getMessage());
+        }
+        return session;
+    }
+
+    /** 执行 JS 并返回表达式结果字符串（供 .js: 选择器、@lazyRule、preRule 等使用） */
+    public String evalJs(String js) {
+        session = new HikerSession();
+        api = new HikerApi(session);
+        if (input != null) session.putResCode(callbackKey, input);
+        final String script = buildScript(js);
+        final String[] holder = new String[1];
+        try {
+            HikerSandbox.runInContext((cx, global) -> {
+                ScriptableObject.putProperty(global, "__hiker", new NativeHiker(api));
+                Object v = cx.evaluateString(global, script, "hiker-eval", 1, null);
+                holder[0] = jsValueToString(v);
+                return null;
+            }, timeoutMs);
+        } catch (IllegalStateException e) {
+            if (!session.hasError()) session.setError(e.getMessage());
+        }
+        if (holder[0] == null && session.hasError()) return "error:" + session.getError();
+        return holder[0];
+    }
+
+    private static String jsValueToString(Object v) {
+        if (v == null || HikerJs.isUndefined(v)) return "undefined";
+        if (v instanceof String) return (String) v;
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) return String.valueOf((long) d);
+            return String.valueOf(d);
+        }
+        Object java = HikerJs.toJava(v);
+        return String.valueOf(java);
+    }
+
+    private String buildScript(String js) {
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append(PRELUDE);
+        sb.append("const my_rule = ").append(HikerJs.jsString(ruleJson)).append(";\n");
+        sb.append("const MY_RULE = JSON.parse(my_rule);\n");
+        sb.append(HikerJs.jsVar("MY_TICKET", ticket));
+        sb.append(HikerJs.jsVar("CALLBACK_KEY", callbackKey));
+        sb.append(HikerJs.jsVar("MY_URL", url));
+        sb.append(HikerJs.jsVar("MY_HOME", homeOf(url)));
+        sb.append(HikerJs.jsVar("MY_TYPE", type));
+        sb.append(HikerJs.jsVar("MY_PAGE", page));
+        sb.append(HikerJs.jsVar("MY_KEYWORD", keyword));
+        sb.append(HikerJs.jsVar("MY_CLASS_NAME", className));
+        sb.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
+        sb.append(HikerJs.jsVar("MY_NAME", ruleTitle()));
+        sb.append(HikerJs.jsVar("MOBILE_UA", MOBILE_UA));
+        sb.append(HikerJs.jsVar("PC_UA", PC_UA));
+        sb.append("var MY_UA = {mobileUa: MOBILE_UA, pcUa: PC_UA};\n");
+        String p = paramsJson == null ? "" : paramsJson.trim();
+        if (p.isEmpty()) {
+            sb.append("var MY_PARAMS = {};\n");
+        } else {
+            sb.append("var _my_params = ").append(HikerJs.jsString(p)).append(";\n");
+            sb.append("var MY_PARAMS = JSON.parse(_my_params);\n");
+        }
+        if (input != null) sb.append(HikerJs.jsVar("input", input));
+        sb.append("try {\n").append(js == null ? "" : js).append("\n} catch (e) {\n  setError(e);\n}\n");
+        return sb.toString();
+    }
+
+    private String ruleTitle() {
+        // 从 ruleJson 中提取 title（不依赖 Gson，避免额外耦合）
+        String t = extractJsonString(ruleJson, "title");
+        return t == null ? "" : t;
+    }
+
+    private static String extractJsonString(String json, String key) {
+        if (json == null) return null;
+        String needle = "\"" + key + "\"";
+        int i = json.indexOf(needle);
+        if (i < 0) return null;
+        int colon = json.indexOf(':', i + needle.length());
+        if (colon < 0) return null;
+        int q1 = json.indexOf('"', colon + 1);
+        if (q1 < 0) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int j = q1 + 1; j < json.length(); j++) {
+            char c = json.charAt(j);
+            if (c == '\\' && j + 1 < json.length()) {
+                char n = json.charAt(++j);
+                if (n == 'n') sb.append('\n');
+                else if (n == 't') sb.append('\t');
+                else if (n == 'r') sb.append('\r');
+                else sb.append(n);
+            } else if (c == '"') {
+                return sb.toString();
+            } else {
+                sb.append(c);
+            }
+        }
+        return null;
+    }
+
+    private static String homeOf(String url) {
+        if (url == null || url.isEmpty()) return "";
+        try {
+            URL u = new URL(url);
+            return u.getProtocol() + "://" + u.getHost() + "/";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static final class NativeHiker extends BaseFunction {
+        private final HikerApi api;
+
+        NativeHiker(HikerApi api) {
+            this.api = api;
+        }
+
+        @Override
+        public Object call(Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
+            return api.invoke(cx, scope, args);
+        }
+    }
+}

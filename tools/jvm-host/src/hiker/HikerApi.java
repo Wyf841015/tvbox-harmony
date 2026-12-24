@@ -1,0 +1,234 @@
+package hiker;
+
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.Scriptable;
+import org.mozilla.javascript.Undefined;
+
+import java.net.URL;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * C2/C3: Hiker JS API 的 Java 实现（结果回调、错误、resCode、URL/参数辅助、日志）。
+ *
+ * 由 HikerRuntime 通过单个 JS 函数 `__hiker(name, args...)` 调用，不暴露任何 Java 对象。
+ */
+public class HikerApi {
+    private final HikerSession session;
+
+    public HikerApi(HikerSession session) {
+        this.session = session;
+    }
+
+    /** 从 JS 调用进入；args 为原始 Rhino 值 */
+    public Object invoke(Context cx, Scriptable scope, Object[] rawArgs) {
+        if (rawArgs == null || rawArgs.length == 0) return null;
+        String name = String.valueOf(rawArgs[0]);
+        Object[] args = new Object[rawArgs.length - 1];
+        for (int i = 1; i < rawArgs.length; i++) args[i - 1] = HikerJs.toJava(rawArgs[i]);
+        try {
+            return call(cx, scope, name, args);
+        } catch (Exception e) {
+            session.setError("API " + name + " 执行出错：" + e.getMessage());
+            return null;
+        }
+    }
+
+    private Object call(Context cx, Scriptable scope, String name, Object[] a) {
+        switch (name) {
+            case "setResult":
+                doSetResult(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3));
+                return null;
+            case "setHomeResult":
+                doSetHomeResult(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3));
+                return null;
+            case "setSearchResult":
+                doSetSearchResult(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3));
+                return null;
+            case "setStrResult":
+                doSetStrResult(arg(a, 0), arg(a, 1), arg(a, 2));
+                return null;
+            case "setLastChapterResult":
+                doSetStrResult(arg(a, 0), arg(a, 1), arg(a, 2));
+                return null;
+            case "setPreResult":
+                session.putPreResult(arg(a, 0));
+                return null;
+            case "setError":
+                doSetError(arg(a, 0), arg(a, 2));
+                return null;
+            case "getResCode":
+                return strOrNull(session.getResCode(asString(arg(a, 0))));
+            case "getUrl":
+                return strOrNull(asString(arg(a, 0)));
+            case "getParam":
+                return doGetParam(cx, scope, arg(a, 0), arg(a, 1), arg(a, 2));
+            case "getRule":
+                return strOrNull(asString(arg(a, 0)));
+            case "getHome":
+                return doGetHome(arg(a, 0), arg(a, 1));
+            case "log":
+                doLog(arg(a, 0), arg(a, 1));
+                return null;
+            case "toast":
+                session.addToast(asString(arg(a, 0)));
+                return null;
+            case "back":
+            case "refresh":
+                return null;
+            default:
+                session.setError("不支持的 Hiker API: " + name);
+                return null;
+        }
+    }
+
+    private void doSetResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {
+        String type = asString(typeKey);
+        if ("lastChapter".equals(type)) {
+            doSetStrResult(o, callbackKey, ruleKey);
+        } else if ("search".equals(type)) {
+            doSetSearchResult(o, callbackKey, ruleKey, typeKey);
+        } else {
+            doSetHomeResult(o, callbackKey, ruleKey, typeKey);
+        }
+    }
+
+    private void doSetHomeResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {
+        if ("search".equals(asString(typeKey))) {
+            doSetSearchResult(o, callbackKey, ruleKey, typeKey);
+            return;
+        }
+        List<Map<String, Object>> items = HikerSession.normalizeItems(o, false);
+        if (items == null) {
+            session.setError(prefixRuleTitle(ruleKey, "分类结果解析失败！请检查规则：setHomeResult is not JSONObject"));
+            return;
+        }
+        session.putRawResult(asString(callbackKey), o, "home");
+        session.putHomeResults(asString(callbackKey), items);
+    }
+
+    private void doSetSearchResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {
+        if ("home".equals(asString(typeKey))) {
+            doSetHomeResult(o, callbackKey, ruleKey, typeKey);
+            return;
+        }
+        List<Map<String, Object>> items = HikerSession.normalizeItems(o, true);
+        if (items == null) {
+            session.setError(prefixRuleTitle(ruleKey, "搜索结果解析失败！请检查规则"));
+            return;
+        }
+        session.putRawResult(asString(callbackKey), o, "search");
+        session.putSearchResults(asString(callbackKey), items);
+    }
+
+    private void doSetStrResult(Object o, Object callbackKey, Object ruleKey) {
+        if (!(o instanceof String)) {
+            session.setError(prefixRuleTitle(ruleKey, "解析失败！请检查规则"));
+            return;
+        }
+        session.putStrResult(asString(callbackKey), (String) o);
+    }
+
+    private void doSetError(Object o, Object ruleKey) {
+        String msg = errorText(o);
+        String prefix = ruleTitle(ruleKey);
+        String full = (prefix.isEmpty() ? "" : prefix) + "解析失败！" + msg;
+        session.setError(full);
+    }
+
+    private Object doGetParam(Context cx, Scriptable scope, Object key, Object defaultVal, Object urlKey) {
+        String k = asString(key);
+        Map<String, String> params = parseParams(asString(urlKey));
+        if (k != null && params.containsKey(k)) return params.get(k);
+        if (defaultVal instanceof Undefined) return Undefined.instance;
+        return HikerJs.toJs(cx, scope, defaultVal);
+    }
+
+    private Object doGetHome(Object url, Object urlKey) {
+        String u = asString(url);
+        if (u == null || u.isEmpty()) u = asString(urlKey);
+        if (u == null || u.isEmpty()) return "";
+        try {
+            URL parsed = new URL(u);
+            return parsed.getProtocol() + "://" + parsed.getHost() + "/";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void doLog(Object o, Object ruleKey) {
+        String title = ruleTitle(ruleKey);
+        String msg = o instanceof String ? (String) o : String.valueOf(o);
+        session.addLog(title.isEmpty() ? msg : title + ": " + msg);
+    }
+
+    // ---------- helpers ----------
+
+    private static Object arg(Object[] a, int i) {
+        return i >= 0 && i < a.length ? a[i] : null;
+    }
+
+    private static String asString(Object o) {
+        if (o == null || o instanceof Undefined) return null;
+        if (o instanceof String) return (String) o;
+        if (o instanceof Number || o instanceof Boolean) return String.valueOf(o);
+        return String.valueOf(o);
+    }
+
+    private static Object strOrNull(String s) {
+        return s == null ? Undefined.instance : s;
+    }
+
+    private static String ruleTitle(Object ruleKey) {
+        if (ruleKey instanceof Map) {
+            Map<?, ?> m = (Map<?, ?>) ruleKey;
+            Object dn = m.get("displayName");
+            if (dn != null && !String.valueOf(dn).isEmpty()) return String.valueOf(dn);
+            Object t = m.get("title");
+            if (t != null) return String.valueOf(t);
+        }
+        return "";
+    }
+
+    private static String prefixRuleTitle(Object ruleKey, String msg) {
+        String t = ruleTitle(ruleKey);
+        return t.isEmpty() ? msg : t + "---" + msg;
+    }
+
+    private static String errorText(Object o) {
+        if (o == null || o instanceof Undefined) return "";
+        if (o instanceof String) return (String) o;
+        if (o instanceof Map) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            if (m.containsKey("message")) return String.valueOf(m.get("message"));
+            return String.valueOf(o);
+        }
+        return String.valueOf(o);
+    }
+
+    private static String decodeConflict(String s) {
+        if (s == null) return null;
+        return s.replace("？？", "?").replace("＆＆", "&").replace("；；", ";");
+    }
+
+    /** 与海阔 HttpParser.getParamsByUrl 对齐：去掉 ; 附加段，解析 ? 后 k=v（值做冲突字符解码） */
+    public static Map<String, String> parseParams(String url) {
+        Map<String, String> out = new HashMap<String, String>();
+        if (url == null || url.isEmpty()) return out;
+        String first = url.split(";", -1)[0];
+        int q = first.indexOf('?');
+        if (q < 0) return out;
+        String query = first.substring(q + 1);
+        for (String pair : query.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            if (eq < 0) continue;
+            String k = pair.substring(0, eq);
+            String v = decodeConflict(pair.substring(eq + 1));
+            out.put(k, v);
+        }
+        return out;
+    }
+}
