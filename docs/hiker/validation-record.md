@@ -738,3 +738,13 @@ PlayChainGapProbe json+x5Play / json+headers / json+hikerFiles / json+concat / j
 签名 HAP `BUILD SUCCESSFUL in 41 s 722 ms`，真机 `4DT0224C18033421` 安装启动后 UI 布局导出确认显示 `鸿视` + `JVM · 海阔`。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### §8.22 疯狂影视电视剧选集标题 HTML 富文本泄漏修复
+
+真机截图与 UI 树定位：疯狂影视（`voyrkwgumugikufd`）电视剧详情页实际已解析出 12 集且第 01 集播放链正常（`hiker://empty@lazyRule=.js:$.require("FRH").playOf("239480",1,1)` → `https://v15.zuidazym3u8.com/.../index.m3u8`，mpv 硬解起播成功）；异常是选集标题把规则 `flex_button` 的富文本原样带进 `vod_play_url`：`““””<small><font color=" 555555">第01集</font></small>`，界面看起来像 HTML 而误判为选集解析失败。
+
+修复 `HikerRule`：新增 `stripHtmlTitle()` 统一剥离 `““””` 前缀、HTML 标签（含 `<br>`）与常见实体（`&nbsp;/&amp;/&lt;/&gt;/&quot;/&#39;`），`cleanNavTitle()` 复用；列表 `vod_name`、详情 `vod_name` 与 `vod_play_url` 集数标题均改为纯文本输出。
+
+回归：`FrhEpisodeProbe` 输出 `EPISODES=12 / 第01集…第12集 / EPISODE_HTML=false`；`PlayChainProbe pass=19 fail=0`；9 套离线单测 ALL PASS；签名 HAP `BUILD SUCCESSFUL in 42 s 47 ms`，真机 `4DT0224C18033421` 截图确认选集已显示为 `第01集…第12集`。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。

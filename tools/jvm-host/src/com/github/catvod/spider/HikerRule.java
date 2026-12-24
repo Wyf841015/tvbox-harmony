@@ -1132,9 +1132,20 @@ public class HikerRule extends Spider {
     }
 
     private static String cleanNavTitle(String raw) {
+        return firstLine(stripHtmlTitle(raw));
+    }
+
+    /** 海阔富文本标题（含 ““”” 前缀、HTML 标签与实体）转为 TVBox 可展示的纯文本 */
+    private static String stripHtmlTitle(String raw) {
         if (raw == null) return "";
-        String s = raw.replace("““””", "").replaceAll("<[^>]+>", "").trim();
-        return firstLine(s);
+        String s = raw.replace("““””", "")
+            .replaceAll("(?is)<br\\s*/?>", " ")
+            .replaceAll("<[^>]+>", "")
+            .replace("&nbsp;", " ").replace("&amp;", "&")
+            .replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'")
+            .replaceAll("\\s+", " ").trim();
+        return s;
     }
 
     // ---------- search ----------
@@ -1573,7 +1584,7 @@ public class HikerRule extends Spider {
             if (id.isEmpty()) continue;
             Map<String, Object> m = new LinkedHashMap<String, Object>();
             m.put("vod_id", id);
-            m.put("vod_name", it.title == null ? "" : it.title);
+            m.put("vod_name", stripHtmlTitle(it.title));
             String pic = HikerHandbook.resolveImageUrl(it.pic, ruleJson, model == null ? "" : model.getUrl());
             m.put("vod_pic", "*".equals(pic) ? "" : pic);
             m.put("vod_remarks", it.desc == null ? "" : it.desc);
@@ -1625,7 +1636,7 @@ public class HikerRule extends Spider {
                 }
             }
             if (name.isEmpty() && ct.startsWith("movie_") && !it.title.trim().isEmpty()) {
-                name = firstLine(it.title);
+                name = firstLine(stripHtmlTitle(it.title));
                 pic = "*".equals(it.pic) ? "" : it.pic;
                 remarks = it.desc;
                 content = it.content.isEmpty() ? it.desc : it.content;
@@ -1684,7 +1695,7 @@ public class HikerRule extends Spider {
         for (HikerItem it : chosen) {
             String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
             if (u.isEmpty()) continue;
-            String title = it.title == null ? "" : it.title.replace("$", " ").replace("#", " ");
+            String title = stripHtmlTitle(it.title).replace("$", " ").replace("#", " ").trim();
             if (title.isEmpty()) title = "第" + (count + 1) + "集";
             // 裸 # 是 TVBox vod_play_url 的分集分隔符；选集动作内的 # 统一编码，playerContent 按需还原
             String safeU = u.replace("#", "%23");
