@@ -105,10 +105,18 @@ public class HikerRule extends Spider {
     private static final class HikerCategorySchema {
         final List<String[]> zones = new ArrayList<String[]>(); // [type_id, type_name]
         final List<HikerFilterGroup> groups = new ArrayList<HikerFilterGroup>();
+        /** 小程序式规则内下拉筛选：TVBox 筛选 key -> 规则状态 key */
+        final List<String[]> rowFilterKeys = new ArrayList<String[]>();
         String defaultChannel = "电影";
+        String rowModule = "";
+        String rowStateKey = "";
 
         boolean available() {
             return !zones.isEmpty();
+        }
+
+        boolean useRowFilters() {
+            return !rowFilterKeys.isEmpty() && !rowModule.isEmpty();
         }
 
         boolean hasZone(String id) {
@@ -427,6 +435,11 @@ public class HikerRule extends Spider {
         HikerCategorySchema cached = CATEGORY_SCHEMAS.get(key);
         if (cached != null) return cached;
         HikerCategorySchema schema = new HikerCategorySchema();
+        probeRowFilterSchema(schema);
+        if (schema.available()) {
+            CATEGORY_SCHEMAS.put(key, schema);
+            return schema;
+        }
         if (ruleJson.isEmpty() || (!ruleJson.contains("getCategoryZones") && !ruleJson.contains("CategoryFilter"))) {
             CATEGORY_SCHEMAS.put(key, schema);
             return schema;
@@ -490,11 +503,124 @@ public class HikerRule extends Spider {
         return schema;
     }
 
+    /**
+     * 通用探测规则子模块内的小程序下拉筛选（如 gz46._filterRows + _catItems）：
+     * 从规则原文扫描 $.require(...) 模块名，动态检查 _filterRows/_catItems/_pd().categories，
+     * 并从 _filterState 的 href 差异反推状态键，不做规则名硬编码。
+     */
+    private void probeRowFilterSchema(HikerCategorySchema schema) {
+        if (ruleJson.isEmpty() || !ruleJson.contains("_filterRows") || !ruleJson.contains("$.require")) return;
+        String js =
+            "var __out={zones:[],rows:[],state:'',mod:'',keys:{}};"
+            + "var __src=String(my_rule),__rx=/\\$\\.require\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)/g,"
+            + "__mods=[],__m;"
+            + "while((__m=__rx.exec(__src))!==null){if(__mods.indexOf(__m[1])<0)__mods.push(__m[1]);}"
+            + "for(var __i=0;__i<__mods.length&&!__out.zones.length;__i++){"
+            + "try{"
+            + "var __g=$.require(__mods[__i]);"
+            + "if(!__g||typeof __g._filterRows!=='function'||typeof __g._catItems!=='function')continue;"
+            + "var __pd=typeof __g._pd==='function'?__g._pd():null;"
+            + "if(!__pd||typeof __pd.categories!=='function')continue;"
+            + "var __cs=__pd.categories()||[],__z=[];"
+            + "for(var __j=0;__j<__cs.length;__j++){var __c=__cs[__j];"
+            + "if(__c&&__c.id)__z.push({id:String(__c.id),name:String(__c.name||__c.id)});}"
+            + "if(!__z.length)continue;"
+            + "var __first=String(__z[0].id);"
+            + "var __st=typeof __g._filterState==='function'?__g._filterState(__first):{};"
+            + "var __rows=__g._filterRows(__first)||[],__keys={};"
+            + "for(var __r=0;__r<__rows.length;__r++){"
+            + "var __row=__rows[__r],__opts=__row&&__row.opts?__row.opts:[];"
+            + "if(!__opts.length)continue;"
+            + "var __k='';"
+            + "for(var __oi=0;__oi<__opts.length&&!__k;__oi++){"
+            + "try{var __h=JSON.parse(__opts[__oi].href||'{}');"
+            + "for(var __hk in __h)if(String(__h[__hk])!==String(__st[__hk])){__k=__hk;break;}"
+            + "}catch(e){}"
+            + "}"
+            + "if(__k)__keys[String(__row.label||__k)]=__k;"
+            + "}"
+            + "var __sk='';"
+            + "if(typeof __g._filterState==='function'){"
+            + "var __ms=String(__g._filterState).match(/_sget\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)/);"
+            + "if(__ms)__sk=__ms[1];"
+            + "}"
+            + "__out={zones:__z,rows:__rows,state:__sk,mod:__mods[__i],keys:__keys};"
+            + "}catch(e){}"
+            + "}"
+            + "setStrResult(JSON.stringify(__out));";
+        try {
+            HikerRuntime rt = HikerRuleParser.runtime(ruleJson, "hiker://empty##cate##1", "home", "1",
+                "", "", "", "", "");
+            rt.setRuleLookup(lookup);
+            HikerSession session = rt.runScript(js);
+            Object last = session.getLastResult();
+            if (session.hasError() || !(last instanceof String) || !((String) last).startsWith("{")) return;
+            JsonObject obj = GSON.fromJson((String) last, JsonObject.class);
+            JsonArray zones = arrayOf(obj, "zones");
+            JsonArray rows = arrayOf(obj, "rows");
+            JsonObject keys = obj.has("keys") && obj.get("keys").isJsonObject()
+                ? obj.getAsJsonObject("keys") : new JsonObject();
+            String stateKey = strOf(obj, "state");
+            String module = strOf(obj, "mod");
+            if (zones.size() == 0 || rows.size() == 0 || stateKey.isEmpty() || module.isEmpty()) return;
+            for (JsonElement ze : zones) {
+                if (!ze.isJsonObject()) continue;
+                JsonObject zo = ze.getAsJsonObject();
+                String id = firstNonEmpty(strOf(zo, "id"), strOf(zo, "type_id"));
+                String name = firstNonEmpty(strOf(zo, "name"), strOf(zo, "type_name"), id);
+                if (!id.isEmpty() && !name.isEmpty()) schema.zones.add(new String[]{id, name});
+            }
+            for (JsonElement re : rows) {
+                if (!re.isJsonObject()) continue;
+                JsonObject ro = re.getAsJsonObject();
+                String label = firstNonEmpty(strOf(ro, "label"), strOf(ro, "name"));
+                String stateProp = keys.has(label) ? strOf(keys, label) : "";
+                if (stateProp.isEmpty()) continue;
+                String groupKey = rowGroupKey(label, stateProp);
+                List<String[]> opts = new ArrayList<String[]>();
+                String init = "";
+                for (JsonElement oe : arrayOf(ro, "opts")) {
+                    if (!oe.isJsonObject()) continue;
+                    JsonObject oo = oe.getAsJsonObject();
+                    String name = firstNonEmpty(strOf(oo, "name"), strOf(oo, "value"));
+                    if (name.isEmpty()) continue;
+                    opts.add(new String[]{name, name});
+                    if (init.isEmpty() || oo.has("active") && oo.get("active").isJsonPrimitive()
+                        && oo.get("active").getAsBoolean()) init = name;
+                }
+                if (opts.size() <= 1) continue;
+                addFilterGroup(schema.groups, groupKey, label, init, opts, false);
+                schema.rowFilterKeys.add(new String[]{groupKey, stateProp});
+            }
+            schema.rowModule = module;
+            schema.rowStateKey = stateKey;
+            if (schema.available() && schema.useRowFilters()) {
+                return;
+            }
+            schema.zones.clear();
+            schema.groups.clear();
+            schema.rowFilterKeys.clear();
+            schema.rowModule = "";
+            schema.rowStateKey = "";
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String rowGroupKey(String label, String stateProp) {
+        if (label.contains("类型") || label.contains("分类")) return FILTER_KEY_CLASS;
+        if (label.contains("地区")) return FILTER_KEY_AREA;
+        if (label.contains("年份")) return FILTER_KEY_YEAR;
+        if (label.contains("排序")) return FILTER_KEY_SORT;
+        if (label.contains("语言")) return FILTER_KEY_LANG;
+        return stateProp;
+    }
+
     /** 按规则自身真实筛选参数调用海阔分类视频接口，生成 TVBox 分类列表 */
     private String categoryFilterContent(String tid, int page, HashMap<String, String> extend) {
         HikerCategorySchema schema = categorySchema();
         String zoneId = tid.substring(CATE_PREFIX.length()).trim();
         if (!schema.available() || !schema.hasZone(zoneId)) return emptyList(page);
+        if (schema.useRowFilters()) return categoryRowFilterContent(schema, zoneId, page, extend);
         HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
         String channel = firstNonEmpty(ext.get(FILTER_KEY_CHANNEL), schema.defaultChannel);
         String cls = firstNonEmpty(ext.get(FILTER_KEY_CLASS));
@@ -526,6 +652,36 @@ public class HikerRule extends Spider {
             + "img:String(it.vod_pic||\"\"),"
             + "url:\"hiker://empty\"+it.vod_id+'#immersiveTheme##gameTheme##autoCache#@rule=js:$.require(\"erji\")',"
             + "col_type:\"movie_3\",extra:{vid:String(it.vod_id||\"\")}});}"
+            + "setResult(d);";
+        try {
+            List<HikerItem> items = runJsRule(js, "hiker://empty##cate##" + page, "home", page,
+                "", "", CATE_PREFIX + zoneId, paramsJson());
+            return listJson(items, page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    /** 小程序式规则内下拉筛选：将 TVBox extend 写回规则状态并调用规则自身 _catItems */
+    private String categoryRowFilterContent(HikerCategorySchema schema, String zoneId, int page,
+                                            HashMap<String, String> extend) {
+        HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
+        StringBuilder assigns = new StringBuilder();
+        for (String[] pair : schema.rowFilterKeys) {
+            String v = firstNonEmpty(ext.get(pair[0]));
+            if (!v.isEmpty()) {
+                assigns.append("__st[").append(jsStr(pair[1])).append("]=").append(jsStr(v)).append(";");
+            }
+        }
+        String js = "var __g=$.require(" + jsStr(schema.rowModule) + ");"
+            + "var __st=__g._filterState(" + jsStr(zoneId) + ");"
+            + assigns
+            + "try{putMyVar(" + jsStr(schema.rowStateKey) + ",JSON.stringify(__st));}catch(e){}"
+            + "var __items=__g._catItems(" + jsStr(zoneId) + "," + page + ")||[],d=[];"
+            + "for(var i=0;i<__items.length;i++){var it=__items[i];if(!it||!it.title)continue;"
+            + "d.push({title:String(it.title),img:String(it.img||it.pic||''),"
+            + "desc:String(it.desc||''),url:String(it.url||'hiker://empty'),"
+            + "col_type:'movie_3'});}"
             + "setResult(d);";
         try {
             List<HikerItem> items = runJsRule(js, "hiker://empty##cate##" + page, "home", page,
