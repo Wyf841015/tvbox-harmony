@@ -112,3 +112,27 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
   3. 「编辑」名称弹窗打开与「取消」返回均正常；
   4. 切回配置线路「猫源」（选择「不检测」）恢复 96 个猫源源、无 Hiker 混入，无异常；
   5. `aa force-stop` 冷启动后再次打开「线路切换」弹窗正常，线路高亮持久化（`● 猫源`、`○ 聚合影视`），全程无 JS 异常。
+
+### 8.3 海阔首页无数据/无分类与分类栏映射（真机 4DT0224C18033421）
+
+- **现象**：激活海阔独立线路后首页无数据、分类栏只有「推荐」。
+- **根因**：「聚合影视」是小程序式规则（`class_name=""`、`class_url=""`），`class=[]`；`HomePage.loadHomeContent()` 原先用全局豆瓣热门覆盖 `sortList`，并强制走 `DoubanRecommend.SKIP`，把规则自身首页内容压掉。
+- **修复**：`a166d14` 在海阔独立线路下跳过豆瓣推荐覆盖并清空 `doubanCategories`，直接使用 `spider.homeContent(true)` 返回的 `class`/`list`；`449cfe1` 在 `HikerRule.homeContent` 中把首页导航按钮（`icon_*`/`scroll_button`/`flex_button`）提取为 `hiker_nav:<index>` 分类并注册导航动作，`categoryContent` 执行 `@lazyRule`/`hiker://page` 动作后重跑 `find_rule`，同时从视频列表移除导航按钮与占位。
+- **真机回归**：顶部分类栏显示「推荐/首页/分类/排行榜/收藏/爱奇艺/腾讯/优酷/芒果/VIP/豆瓣」；点「分类」24 部、`「排行榜」`40 部、`「腾讯」`30 部；`「收藏」`显示「暂无数据」但无崩溃；切回猫源后首页 `sortList=7 videoList=20`，全程无 `FIX THIS APPLICATION ERROR / JS_ERROR / RuntimeError`。
+
+### 8.4 播放地址为空、真实分类筛选与云口令复核（本地提交 `7a90d4b`、`7015d99`）
+
+- **播放地址为空根因**：真实「聚合影视」规则的 `Mino`/`dsx` 播放后端依赖 `java.*`/`javax.*` 加密 API（ECDH、HKDF、HMAC-SHA256、AES-GCM/CBC、BigInteger），被 `HikerSandbox` 严格 ClassShutter 白名单（仅 `hiker.`）全部拒绝，导致 `yzMinoBackupLines`/`yzDsxLines` 失败、`vod_play_from=""`、`vod_play_url=""`；`JuheProbe playhunt` 20 个候选全部 `no source`。
+- **修复（`7a90d4b`）**：新增 `HikerJavaCompat.java/js`，只经 `__hiker('javacompat', ...)` 暴露封闭加密/字节原语，不开放 Runtime/反射/任意文件与网络；在 `$.require` 加载子页面时以函数参数局部注入 `java/javax/android`，全局仍保持 `typeof java === "undefined"`、`typeof javax === "undefined"`，不放宽沙箱白名单。离线 10 套测试与 `SecurityTest` 全通过，`JuheProbe` 详情 `playLen=1264`，`play` 返回真实 `https://xg.minotv.cn/mcdn/...m3u8`。
+- **真实分类与筛选分析**：解码真实规则子页面 `hs`/`CategoryFilter`/`dmhdata` 后确认存在结构化分类源，而非首页导航按钮：
+  - `getCategoryZones()` → 6 个平台分区：爱奇艺(23)、腾讯(24)、优酷(25)、芒果(26)、VIP(9)、豆瓣(27)；
+  - `getCategoryFilters(type_id)` → 18 个分类、8 个地区、6 种语言、7 个年份、3 种排序（最热/最新/评分）；
+  - `CategoryFilter.build` → 类型：电影/剧集/动漫/短剧/综艺；
+  - `hfItems()` / `find_rule` 分类分支调用 `/api/v1/category/videos`，参数为 `type_id/channel/class/area/lang/year/sort/page`；
+  - `收藏` 导航仅读本地 `yzFavGet()`，无内容价值，真机显示「暂无收藏，去详情页点☆收藏吧」。
+- **修复（`7015d99`）**：`HikerRule.categorySchema()` 从规则自身 `hs`/`CategoryFilter` 子页面动态解析上述分区与筛选组（不做规则名硬编码），映射为 6 个真实平台 `class` + 每组 6 个 TVBox `filters`；`categoryFilterContent()` 按 `extend` 参数写回 `cate_*` 变量并调用规则分类接口；隐藏 `收藏/搜索/历史` 等无内容导航与网页容器/占位；同时补齐小程序式 `hiker://page/<name>?id=...` 详情路由、`flex_button` 选集链接映射与详情 `title/pic` 优先。
+- **离线复核**：
+  - 10 套离线测试全通过（含 `CompatTest 13`、`SecurityTest 7`、`RealSampleTest 13`）；
+  - 聚合影视：首页 6 个真实分类 + 6 组筛选（类型 5/分类 19/地区 9/语言 7/年份 8/排序 3），首页 24 部真实视频；`hiker_cate:23` 默认 24 部，`channel=剧集`、`class=喜剧`、`area=大陆`、`lang=国语`、`year=2025`、`sort=time` 均返回真实且不同的列表；`playhunt` 返回真实 m3u8；
+  - 用户提供的云口令 `云6oooole/xxxxxx/voyrkwgumugikufd`：解出小程序实为「疯狂影视」（作者 DuMate，版本 2026121405，非「河豚4K」）；首页 16 个真实分类（电影/剧集/综艺/动漫/短剧与动作片等子分类）、125 部真实视频；`hiker://page/detail?...&id=126866&title=古惑仔之人在江湖` 正确解析出片名与 `playFrom=默认`、`vod_play_url`，`play` 返回真实 `https://bfikuncdn.com/.../index.m3u8`；导航分类 `hiker_nav:0/5/9` 均返回 36 部真实视频。
+- **待办**：本轮未重新编译签名 HAP 与真机回归；待用户确认后安装并回归分类筛选、隐藏收藏、详情播放地址与 TVBox/猫源普通线路无回归。
