@@ -2,18 +2,18 @@
 
 > 清单来源：HikerView `service/parser/JSEngine.java` 的 **100 个 `@JSAnnotation` 方法** + `assets/help_js.json`。
 > 对应计划 §C10：100 项均有状态记录；核心视频解析流程 API 100% 覆盖；UI-only 明确标注降级/未实现。
-> 基线：0.10.1，不升版本、不 push；本表随 C11/C12 真实样本验证结果回填。
+> 基线：0.10.1，不升版本、不 push；已随 C11/C12（真实样本验证）回填。
 
 ## 统计
 
 | 状态 | 数量 | 含义 |
 |---|---|---|
-| 已实现 | 53 | 纯 JVM 实现，含离线测试断言 |
-| 已降级 | 11 | 无 UI 宿主下安全空操作/记录会话状态，不崩溃、不静默破坏解析 |
-| 未实现 | 35 | 未提供对应 JS 函数（调用会触发 JS ReferenceError，被顶层 catch 转为 setError） |
+| 已实现 | 63 | 纯 JVM 实现，含离线测试断言 |
+| 已降级 | 6 | 无 UI 宿主下安全空操作/记录会话状态，不崩溃、不静默破坏解析 |
+| 未实现 | 30 | 未提供对应 JS 函数（调用会触发 JS ReferenceError，被顶层 catch 转为 setError） |
 | 安全禁用 | 1 | 按 D3 安全要求明确禁止（`loadJavaClass`） |
 
-核心视频解析流程（`setResult/setHomeResult/setSearchResult/setStrResult/setLastChapterResult/setError/getResCode/getUrl/getParam/getRule/fetch/request/post/postRequest/batchFetch/getMyVar/putMyVar/clearMyVar/getVar/putVar/getItem/setItem/clearItem/log/toast/getCryptoJS/aes/base64/md5/rsa/getPrivateJS/evalPrivateJS/require/hexToBytes/fileExist/readFile/writeFile/saveFile/deleteFile/getPath/getHome`）**全部已实现**。
+核心视频解析流程（`setResult/setHomeResult/setSearchResult/setStrResult/setLastChapterResult/setError/getResCode/getUrl/getParam/getRule/fetch/request/post/postRequest/batchFetch/getMyVar/putMyVar/clearMyVar/getVar/putVar/getItem/setItem/clearItem/log/toast/getCryptoJS/aes/base64/md5/rsa/getPrivateJS/evalPrivateJS/require/hexToBytes/fileExist/readFile/writeFile/saveFile/deleteFile/getPath/getHome/updateItem/deleteItem/deleteItemByCls/addItemBefore/addItemAfter/findItem/findItemsByCls/pdfh/pdfa/pd`）**全部已实现**。
 
 ## 明细（100 项）
 
@@ -55,13 +55,13 @@
 | 34 | `addListener` | `listen` | HikerApi no-op | ModuleTest | 已降级 | 无 UI 生命周期，空操作 |
 | 35 | `setHomeResult` | — | HikerApi.setHomeResult | RuntimeTest/ParserTest | 已实现 |  |
 | 36 | `setSearchResult` | — | HikerApi.setSearchResult | RuntimeTest/ParserTest | 已实现 |  |
-| 37 | `updateItem` | — | HikerApi no-op | ModuleTest | 已降级 | 无 UI 列表，空操作 |
-| 38 | `addItemAfter` | — | HikerApi no-op | ModuleTest | 已降级 | 空操作 |
-| 39 | `addItemBefore` | — | HikerApi no-op | ModuleTest | 已降级 | 空操作 |
-| 40 | `deleteItem` | — | HikerApi no-op | ModuleTest | 已降级 | 空操作 |
-| 41 | `deleteItemByCls` | — | HikerApi no-op | ModuleTest | 已降级 | 空操作 |
-| 42 | `_findItem` | — | — | — | 未实现 | UI 列表查询，非解析核心 |
-| 43 | `_findItemsByCls` | — | — | — | 未实现 | UI 列表查询，非解析核心 |
+| 37 | `updateItem` | — | HikerApi/HikerSession.updateItem | ModuleTest/RuleTest | 已实现 | 可变结果列表，支持 `(id, patch)` 与 `(item)` |
+| 38 | `addItemAfter` | — | HikerApi/HikerSession.addItemAfter | ModuleTest/RuleTest | 已实现 | 锚点不存在时追加末尾 |
+| 39 | `addItemBefore` | — | HikerApi/HikerSession.addItemBefore | ModuleTest | 已实现 | 锚点不存在时追加末尾 |
+| 40 | `deleteItem` | — | HikerApi/HikerSession.deleteItem | ModuleTest/RuleTest | 已实现 |  |
+| 41 | `deleteItemByCls` | — | HikerApi/HikerSession.deleteItemByCls | ModuleTest | 已实现 | 按空格分隔 cls token 命中删除 |
+| 42 | `_findItem` | `findItem` | HikerApi/HikerSession.findItem | ModuleTest | 已实现 | 返回 JS 原生对象或 null |
+| 43 | `_findItemsByCls` | `findItemsByCls` | HikerApi/HikerSession.findItemsByCls | ModuleTest | 已实现 | 返回 JS 原生数组 |
 | 44 | `setError` | `error` | HikerApi.setError | RuntimeTest | 已实现 | 带规则标题前缀 |
 | 45 | `copy` | — | HikerApi no-op | ModuleTest | 已降级 | 剪贴板写入空操作 |
 | 46 | `saveImage` | — | — | — | 未实现 | 图片下载保存，非视频解析核心 |
@@ -87,9 +87,9 @@
 | 66 | `setPageTitle` | — | HikerApi.setPageTitle | ModuleTest | 已实现 | 写入 session.pageTitle |
 | 67 | `setPagePicUrl` | — | HikerApi.setPagePicUrl | ModuleTest | 已实现 | 写入 session.pagePicUrl |
 | 68 | `setLastChapterRule` | — | — | — | 未实现 | 动态设置最新章节规则，非 juhe 必需 |
-| 69 | `parseDomForHtml` | `pdfh` | — | — | 未实现 | JS 侧 DOM 选择辅助；解析链路选择器由 HikerSelector 在 Java 侧完成 |
-| 70 | `parseDomForArray` | `pdfa` | — | — | 未实现 | 同上 |
-| 71 | `parseDom` | `pd` | — | — | 未实现 | 同上 |
+| 69 | `parseDomForHtml` | `pdfh` | HikerApi.doPdfh + HikerRuntime PRELUDE | RealSampleTest | 已实现 | 安全 DOM 辅助，仅暴露 JS 原生结果 |
+| 70 | `parseDomForArray` | `pdfa` | HikerApi.doPdfa + HikerRuntime PRELUDE | RealSampleTest | 已实现 | 支持 `&&` 链式选择，返回 `__hikerDom` 整数句柄 |
+| 71 | `parseDom` | `pd` | HikerApi.doPd + HikerRuntime PRELUDE | RealSampleTest | 已实现 | 属性/文本提取，配合 `pdfa`/`pdfla` |
 | 72 | `getUaObject` | — | — | — | 未实现 | UA 对象辅助；MOBILE_UA/PC_UA/MY_UA 已注入 |
 | 73 | `hasHomeSub` | — | — | — | 未实现 | 首页子标签判断，非解析核心 |
 | 74 | `getHomeSub` | — | — | — | 未实现 | 首页子标签数据，非解析核心 |
@@ -130,14 +130,15 @@
 | `storage0.*`（putVar/getVar/putMyVar/getMyVar/setItem/getItem/clearItem/setPublicItem/getPublicItem/clearPublicItem） | `HikerRuntime.PLUGIN_EXT` | ModuleTest | JSON 对象存取，底层复用 `HikerSession`/`HikerStore` |
 | `setPublicItem/getPublicItem/clearPublicItem` | `HikerApi` + `HikerStore` | ModuleTest | 跨规则公开存储（`storage/public.json`） |
 | `request("hiker://page/xxx")` | `HikerApi.doFetch` + `HikerRuleParser.parsePage` | ModuleTest | 返回页面规则 JSON（含 `path/name/rule` 原始字段） |
-| `refreshPage/setPageTitle/setPagePicUrl/setTextColor/updateItem/deleteItem/deleteItemByCls/addItemBefore/addItemAfter/addItem/addListener/showLoading/hideLoading/confirm/showSelectOptions/getAppVersion/openWeb/copy` | `HikerApi`（降级）+ `HikerRuntime.PRELUDE` | ModuleTest | 无 UI 宿主下安全 no-op 或记录 session 状态 |
+| `refreshPage/setPageTitle/setPagePicUrl/setTextColor/addListener/showLoading/hideLoading/confirm/showSelectOptions/getAppVersion/openWeb/copy` | `HikerApi`（降级）+ `HikerRuntime.PRELUDE` | ModuleTest | 无 UI 宿主下安全 no-op 或记录 session 状态；结果列表变更类 API 已实现真实内存列表操作 |
 | 别名 `error`、`listen`、`exist`、`getCode`、`bf` | `HikerRuntime.PRELUDE` | RuntimeTest/StoreTest/ModuleTest | 与 JSEngine alias 对齐 |
+| 安全 DOM 辅助 `pdfa/pdfh/pd/pdfla/joinUrl/defaultParser` | `HikerApi` + `HikerRuntime.PRELUDE` | RealSampleTest | JS 侧仅持有 `__hikerDom` 整数句柄，底层复用 `HikerSelector`，避免 Java DOM 对象泄漏到 Rhino |
 
-## 已知缺口与影响（C9 后快照）
+## 已知缺口与影响（C12-4 快照）
 
-1. **UI 组件型页面无法渲染**：聚合影视 `CommentAvatar`/`NativeCarousel`/`FloatingCategories`/`ExpandableIntro`/`BannerCarousel`/`MovieDetailHeader` 依赖 `Packages.androidx.*`、`java.lang.Runnable`、`Context.enter/exit`（沙箱禁止 Java 互操作）。运行时表现为该页面 `$.require` 抛错 → 被规则自身 `try/catch` 吞掉并 `log` → 列表/详情主体仍可生成，仅缺失这些装饰性组件。
+1. **UI 组件型页面无法渲染**：聚合影视 `CommentAvatar`/`NativeCarousel`/`FloatingCategories`/`ExpandableIntro`/`BannerCarousel`/`MovieDetailHeader` 依赖 `Packages.androidx.*`、`java.lang.Runnable`、`Context.enter/exit`（沙箱禁止 Java 互操作）。运行时表现为该页面 `$.require` 抛错 → 被规则自身 `try/catch` 吞掉并 `log` → 列表/详情主体仍可生成，仅缺失这些装饰性组件；详情元数据由 `HikerRule.toDetailVod` 从 `nativeView.item` 兜底提取。
 2. **数据层 Java 互操作缺口**：聚合影视 `Mino`/`dsx`/`dxdata`/`VQ41`/`dmhdata` 使用 `java.net.URL`、`java.io.*`、`javax.crypto.Cipher`、`MessageDigest`、`GZIPInputStream`、`BigInteger`、`java.lang.reflect.Array`。沙箱 ClassShutter 仅放行 `org.mozilla.javascript.*` 与 `hiker.*`，这些页面会失败并被上层降级（如 `jzdata` 中 `try/catch` 后走兜底频道）。后续 C12 逐样本记录实际影响；若确需，可在 C10 后续迭代提供等价的纯 JS/内置 API（如 `fetch`/`base64`/`aes`/`md5`/`gzip`）而非放开 Java 互操作。
-3. **`parseDom/pdfh/pdfa/xpath/xpa` 未暴露到 JS**：本移植把选择器解析放在 Java 侧 `HikerSelector`（支持 `&&`、`@js:`、`@css:` 等），规则脚本内直接调用这些 DOM 辅助函数的样本会在 C12 统计；如出现再评估暴露。
+3. **`pdfh/pdfa/pd/pdfla/joinUrl` 已通过安全整数句柄实现；`xpath/xpa` 仍未实现**：C12-4 已补齐 DOM 辅助 API（见 `RealSampleTest` 400.js 风格样本），`HikerApi.invoke` 统一经 `HikerJs.toJs` 转换返回，避免 Java 集合/DOM 对象泄漏到 Rhino；XPath 类辅助仍待真实样本需求评估。
 4. **远程模块缓存（`requireCache/fetchCache/deleteCache`）未实现**：`require("http(s)://...")` 每次实时抓取，无磁盘缓存；不影响正确性，仅影响耗时。
 5. **X5/WebView/云剪贴板/下载/登录态/宿主列表类 API** 未实现：属 UI 或平台能力，非 TVBox 解析链路必需。
 
@@ -151,4 +152,8 @@
 | `tools/jvm-host/test/ParserTest.java` | 列表/搜索/详情/子页面/lazyRule/preRule/最新章节 |
 | `tools/jvm-host/test/StoreTest.java` | 变量/规则存储/虚拟文件/私有文件/路径穿越 |
 | `tools/jvm-host/test/CryptoTest.java` | base64/URL/AES/RSA/RC4/md5/CryptoJS/私有 JS |
-| `tools/jvm-host/test/ModuleTest.java` | $.require/$.exports/Hikerurl/storage0/页面请求/UI 降级/公共存储/协议分类 |
+| `tools/jvm-host/test/ModuleTest.java` | $.require/$.exports/Hikerurl/storage0/页面请求/UI 降级/公共存储/协议分类/结果列表变更 |
+| `tools/jvm-host/test/CompatTest.java` | C12-2 Rhino ES6 兼容预处理（对象简写/模板字符串/动态 eval） |
+| `tools/jvm-host/test/RealSampleTest.java` | C12-4 真实 400.js 风格样本：pdfa/pdfh/pd/lazyRule/const/箭头/数组解构/home/category/search/detail/play |
+| `tools/jvm-host/test/JuheProbe.java` | C12 样本 2 真实聚合影视规则离线诊断（不依赖外网） |
+| `tools/jvm-host/test/RuleTest.java` | C11/D1 HikerRule → TVBox Spider 全链路与 UI 控件过滤 |
