@@ -1,12 +1,15 @@
 package hiker;
 
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.spec.ECGenParameterSpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -125,6 +128,14 @@ public final class HikerJavaCompat {
                     Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
                     cipher.init(mode == 1 ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE,
                         new SecretKeySpec(key, "AES"), new javax.crypto.spec.IvParameterSpec(iv));
+                    return bytesToJs(cipher.doFinal(data));
+                }
+                case "rsaEncrypt": {
+                    byte[] der = jsBytes(p.get("pub"));
+                    byte[] data = jsBytes(p.get("data"));
+                    PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
+                    Cipher cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+                    cipher.init(Cipher.ENCRYPT_MODE, pub);
                     return bytesToJs(cipher.doFinal(data));
                 }
                 case "bigint": {

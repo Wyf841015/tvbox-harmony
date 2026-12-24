@@ -166,10 +166,14 @@
       },
       KeyFactory: {
         getInstance: function (alg) {
-          if (String(alg) !== 'EC') throw new Error('unsupported KeyFactory');
+          var a = String(alg || '');
+          if (a !== 'EC' && a !== 'RSA') throw new Error('unsupported KeyFactory');
           return {
             getParameterSpec: function (clazz) { return new JECParameterSpec(); },
-            generatePublic: function (spec) { return { _ecPub: spec.point }; }
+            generatePublic: function (spec) {
+              if (a === 'RSA') return { _rsaPub: spec.der };
+              return { _ecPub: spec.point };
+            }
           };
         }
       },
@@ -177,7 +181,8 @@
         ECGenParameterSpec: JECGenParameterSpec,
         ECParameterSpec: JECParameterSpec,
         ECPoint: JECPoint,
-        ECPublicKeySpec: JECPublicKeySpec
+        ECPublicKeySpec: JECPublicKeySpec,
+        X509EncodedKeySpec: function (der) { this.der = asBytes(der); }
       }
     }
   };
@@ -214,14 +219,19 @@
         ENCRYPT_MODE: 1,
         getInstance: function (alg) {
           var a = String(alg || '');
-          if (a !== 'AES/GCM/NoPadding' && a !== 'AES/CBC/PKCS5Padding') {
+          if (a !== 'AES/GCM/NoPadding' && a !== 'AES/CBC/PKCS5Padding' && a !== 'RSA/ECB/PKCS1Padding') {
             throw new Error('unsupported Cipher: ' + a);
           }
           var gcm = (a === 'AES/GCM/NoPadding');
+          var rsa = (a === 'RSA/ECB/PKCS1Padding');
           var mode = 0, key = null, spec = null;
           return {
             init: function (m, ks, sp) { mode = Number(m); key = ks; spec = sp; },
             doFinal: function (bytes) {
+              if (rsa) {
+                if (!key || !key._rsaPub) throw new Error('RSA 公钥未设置');
+                return jc('rsaEncrypt', { pub: key._rsaPub, data: asBytes(bytes) });
+              }
               if (!key || !key._key) throw new Error('Cipher 密钥未设置');
               if (gcm) {
                 if (mode !== 2 || !spec) throw new Error('unsupported Cipher mode');
@@ -244,4 +254,5 @@
   return { java: J, javax: Q, android: A };
   }
   this.__hikerJavaCompat = __hikerJavaCompat;
+  this.__hikerJC = __hikerJavaCompat();
 })();

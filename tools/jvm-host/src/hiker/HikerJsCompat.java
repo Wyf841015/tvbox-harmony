@@ -43,6 +43,74 @@ public final class HikerJsCompat {
     private HikerJsCompat() {
     }
 
+    /** 将顶层 java./javax./android. 成员访问重定向到受限兼容层对象，保持全局 java/javax 不可见（D3） */
+    public static String rewriteJavaNames(String js) {
+        if (js == null || js.isEmpty()) return js == null ? "" : js;
+        StringBuilder out = new StringBuilder(js.length() + 128);
+        int n = js.length();
+        int i = 0;
+        boolean inS = false, inD = false, inLine = false, inBlock = false;
+        while (i < n) {
+            char c = js.charAt(i);
+            if (inLine) {
+                out.append(c);
+                if (c == '\n') inLine = false;
+                i++;
+                continue;
+            }
+            if (inBlock) {
+                out.append(c);
+                if (c == '*' && i + 1 < n && js.charAt(i + 1) == '/') {
+                    out.append('/');
+                    i += 2;
+                    inBlock = false;
+                } else {
+                    i++;
+                }
+                continue;
+            }
+            if (inS || inD) {
+                out.append(c);
+                if (c == '\\' && i + 1 < n) {
+                    out.append(js.charAt(i + 1));
+                    i += 2;
+                    continue;
+                }
+                if ((inS && c == '\'') || (inD && c == '"')) { inS = false; inD = false; }
+                i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < n && js.charAt(i + 1) == '/') {
+                out.append("//"); i += 2; inLine = true; continue;
+            }
+            if (c == '/' && i + 1 < n && js.charAt(i + 1) == '*') {
+                out.append("/*"); i += 2; inBlock = true; continue;
+            }
+            if (c == '\'') { out.append(c); inS = true; i++; continue; }
+            if (c == '"') { out.append(c); inD = true; i++; continue; }
+            char prev = out.length() > 0 ? out.charAt(out.length() - 1) : 0;
+            boolean replaced = false;
+            if (!isIdentChar(prev) && prev != '.') {
+                String[] ns = { "javax", "java", "android" };
+                for (String nm : ns) {
+                    if (js.startsWith(nm + ".", i)) {
+                        out.append("__hikerJC.").append(nm).append('.');
+                        i += nm.length() + 1;
+                        replaced = true;
+                        break;
+                    }
+                }
+            }
+            if (!replaced) { out.append(c); i++; }
+        }
+        return out.toString();
+    }
+
+    private static boolean isIdentChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '_' || c == '$';
+    }
+
     public static String transform(String js) {
         if (js == null || js.isEmpty()) return js == null ? "" : js;
         if (js.indexOf('`') < 0 && js.indexOf("eval") < 0 && !looksLikeShorthand(js)) return js;
