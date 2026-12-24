@@ -827,3 +827,5 @@ Y5影院   home=85 class=6  cate=24 search=26 detailEps=1  detailName=泥面人
 离线单测：`CompatTest ALL PASS (13)`、`CryptoTest / HttpTest / ModuleTest / ParserTest / RuntimeTest / SecurityTest ALL PASS (7) / SelectorTest / StoreTest / RealSampleTest ALL PASS (13)`；`PlayChainProbe pass=19 fail=0`；`DbkProbe` 独播库详情与播放链正常。
 
 全程不 `git push`、不打 tag、不建 Release，不改版本号（`0.10.1 / versionCode=10010000`），不改 FnDepot，不改已有测试断言，D3 沙箱边界与阶段 2 native 源站代理授权状态保持不变。
+
+签名 HAP 与真机验收（`746130f` 之后）：`DEVECO_SDK_HOME=D:/HarmonyOS/DevEcoStudio/sdk hvigorw.bat assembleHap --no-daemon` 输出 `BUILD SUCCESSFUL in 36 s 34 ms`；`hdc install -r entry-default-signed.hap` 安装至 `4DT0224C18033421` 并启动，`uitest dumpLayout` 确认首页显示 `鸿视` + `JVM · 海阔` 且已加载真实推荐列表，`hilog` 无海阔 JS 运行时错误。
