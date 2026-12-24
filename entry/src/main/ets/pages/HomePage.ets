@@ -956,8 +956,10 @@ struct HomePage {
     this.loading = true;
     this.hasError = false;
     try {
-      // 豆瓣推荐缓存已就绪时，源推荐列表会被覆盖，通知 ViewModel 跳过无效的 homeVideoContent 请求
-      const recommendMode: HomeRecommendMode = DoubanRecommend.hasFreshCache()
+      // 海阔独立线路展示规则自身首页（小程序式规则通常无 TVBox class 分类），
+      // 不套用全局豆瓣热门覆盖，避免首页被豆瓣数据取代或被误判无数据。
+      const hikerOnly: boolean = getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync();
+      const recommendMode: HomeRecommendMode = !hikerOnly && DoubanRecommend.hasFreshCache()
         ? HomeRecommendMode.SKIP : HomeRecommendMode.DEFAULT;
       const result = await SourceViewModel.getHomeContent(sourceKey, undefined, undefined, true, recommendMode);
       if (sourceKey !== this.sourceKey || seq !== this.homeLoadSeq) return; // 旧请求已被新请求取代，丢弃结果
@@ -980,17 +982,17 @@ struct HomePage {
         this.showFilter = false;
         this.syncSwiperTo(0, false);
       }
-      if (this.sortList.length > 0) {
+      if (this.sortList.length > 0 || (hikerOnly && result.list.videoList.length > 0)) {
         this.hasHomeSource = true;
-        this.currentTid = this.sortList[0].id;
+        this.currentTid = this.sortList.length > 0 ? this.sortList[0].id : '';
         this.currentTidIndex = 0;
-        this.homeTid = this.sortList[0].id;
+        this.homeTid = this.currentTid;
         this.homeVideoList = result.list.videoList.length > 0 ? result.list.videoList : [];
         this.videoList = result.list.videoList.length > 0 ? result.list.videoList : [];
         this.refreshRows();
         this.currentPage = 1;
         this.pagecount = result.list.pagecount;
-        if (this.videoList.length === 0) {
+        if (this.videoList.length === 0 && this.currentTid.length > 0) {
           await this.loadCategoryContent(this.currentTid, 1, true);
         }
       } else {
@@ -1009,27 +1011,32 @@ struct HomePage {
           this.errorMsg = '首页无数据，请检查源配置';
         }
       }
-      // 推荐页统一用豆瓣热门数据（与当前源无关），避免有的源首页有数据、有的空白。
-      // 分类页仍走当前源的 categoryContent，不受影响。
-      try {
-        const cats: DoubanCategory[] = await DoubanRecommend.getCategories();
-        if (sourceKey !== this.sourceKey || seq !== this.homeLoadSeq) return;
-        const flat: VodItem[] = [];
-        for (const cat of cats) { for (const v of cat.items) flat.push(v); }
-        if (flat.length > 0) {
-          this.doubanCategories = cats;
-          this.homeVideoList = flat;
-          if (this.isRecommendTab) {
-            this.videoList = flat;
-            this.refreshRows();
-            this.hasError = false;
-            this.currentPage = 1;
-            this.pagecount = 1;
-            // 预加载最终展示的豆瓣推荐封面（首屏 20 张），不再预加载会被覆盖的源列表
-            preloadImages(flat.map((v: VodItem): string => v.pic));
+      if (hikerOnly) {
+        // 海阔独立线路不使用豆瓣分组，避免残留的分类/列表渲染覆盖规则自身首页
+        this.doubanCategories = [];
+      } else {
+        // 推荐页统一用豆瓣热门数据（与当前源无关），避免有的源首页有数据、有的空白。
+        // 分类页仍走当前源的 categoryContent，不受影响。
+        try {
+          const cats: DoubanCategory[] = await DoubanRecommend.getCategories();
+          if (sourceKey !== this.sourceKey || seq !== this.homeLoadSeq) return;
+          const flat: VodItem[] = [];
+          for (const cat of cats) { for (const v of cat.items) flat.push(v); }
+          if (flat.length > 0) {
+            this.doubanCategories = cats;
+            this.homeVideoList = flat;
+            if (this.isRecommendTab) {
+              this.videoList = flat;
+              this.refreshRows();
+              this.hasError = false;
+              this.currentPage = 1;
+              this.pagecount = 1;
+              // 预加载最终展示的豆瓣推荐封面（首屏 20 张），不再预加载会被覆盖的源列表
+              preloadImages(flat.map((v: VodItem): string => v.pic));
+            }
           }
-        }
-      } catch (_e) {}
+        } catch (_e) {}
+      }
     } catch (e) {
       if (sourceKey !== this.sourceKey || seq !== this.homeLoadSeq) return;
       this.hasError = true;
