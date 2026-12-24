@@ -1387,6 +1387,9 @@ public class HikerRule extends Spider {
         if (!isPlayableUrl(url)) {
             return errorPlay("播放解析结果不是可播放地址：" + url.substring(0, Math.min(40, url.length())));
         }
+        if (isHtmlPageUrl(url)) {
+            return errorPlay("播放解析结果是网页而非视频直链：" + url.substring(0, Math.min(80, url.length())));
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("parse", 0);
         out.put("url", url);
@@ -1409,6 +1412,17 @@ public class HikerRule extends Spider {
             || u.startsWith("rtsp://") || u.startsWith("file://");
     }
 
+    /** 规则播放函数兜底常误返回 .html 播放页，这类网页地址绝不能交给播放器 */
+    private static boolean isHtmlPageUrl(String url) {
+        if (url == null) return false;
+        String p = url.toLowerCase(Locale.ROOT);
+        int cut = p.indexOf('?');
+        if (cut >= 0) p = p.substring(0, cut);
+        cut = p.indexOf('#');
+        if (cut >= 0) p = p.substring(0, cut);
+        return p.endsWith(".html") || p.endsWith(".htm") || p.endsWith(".shtml");
+    }
+
     /** 手册 §21：把 #concat# 分段视频写成 m3u8 索引，返回 file:// 可播路径 */
     private String playConcat(String s, Map<String, String> baseHeaders) {
         String[] segs = s.split(java.util.regex.Pattern.quote(HikerUrl.CONCAT_DELIM), -1);
@@ -1418,7 +1432,7 @@ public class HikerRule extends Spider {
             HikerHttp.UrlSpec sp = HikerHttp.parseUrl(segs[i].trim());
             String u = HikerUrl.clearTag(sp.url);
             if (u.startsWith("x5Play://")) u = u.substring("x5Play://".length());
-            if (!isPlayableUrl(u)) {
+            if (!isPlayableUrl(u) || isHtmlPageUrl(u)) {
                 return errorPlay("分段拼接地址不可播放：" + u.substring(0, Math.min(40, u.length())));
             }
             if (firstHeaders == null && !sp.headers.isEmpty()) firstHeaders = sp.headers;

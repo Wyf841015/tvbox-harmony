@@ -748,3 +748,5 @@ PlayChainGapProbe json+x5Play / json+headers / json+hikerFiles / json+concat / j
 回归：`FrhEpisodeProbe` 输出 `EPISODES=12 / 第01集…第12集 / EPISODE_HTML=false`；`PlayChainProbe pass=19 fail=0`；9 套离线单测 ALL PASS；签名 HAP `BUILD SUCCESSFUL in 42 s 47 ms`，真机 `4DT0224C18033421` 截图确认选集已显示为 `第01集…第12集`。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+补充防线：`playJson()` / `playConcat()` 新增 `isHtmlPageUrl()`，对规则播放函数常见的 `.html/.htm/.shtml` 播放页回落显式返回 `播放解析结果是网页而非视频直链`，不再把网页地址交给播放器；`PlayChainGapProbe` 两条 HTML 用例均正确拒绝。
