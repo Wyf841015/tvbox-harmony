@@ -191,7 +191,7 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 - 定位：崩溃点在 OHOS 系统库 libuv / ace_napi 异步工作入队阶段，故障地址为 `---p` 保护页或紧邻堆区间，`LastFatalMessage: Failed to unwind stack, try to get unreliable call stack`，栈不可靠；`jvm_napi.cpp` 的 `jvmAsyncStart` / `JvmAsyncJob` / `napiGetStr` 复核未见越界，且崩溃后同一 JVM 调用可正常完成详情与播放。暂不盲目改动 native 代码，保留此记录供后续结合 OHOS SDK 版本排查。
 
 
-### 8.7 真机「大多获取不到详情内容」根因定位与修复（本地提交 `<pending>`）
+### 8.7 真机「大多获取不到详情内容」根因定位与修复（本地提交 `eb3f17a`）
 
 **现象**：用户反馈海阔独立线路下大多影片点进详情提示「未找到该影片详情（当前源可能不支持详情接口）」。真机结构化批量点击（`4DT0224C18033421`，海阔独立线路 `hiker:41b29b45c6f701c7` 聚合影视，腾讯分类 9 卡片）结果为 `OK=1 / FAIL=6 / UNKNOWN=2`；爱奇艺分类批量 `OK=1 / FAIL=3 / UNKNOWN=3`。日志中无 SIGSEGV、无 `JvmSpider call exception`。
 
