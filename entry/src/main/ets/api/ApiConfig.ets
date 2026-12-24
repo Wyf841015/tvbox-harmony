@@ -1751,7 +1751,8 @@ export class ApiConfig {
       const sb = this.sourceBeanList.get(key);
       if (!sb) continue;
       if (filterOn && this.isNonVideoSource(sb)) continue;
-      if (hideEmpty && !this.isSourceSelectable(key)) continue;
+      // 【Hiker 隔离】独立导入的 Hiker 源不在历史「隐藏空源」白名单内，放行以免被误隐藏
+      if (hideEmpty && !isHikerApi(sb.api) && !this.isSourceSelectable(key)) continue;
       list.push(sb);
     }
     return list;
@@ -2057,7 +2058,8 @@ export class ApiConfig {
     const out: SourceBean[] = [];
     for (const sb of this.searchSourceBeanList) {
       if (filterOn && this.isNonVideoSource(sb)) continue;
-      if (hideEmpty && !this.isSourceSelectable(sb.key)) continue;
+      // 【Hiker 隔离】同上：Hiker 源不受历史空源白名单裁剪
+      if (hideEmpty && !isHikerApi(sb.api) && !this.isSourceSelectable(sb.key)) continue;
       out.push(sb);
     }
     return out;
