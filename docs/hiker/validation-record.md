@@ -772,3 +772,5 @@ FrhEpisodeProbe   EPISODES=12 / 第01集…第12集 / EPISODE_HTML=false
 ```
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+真机验收：宿主类重编译后，DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 签名编译 `BUILD SUCCESSFUL in 37 s 770 ms`，`hdc install -r entry-default-signed.hap` 安装到 `4DT0224C18033421` 并启动。详情页显示「我们仅有一次的人生 / 来源：独播库 / 播放线路：默认 / 选集：1」；点选第 1 集后 hilog 显示 `sourceKey=hiker:4523dac18087f4a8`、`mpv parse result: urlLen=129 head=https://vid.dbokutv.com/.../chunklist.m3u8`、`mpv decode profile: hwdec=ohcodec format=hls vcodec=H.264`、`first frame after open=6154ms`，播放进度正常推进。
