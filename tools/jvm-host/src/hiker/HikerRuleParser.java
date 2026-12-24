@@ -269,6 +269,10 @@ public final class HikerRuleParser {
         public String preRule = "";
         public String lastChapterRule = "";
         public String title = "";
+        /** C9: 页面路径/名称与原始页面 JSON（request("hiker://page/xxx") 返回） */
+        public String path = "";
+        public String name = "";
+        public String rawJson = "";
     }
 
     /** 解析 hiker://page/<path>?rule=...&url=... */
@@ -299,6 +303,9 @@ public final class HikerRuleParser {
         res.lastChapterRule = model.getLastChapterRule();
         res.title = model.getTitle();
         res.paramsJson = model.getString("params", "");
+        res.path = page.path;
+        res.name = page.name;
+        res.rawJson = page.obj == null ? "" : page.obj.toString();
         return res;
     }
 

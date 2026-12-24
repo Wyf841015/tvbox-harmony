@@ -20,9 +20,17 @@ import java.util.Map;
 public class HikerApi {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private final HikerSession session;
+    private final String ruleJson;
+    private final HikerRuleParser.RuleLookup ruleLookup;
 
     public HikerApi(HikerSession session) {
+        this(session, "{}", null);
+    }
+
+    public HikerApi(HikerSession session, String ruleJson, HikerRuleParser.RuleLookup ruleLookup) {
         this.session = session;
+        this.ruleJson = ruleJson == null || ruleJson.trim().isEmpty() ? "{}" : ruleJson;
+        this.ruleLookup = ruleLookup;
     }
 
     /** 从 JS 调用进入；args 为原始 Rhino 值 */
@@ -82,15 +90,15 @@ public class HikerApi {
             case "refresh":
                 return null;
             case "fetch":
-                return HikerHttp.fetch(asString(arg(a, 0)), asOptions(arg(a, 1)));
+                return doFetch("fetch", arg(a, 0), arg(a, 1));
             case "request":
-                return HikerHttp.request(asString(arg(a, 0)), asOptions(arg(a, 1)));
+                return doFetch("request", arg(a, 0), arg(a, 1));
             case "post":
-                return HikerHttp.post(asString(arg(a, 0)), asOptions(arg(a, 1)), false);
+                return doFetch("post", arg(a, 0), arg(a, 1));
             case "postRequest":
-                return HikerHttp.post(asString(arg(a, 0)), asOptions(arg(a, 1)), true);
+                return doFetch("postRequest", arg(a, 0), arg(a, 1));
             case "fetchCookie":
-                return HikerHttp.fetchCookie(asString(arg(a, 0)), asOptions(arg(a, 1)));
+                return doFetch("fetchCookie", arg(a, 0), arg(a, 1));
             case "getCookie":
                 return HikerHttp.getCookie(asString(arg(a, 0)));
             case "batchFetch":
@@ -119,6 +127,50 @@ public class HikerApi {
                 return null;
             case "clearItem":
                 HikerStore.clearItem(ruleTitle(arg(a, 1)), getStringOrNull(arg(a, 0)));
+                return null;
+            case "getPublicItem":
+                return doGetPublicItem(arg(a, 0), arg(a, 1));
+            case "setPublicItem":
+                doSetPublicItem(arg(a, 0), arg(a, 1));
+                return null;
+            case "clearPublicItem":
+                HikerStore.clearPublicItem(getStringOrNull(arg(a, 0)));
+                return null;
+            // ---- C9: 子页面/模块/协议 ----
+            case "pageCode":
+                return pageCode(asString(arg(a, 0)));
+            case "requireRemote":
+                return HikerHttp.fetch(asString(arg(a, 0)), asOptions(arg(a, 1)));
+            // ---- C9: 页面 UI/生命周期 API（无 UI 宿主，安全降级） ----
+            case "refreshPage":
+                session.setRefreshRequested(true);
+                return null;
+            case "setPageTitle":
+                session.setPageTitle(asString(arg(a, 0)));
+                return null;
+            case "setPagePicUrl":
+                session.setPagePicUrl(asString(arg(a, 0)));
+                return null;
+            case "getAppVersion":
+                return "1900";
+            case "updateItem":
+            case "deleteItem":
+            case "deleteItemByCls":
+            case "addItemBefore":
+            case "addItemAfter":
+            case "addItem":
+            case "addItems":
+            case "setTextColor":
+            case "setTitleColor":
+            case "setRefresh":
+            case "addListener":
+            case "removeListener":
+            case "showLoading":
+            case "hideLoading":
+            case "confirm":
+            case "showSelectOptions":
+            case "openWeb":
+            case "copy":
                 return null;
             case "fileExist":
                 return HikerStore.fileExist(asString(arg(a, 0)), ruleTitle(arg(a, 1))) ? "true" : "false";
@@ -214,7 +266,7 @@ public class HikerApi {
             String d = asString(def);
             if (d != null) defaultVal = d;
         }
-        String v = session.getVar(ruleTitle(ruleKey) + "@" + o);
+        String v = HikerSession.getProcessVar(ruleTitle(ruleKey) + "@" + o);
         return v == null ? defaultVal : v;
     }
 
@@ -222,12 +274,80 @@ public class HikerApi {
         if (!(o instanceof String)) return;
         if (o2 == null || o2 instanceof Undefined) return;
         String v = (o2 instanceof String) ? (String) o2 : GSON.toJson(o2);
-        session.putVar(ruleTitle(ruleKey) + "@" + o, v);
+        HikerSession.putProcessVar(ruleTitle(ruleKey) + "@" + o, v);
     }
 
     private void doClearMyVar(Object o, Object ruleKey) {
         if (!(o instanceof String)) return;
-        session.removeVar(ruleTitle(ruleKey) + "@" + o);
+        HikerSession.removeProcessVar(ruleTitle(ruleKey) + "@" + o);
+    }
+
+    private Object doGetPublicItem(Object k1, Object def) {
+        String key = getStringOrNull(k1);
+        String defaultValue = getStringOrNull(def);
+        if (defaultValue == null) defaultValue = "";
+        return strOrNull(HikerStore.getPublicItem(key, defaultValue));
+    }
+
+    private void doSetPublicItem(Object k1, Object v) {
+        String key = getStringOrNull(k1);
+        String value = getStringOrNull(v);
+        if (key == null || value == null) throw new IllegalArgumentException("参数类型只能是字符串");
+        HikerStore.setPublicItem(key, value);
+    }
+
+    /** C9: fetch/request/post/postRequest/fetchCookie 统一入口；hiker://page/ 走子页面解析 */
+    private Object doFetch(String kind, Object urlObj, Object optsObj) {
+        String url = asString(urlObj);
+        Map<String, Object> opts = asOptions(optsObj);
+        if (url != null) {
+            String u = url.trim();
+            if (u.startsWith("hiker://page/")) {
+                return pageJson(u);
+            }
+        }
+        switch (kind) {
+            case "fetch":
+                return HikerHttp.fetch(url, opts);
+            case "request":
+                return HikerHttp.request(url, opts);
+            case "post":
+                return HikerHttp.post(url, opts, false);
+            case "postRequest":
+                return HikerHttp.post(url, opts, true);
+            case "fetchCookie":
+                return HikerHttp.fetchCookie(url, opts);
+            default:
+                return "";
+        }
+    }
+
+    /** request("hiker://page/xxx") 返回页面规则 JSON（含 path/name/rule 等原始字段） */
+    private String pageJson(String url) {
+        try {
+            HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, url, ruleLookup);
+            if (pr.rawJson != null && !pr.rawJson.isEmpty()) return pr.rawJson;
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("path", pr.path);
+            if (pr.name != null && !pr.name.isEmpty()) m.put("name", pr.name);
+            m.put("rule", pr.rule);
+            if (pr.colType != null && !pr.colType.isEmpty()) m.put("col_type", pr.colType);
+            return GSON.toJson(m);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** $.require 取子页面代码：去掉 js: 前缀后返回给 JS eval */
+    private String pageCode(String url) {
+        try {
+            HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, url, ruleLookup);
+            String r = pr.rule == null ? "" : pr.rule;
+            if (r.startsWith("js:")) r = r.substring(3);
+            return r;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private Object doGetItem(Object k1, Object def, Object ruleKey) {

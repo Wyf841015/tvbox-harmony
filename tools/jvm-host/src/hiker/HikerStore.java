@@ -256,10 +256,17 @@ public final class HikerStore {
         return new File(new File(rootDir, "storage"), safeName(ruleTitle) + ".json");
     }
 
+    private static File publicItemFile() {
+        return new File(new File(rootDir, "storage"), "public.json");
+    }
+
     private static Map<String, String> loadItems(String ruleTitle) {
+        return loadMap(itemFile(ruleTitle));
+    }
+
+    private static Map<String, String> loadMap(File f) {
         Map<String, String> map = new LinkedHashMap<String, String>();
-        File f = itemFile(ruleTitle);
-        if (!f.isFile()) return map;
+        if (f == null || !f.isFile()) return map;
         try {
             String s = readText(f);
             JsonElement el = JsonParser.parseString(s);
@@ -278,7 +285,10 @@ public final class HikerStore {
     }
 
     private static void saveItems(String ruleTitle, Map<String, String> map) {
-        File f = itemFile(ruleTitle);
+        saveMap(itemFile(ruleTitle), map);
+    }
+
+    private static void saveMap(File f, Map<String, String> map) {
         try {
             writeTextAtomic(f, GSON.toJson(map));
         } catch (IOException ignored) {
@@ -323,6 +333,42 @@ public final class HikerStore {
         synchronized (ITEM_LOCK) {
             File f = itemFile(ruleTitle);
             if (f.isFile()) f.delete();
+        }
+    }
+
+    // ---------- public item storage (shared across rules, not deleted with rules) ----------
+
+    public static String getPublicItem(String key, String defaultValue) {
+        String def = defaultValue == null ? "" : defaultValue;
+        if (key == null || key.isEmpty()) return def;
+        synchronized (ITEM_LOCK) {
+            Map<String, String> map = loadMap(publicItemFile());
+            if (map.containsKey(key)) {
+                String v = map.get(key);
+                return v == null ? "" : v;
+            }
+            return def;
+        }
+    }
+
+    public static void setPublicItem(String key, String value) {
+        if (key == null || key.isEmpty()) return;
+        synchronized (ITEM_LOCK) {
+            File f = publicItemFile();
+            Map<String, String> map = loadMap(f);
+            map.put(key, value == null ? "" : value);
+            saveMap(f, map);
+        }
+    }
+
+    public static void clearPublicItem(String key) {
+        if (key == null || key.isEmpty()) return;
+        synchronized (ITEM_LOCK) {
+            File f = publicItemFile();
+            Map<String, String> map = loadMap(f);
+            if (!map.containsKey(key)) return;
+            map.remove(key);
+            saveMap(f, map);
         }
     }
 

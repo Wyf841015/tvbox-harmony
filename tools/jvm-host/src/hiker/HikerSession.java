@@ -29,13 +29,53 @@ public class HikerSession {
     private volatile String error;
     private volatile String pageTitle;
     private volatile String pagePicUrl;
+    private volatile boolean refreshRequested;
 
     private final List<String> logs = Collections.synchronizedList(new ArrayList<String>());
     private final List<String> toasts = Collections.synchronizedList(new ArrayList<String>());
     private static final int MAX_LOGS = 10000;
 
-    /** C7: 会话级变量（getVar/putVar/clearVar 与规则级 getMyVar/putMyVar/clearMyVar） */
+    /** C7: 会话级变量（getVar/putVar/clearVar，单次执行隔离） */
     private final Map<String, String> vars = new ConcurrentHashMap<String, String>();
+
+    /** C9: 进程级规则变量（getMyVar/putMyVar/clearMyVar，与海阔 JSEngine.varMap 对齐：跨执行保留） */
+    private static final int MAX_PROCESS_VARS = 4000;
+    private static final Map<String, String> PROCESS_VARS =
+        Collections.synchronizedMap(new LinkedHashMap<String, String>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                return size() > MAX_PROCESS_VARS;
+            }
+        });
+
+    public static String getProcessVar(String key) {
+        return key == null ? null : PROCESS_VARS.get(key);
+    }
+
+    public static void putProcessVar(String key, String value) {
+        if (key != null && value != null) PROCESS_VARS.put(key, value);
+    }
+
+    public static void removeProcessVar(String key) {
+        if (key != null) PROCESS_VARS.remove(key);
+    }
+
+    /** 清空进程级规则变量（规则删除/重置/测试清理用） */
+    public static void clearProcessVars() {
+        PROCESS_VARS.clear();
+    }
+
+    public static int processVarCount() {
+        return PROCESS_VARS.size();
+    }
+
+    public boolean isRefreshRequested() {
+        return refreshRequested;
+    }
+
+    public void setRefreshRequested(boolean refreshRequested) {
+        this.refreshRequested = refreshRequested;
+    }
 
     public String getVar(String name) {
         return name == null ? null : vars.get(name);

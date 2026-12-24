@@ -5,7 +5,10 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
@@ -236,7 +239,100 @@ public class HikerRuntime {
         "    bytes[i] = (a << 4) | b;\n" +
         "  }\n" +
         "  return i === bytes.length ? bytes : bytes.slice(0, i);\n" +
-        "}\n";
+        "}\n" +
+        // ---- C9: 公共存储 / 页面 UI 与生命周期（无 UI 宿主时安全降级） ----
+        "function setPublicItem(k, v) {\n" +
+        "  __hiker('setPublicItem', k, v);\n" +
+        "}\n" +
+        "function getPublicItem(k, def) {\n" +
+        "  return __hiker('getPublicItem', k, def);\n" +
+        "}\n" +
+        "function clearPublicItem(k) {\n" +
+        "  __hiker('clearPublicItem', k);\n" +
+        "}\n" +
+        "function refreshPage() { __hiker('refreshPage'); }\n" +
+        "function setPageTitle(t) { __hiker('setPageTitle', t); }\n" +
+        "function setPagePicUrl(u) { __hiker('setPagePicUrl', u); }\n" +
+        "function setTextColor(c) { __hiker('setTextColor', c); }\n" +
+        "function updateItem(o) { __hiker('updateItem', o); }\n" +
+        "function deleteItem(id) { __hiker('deleteItem', id); }\n" +
+        "function deleteItemByCls(c) { __hiker('deleteItemByCls', c); }\n" +
+        "function addItemBefore(id, items) { __hiker('addItemBefore', id, items); }\n" +
+        "function addItemAfter(id, items) { __hiker('addItemAfter', id, items); }\n" +
+        "function addItem(items) { __hiker('addItem', items); }\n" +
+        "function addItems(items) { __hiker('addItems', items); }\n" +
+        "function addListener(e, js) { __hiker('addListener', e, js); }\n" +
+        "function removeListener(e) { __hiker('removeListener', e); }\n" +
+        "function showLoading(t) { __hiker('showLoading', t); }\n" +
+        "function hideLoading() { __hiker('hideLoading'); }\n" +
+        "function confirm(o) { __hiker('confirm', o); }\n" +
+        "function showSelectOptions(o) { __hiker('showSelectOptions', o); }\n" +
+        "function getAppVersion() { return __hiker('getAppVersion'); }\n" +
+        "function openWeb(u) { __hiker('openWeb', u); }\n" +
+        "function copy(t) { __hiker('copy', t); }\n";
+
+    /** C9: $.require / $.exports / storage0（在 Hikerurl.js 插件之后注入） */
+    private static final String PLUGIN_EXT =
+        "$.exports = {};\n" +
+        "$.__cache = {};\n" +
+        "$.require = function(path, importParam) {\n" +
+        "  var key = String(path == null ? '' : path);\n" +
+        "  var cacheKey = key.indexOf('://') < 0 ? 'hiker://page/' + key : key;\n" +
+        "  if (Object.prototype.hasOwnProperty.call($.__cache, cacheKey)) return $.__cache[cacheKey];\n" +
+        "  var code = null;\n" +
+        "  if (key.indexOf('hiker://page/') === 0) {\n" +
+        "    code = __hiker('pageCode', key);\n" +
+        "  } else if (key.indexOf('://') < 0) {\n" +
+        "    code = __hiker('pageCode', cacheKey);\n" +
+        "  } else if (key.indexOf('hiker://files/') === 0 || key.indexOf('file://') === 0) {\n" +
+        "    code = readFile(key);\n" +
+        "  } else if (key.indexOf('http://') === 0 || key.indexOf('https://') === 0) {\n" +
+        "    code = __hiker('requireRemote', key, importParam);\n" +
+        "  }\n" +
+        "  if (code === null || code === undefined || code === '') { $.__cache[cacheKey] = {}; return {}; }\n" +
+        "  var prev = $.exports;\n" +
+        "  var exp = {};\n" +
+        "  $.exports = exp;\n" +
+        "  $.__cache[cacheKey] = exp;\n" +
+        "  try {\n" +
+        "    __globalEval(code);\n" +
+        "    exp = $.exports;\n" +
+        "  } finally {\n" +
+        "    $.exports = prev;\n" +
+        "  }\n" +
+        "  if (exp === null || exp === undefined) exp = {};\n" +
+        "  $.__cache[cacheKey] = exp;\n" +
+        "  return exp;\n" +
+        "};\n" +
+        "function require(c, options, version) {\n" +
+        "  var key = String(c == null ? '' : c);\n" +
+        "  if (key.indexOf('http://') === 0 || key.indexOf('https://') === 0) {\n" +
+        "    var code = __hiker('requireRemote', key, options);\n" +
+        "    if (code) return __globalEval(code);\n" +
+        "    return undefined;\n" +
+        "  }\n" +
+        "  return $.require(c, options);\n" +
+        "}\n" +
+        "var __S0_MISS = '__hiker_s0_missing_7f3a__';\n" +
+        "function __s0Get(raw, def) {\n" +
+        "  if (raw === __S0_MISS || raw === undefined || raw === null || raw === '') return def;\n" +
+        "  if (typeof raw !== 'string') return raw;\n" +
+        "  try { return JSON.parse(raw); } catch (e) { return raw; }\n" +
+        "}\n" +
+        "var storage0 = {\n" +
+        "  putVar: function(k, v) { putVar(k, JSON.stringify(v)); },\n" +
+        "  getVar: function(k, def) { return __s0Get(getVar(k, __S0_MISS), def); },\n" +
+        "  putMyVar: function(k, v, r) { putMyVar(k, JSON.stringify(v), r); },\n" +
+        "  getMyVar: function(k, def, r) { return __s0Get(getMyVar(k, __S0_MISS, r), def); },\n" +
+        "  setItem: function(k, v, r) { setItem(k, JSON.stringify(v), r); },\n" +
+        "  getItem: function(k, def, r) { return __s0Get(getItem(k, __S0_MISS, r), def); },\n" +
+        "  clearItem: function(k, r) { clearItem(k, r); },\n" +
+        "  setPublicItem: function(k, v) { setPublicItem(k, JSON.stringify(v)); },\n" +
+        "  getPublicItem: function(k, def) { return __s0Get(getPublicItem(k, __S0_MISS), def); },\n" +
+        "  clearPublicItem: function(k) { clearPublicItem(k); }\n" +
+        "};\n";
+
+    private static volatile String pluginCache;
 
     private String ruleJson = "{}";
     private String url = "";
@@ -253,6 +349,13 @@ public class HikerRuntime {
 
     private HikerSession session;
     private HikerApi api;
+    private HikerRuleParser.RuleLookup ruleLookup;
+
+    /** C9: 跨规则查找（hiker://page/...?rule=标题）；为空时仅使用当前规则 */
+    public HikerRuntime setRuleLookup(HikerRuleParser.RuleLookup lookup) {
+        this.ruleLookup = lookup;
+        return this;
+    }
 
     public HikerRuntime setRuleJson(String ruleJson) {
         this.ruleJson = ruleJson == null || ruleJson.trim().isEmpty() ? "{}" : ruleJson;
@@ -321,7 +424,7 @@ public class HikerRuntime {
     public HikerSession runScript(String js) {
         HikerStore.install();
         session = new HikerSession();
-        api = new HikerApi(session);
+        api = new HikerApi(session, ruleJson, ruleLookup);
         if (input != null) session.putResCode(callbackKey, input);
         final String script = buildScript(js);
         try {
@@ -340,7 +443,7 @@ public class HikerRuntime {
     public String evalJs(String js) {
         HikerStore.install();
         session = new HikerSession();
-        api = new HikerApi(session);
+        api = new HikerApi(session, ruleJson, ruleLookup);
         if (input != null) session.putResCode(callbackKey, input);
         final String script = buildScript(js);
         final String[] holder = new String[1];
@@ -396,8 +499,32 @@ public class HikerRuntime {
             sb.append("var MY_PARAMS = JSON.parse(_my_params);\n");
         }
         if (input != null) sb.append(HikerJs.jsVar("input", input));
+        String plugin = pluginJs();
+        if (!plugin.isEmpty()) {
+            sb.append(plugin);
+            sb.append(PLUGIN_EXT);
+        }
         sb.append("try {\n").append(js == null ? "" : js).append("\n} catch (e) {\n  setError(e);\n}\n");
         return sb.toString();
+    }
+
+    /** 加载 Hikerurl.js 插件（$ / $.toString / $.fn.rule|lazyRule|param|x5Rule），失败时退化为空 */
+    private static String pluginJs() {
+        String cached = pluginCache;
+        if (cached != null) return cached;
+        String loaded = "";
+        try (InputStream in = HikerRuntime.class.getClassLoader().getResourceAsStream("hiker/Hikerurl.js")) {
+            if (in != null) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                loaded = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {
+        }
+        pluginCache = loaded;
+        return loaded;
     }
 
     private String ruleTitle() {
