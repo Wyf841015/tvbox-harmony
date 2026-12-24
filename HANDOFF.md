@@ -296,6 +296,9 @@ TOKEN=$(printf "protocol=https\nhost=github.com\n" | git credential fill 2>/dev/
 | `entry/src/main/ets/utils/ReleaseNotes.ets` | 应用内版本说明（升级弹窗/关于页读取） |
 | `docs/CHANGELOG.md` | 施工记录（较简略） |
 | `docs/*.md`（大量） | 历史审查报告，按日期存档；与本文冲突时以本文为准 |
+| `docs/hiker/api-coverage.md` | ✅ 海阔接入 100 项 API 覆盖矩阵与缺口（0.10.1 基线，feature flag 默认关） |
+| `docs/hiker/DEPENDENCIES.md` | ✅ 海阔 Rhino/jsoup 等依赖清单与 classpath 说明 |
+| `docs/hiker/validation-record.md` | ✅ C12 真实样本逐级验证、D3 安全沙箱与 D4/D6 编译回归记录（真机验收待确认） |
 
 ---
 

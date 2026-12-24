@@ -1,0 +1,62 @@
+# 海阔规则接入 · 验证记录（C12 / Phase D）
+
+> 基线版本：0.10.1（不升版本、不改 FnDepot、不 push、不做真机验收）。
+> 计划来源：`C:/Users/hananyinong/Desktop/HIKER-FULL-PORT-PLAN-2026-12-24.md`。
+> 每小步一个本地 commit，可通过 `git log --format='%h %s'` 回溯。
+
+## 1. C12 真实样本逐级验证
+
+| 样本 | 来源 | 验证方式与结果 | 结论 / 缺口 |
+|---|---|---|---|
+| 样本 1：简单 `home_rule` JSON | `RuleTest` / `CompatTest` 离线 fixture | 选择器与 JS 规则 home/category/search/detail/play 全链路通过 | 骨架 OK |
+| 样本 2：云口令「聚合影视」`juhe-rule.json`（282KB、20 pages、17KB 混淆 JS） | `JuheProbe` 走 `SpiderRunner.call("com.github.catvod.spider.HikerRule", ...)` | `HOME list=36`、`FIND error=null`、`SEARCH list=9`、`DETAIL name="井下之物"` | 首页/搜索/详情标题与元数据正常；`playLen=0` 经 `erjidiag` 确认是上游 `erji` 页面返回「看看鸭暂未找到该片源」，不是解析器把 UI 按钮当片源；`dmhdata/Mino/dsx/dxdata/VQ41` 含 Java 互操作，被沙箱拦截后降级 |
+| 样本 3：`qiusunshine/hiker-rules` 38 个小程序（`2024-12-13-38个小程序.json`） | `Sample38Probe` 批量走 D1 真实链路 | `OK=14 / EMPTY=24 / ERROR=0`，单条最长 5.2s，无崩溃 | 有结果样例：吾爱破解、热榜、青豆、期刊杂志demo、游戏集、云口令工具箱、Webdav、Alist V3、轻合集.TyrantG、AI识片/AI搜索/AI生成器/必应AI/AI狗狗；EMPTY 主要因依赖云端私有配置文件或平台 UI 宿主能力 |
+| 样本 4：`TyrantG/hikerViewRules/VIDEO/400.js` 风格 | `RealSampleTest` 本地 HTTP fixture | `ALL PASS (13)`；覆盖 `pdfa/pdfh/pd`、`$(...).lazyRule`、`getMyVar/putMyVar/clearMyVar`、`getResCode()`、数组解构、`const`/箭头函数与 home/category/search/detail/play | 补齐安全 DOM 辅助 API 后通过；完整播放链有离线断言 |
+
+### C12 关键修复（均已本地提交）
+
+- `deb01cb` C12-1：沙箱指令上限改为 `-Dhiker.maxInstructions` 可配置，默认 60M（实测 juhe `find_rule` 40M 通过，留 1.5 倍余量）。
+- `84812c8` C12-2：新增 `HikerJsCompat`，转换 ES6 对象属性简写、模板字符串与直接 `eval` 动态解码，解决 Rhino 1.7.13 兼容问题。
+- `72f0429` C12-3：`HikerSession.asExtraMap` 兼容嵌套 `Map.toString()`；`HikerRule.toDetailVod` 提取 `nativeView.item` 详情元数据并过滤 UI 控件。
+- `259d31b` C12-4：`HikerApi` 新增 `pdfa/pdfh/pd/pdfla/joinUrl` 安全整数句柄，`HikerApi.invoke` 统一 `HikerJs.toJs` 杜绝 Java 集合泄漏；`HikerRule` 排除详情头与多行标题误入 `vod_name`。
+- `489d6bd`：回填 `docs/hiker/api-coverage.md`（已实现 63 / 已降级 6 / 未实现 30 / 安全禁用 1）。
+
+## 2. D3 安全沙箱验证
+
+| 项目 | 实现位置 | 验证 |
+|---|---|---|
+| 严格 ClassShutter 白名单（仅 `hiker.*`） | `HikerSandbox.WhitelistShutter` | `SecurityTest` 拒绝 `java.lang.Runtime/ProcessBuilder/System/Thread/ClassLoader/反射/File/javax/sun/jdk` 与 Rhino 内部工具类，放行 `hiker.*` |
+| 不注入 `javaContext/javaLoader`、禁 `loadJavaClass` | `HikerRuntime` / `HikerApi` | `__hiker('loadJavaClass', ...)` 返回「不支持的 Hiker API」并记录错误；不加载任何宿主类 |
+| 白名单包装对象 | `HikerJs.toJs` | 所有 Java 集合/Map 转 JS 原生对象；DOM 仅暴露 `__hikerDom` 整数句柄 |
+| 执行超时 + 指令上限 | `HikerSandbox` 看门狗 + `observeInstructionCount` | 无限循环 250ms 超时返回 `error:`，中断标记清理，后续脚本继续执行；默认 60M 指令上限可配置 |
+| 响应/文件大小上限 | `HikerHttp.MAX_RESPONSE_BYTES=20MB`、`HikerStore.MAX_RESOURCE_BYTES=20MB` | 21MB 本地响应被拒且不崩溃，随后请求仍正常 |
+| 规则文件根路径限制 | `HikerStore.resolveUnder` / `resolvePublic` | `/etc/passwd`、`hiker://files/../../../../etc/passwd` 全部拒绝 |
+| 导入 zip 限制 | `HikerRuleStore.inspectZipSafety` | 解压前检查中央目录：16MB 包、256 条目、64MB 解压总量，拒绝 `..`/绝对路径/反斜杠/盘符与异常压缩方式；`hiker-zip-safety.test.js` 10/10 通过 |
+| 仅 http/https 网络 | `HikerHttp` | `ftp://`、`gopher://`、`jar:file://` 均返回空，http(s) 正常 |
+
+相关提交：`001f798`（白名单收紧 + `SecurityTest`）、`d3023f3`（zip 安全 + ArkTS 编译修复）。
+
+## 3. D4/D5/D6 编译与回归
+
+- JVM 宿主：`bash tools/jvm-host/build-host.sh` 0 error；11 套离线 Java 测试全部 ALL PASS：
+  `SelectorTest`、`RuntimeTest`、`HttpTest`、`ParserTest`、`StoreTest`、`CryptoTest`、`ModuleTest`、`RuleTest`、`CompatTest (13)`、`RealSampleTest (13)`、`SecurityTest (7)`。
+- Node 解析测试：`node --test scripts/parse-tests/*.test.js` 共 27 项，26 通过、1 失败。
+  失败项 `download-validate.test.js` 第 39 行断言 `siteCode = validateJsContent(downloaded, extUrl)`，该断言在 `4a0f0f2`（P1 优化，早于海阔接入）后已与 `JsSpider.ets` 实际写法不符；按用户约束「不改已有测试断言」保持原样，海阔接入未引入新失败。
+- HAP 编译：后台 `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon` → **BUILD SUCCESSFUL**，signed（338MB）与 unsigned（332MB）HAP 均已生成。
+- 修复了 `HikerRuleStore.ets` 首次 ArkTS 编译暴露的 16 条错误（上下文导入、`mkdirSync(path, true)`、`OpenMode.TRUNC`、显式类型、受限 `hasOwnProperty` 等）。
+
+## 4. 待用户确认后再执行的真机验收
+
+当前按用户要求**未做任何真机操作**（未 `hdc install` / `aa start` / `uitest` / `hilog`）。确认后再按计划 §4.2 执行：
+
+1. 打开 `hiker_rules_enabled`（默认关），导入云口令 `云6oooole/xxxxxx/vp9sc0mtmc7vdazk` → 列表出现「聚合影视」。
+2. 首页、分类、筛选、搜索、详情、选集、播放依次验证。
+3. 子页面 `pages` 冒烟，记录不支持的 UI 组件降级表现。
+4. 重启后规则与 `getItem` 数据保留；关闭 flag 后原 App 行为与 0.10.1 一致。
+5. 恶意规则安全用例真机复核（与 `SecurityTest` 对齐）。
+
+## 5. 已知限制
+
+- UI 组件型页面（`CommentAvatar`/`NativeCarousel`/`NativeView` 等）依赖 `androidx.*`/Java 互操作，按 D3 安全要求不支持，仅保留数据兜底。
+- XPath 类 DOM 辅助 `xpath/xpa`、远程模块磁盘缓存 `requireCache/fetchCache/deleteCache`、云剪贴板、X5/WebView、下载/登录态等仍未实现（见 `api-coverage.md`）。
+- Rhino 1.7.13 不支持 `Promise`/`async`，遇到 Promise 风格规则会记录错误并降级。
