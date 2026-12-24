@@ -31,10 +31,17 @@ let pendingPromise: Promise<boolean> | null = null;
 let lastKey: string = '';
 let lastAt: number = 0;
 
+/** 用关键字段做合并键，避免对超大 episodes 反复 JSON.stringify */
+function wantSignature(want: Want): string {
+  const p: Record<string, Object> = want.parameters as Record<string, Object>;
+  if (p === undefined || p === null) return '';
+  return [p['url'], p['sourceKey'], p['flag'], p['vodId'], p['epIndex'], p['episodesFile']].join('|');
+}
+
 /** 启动独立的 mpv 播放 Ability；瞬时启动错误内部重试，合并重复点击请求 */
 export function launchMpvPlayer(ctx: common.UIAbilityContext, want: Want): Promise<boolean> {
   let key: string = '';
-  try { key = JSON.stringify(want.parameters ?? {}); } catch (_e) { key = ''; }
+  try { key = wantSignature(want); } catch (_e) { key = ''; }
   const now: number = Date.now();
   if (pendingPromise !== null && key.length > 0 && key === pendingKey) {
     return pendingPromise;

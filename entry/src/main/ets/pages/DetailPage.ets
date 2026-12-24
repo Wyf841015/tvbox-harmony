@@ -4,6 +4,7 @@
  */
 import { router } from '@kit.ArkUI';
 import { launchMpvPlayer } from '../utils/MpvLaunchHelper';
+import { buildMpvWant } from '../utils/MpvLaunchPayload';
 import { VodItemDataSource } from '../components/ListDataSource';
 import { promptAction } from '@kit.ArkUI';
 import { display } from '@kit.ArkUI';
@@ -1018,7 +1019,7 @@ struct DetailPage {
       SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, ep.url);
       try {
         const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-        launchMpvPlayer(ctx, {
+        launchMpvPlayer(ctx, buildMpvWant(ctx, {
           bundleName: 'com.wyf.tvbox',
           abilityName: 'MpvPlayerAbility',
           parameters: {
@@ -1037,7 +1038,7 @@ struct DetailPage {
             pic: info.pic,
             speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
           }
-        }).then((ok: boolean): void => {
+        })).then((ok: boolean): void => {
           if (!ok) {
             this.mpvLaunching = false;
             promptAction.showToast({ message: '启动 mpv 失败，请重试' });
