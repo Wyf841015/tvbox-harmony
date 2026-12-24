@@ -527,7 +527,7 @@ export class SourceViewModel {
   private static ticketRefreshEpIndex: number = -1;
   private static ticketRefreshEpName: string = '';
   private static ticketRefreshCooldown: Map<string, number> = new Map<string, number>();
-  private static readonly TICKET_REFRESH_COOLDOWN_MS: number = 60000;
+  private static readonly TICKET_REFRESH_COOLDOWN_MS: number = 15000;
 
   static setTicketRefreshContext(
     sourceKey: string, vodId: string, flag: string, epIndex: number, epName: string
@@ -551,12 +551,18 @@ export class SourceViewModel {
     if (SourceViewModel.ticketRefreshSourceKey !== sourceKey ||
         SourceViewModel.ticketRefreshVodId.length === 0 ||
         SourceViewModel.ticketRefreshFlag !== flag) {
+      hilog.info(0x0001, 'SourceViewModel', 'ticket refresh skip: context mismatch %{public}s', sourceKey);
       return '';
     }
     const now: number = Date.now();
-    const cooldownKey: string = sourceKey + '|' + flag + '|' + staleUrl.substring(0, 80);
+    // 海阔 @lazyRule 选集 URL 差异在尾部 token，不能用前缀做冷却键（会导致所有选集共享冷却）
+    const tail: string = staleUrl.substring(Math.max(0, staleUrl.length - 120));
+    const cooldownKey: string = sourceKey + '|' + flag + '|' + staleUrl.length + '|' + tail;
     const last: number | undefined = SourceViewModel.ticketRefreshCooldown.get(cooldownKey);
-    if (last !== undefined && now - last < SourceViewModel.TICKET_REFRESH_COOLDOWN_MS) return '';
+    if (last !== undefined && now - last < SourceViewModel.TICKET_REFRESH_COOLDOWN_MS) {
+      hilog.info(0x0001, 'SourceViewModel', 'ticket refresh skip: cooldown %{public}s', sourceKey);
+      return '';
+    }
     SourceViewModel.ticketRefreshCooldown.set(cooldownKey, now);
     if (SourceViewModel.ticketRefreshCooldown.size > 64) {
       SourceViewModel.ticketRefreshCooldown.forEach((_v: number, k: string): void => {
@@ -568,14 +574,20 @@ export class SourceViewModel {
     try {
       const info: VodInfo | null = await SourceViewModel.getDetailContent(
         sourceKey, [SourceViewModel.ticketRefreshVodId], 12000, true);
-      if (info === null) return '';
+      if (info === null) {
+        hilog.info(0x0001, 'SourceViewModel', 'ticket refresh skip: detail null %{public}s', sourceKey);
+        return '';
+      }
       const flags: VodSeriesFlag[] = info.seriesFlags;
       let flagName: string = flag;
       if (flags.length > 0 && !flags.some((f: VodSeriesFlag): boolean => f.name === flagName)) {
         flagName = flags[0].name;
       }
       const series: VodSeries[] | undefined = info.seriesMap.get(flagName);
-      if (!series || series.length === 0) return '';
+      if (!series || series.length === 0) {
+        hilog.info(0x0001, 'SourceViewModel', 'ticket refresh skip: series empty %{public}s', sourceKey);
+        return '';
+      }
       // 优先按剧名匹配，其次按原集数下标，最后退回首条与旧 token 不同的选集
       let picked: VodSeries | undefined = undefined;
       if (SourceViewModel.ticketRefreshEpName.length > 0) {
