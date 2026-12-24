@@ -428,6 +428,19 @@ public class HikerApi {
                 }
                 return null;
             }
+            // 手册 §10 开放接口：WebDAV / EPUB；Python(Chaquopy) 按 D3 沙箱明确拒绝
+            case "webdav":
+                return HikerHandbook.webdav(asString(arg(a, 0)), asString(arg(a, 1)),
+                    asString(arg(a, 2)), asString(arg(a, 3)), asString(arg(a, 4)));
+            case "getEpubChapters":
+                return HikerHandbook.getEpubChapters(asString(arg(a, 0)));
+            case "getEpubContent":
+                return HikerHandbook.getEpubContent(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "getEpubMetadata":
+                return HikerHandbook.getEpubMetadata(asString(arg(a, 0)));
+            case "initChaquopy":
+                session.setError("Python/Chaquopy 运行已被 D3 安全沙箱拒绝");
+                return null;
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;

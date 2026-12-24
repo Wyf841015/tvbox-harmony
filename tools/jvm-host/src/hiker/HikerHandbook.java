@@ -6,18 +6,34 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.Socket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import javax.net.ssl.SSLSocketFactory;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 
 /**
  * 手册全链路辅助能力：仅使用受限 Java 原语，不打开反射/任意文件/进程/线程。
@@ -450,5 +466,368 @@ public final class HikerHandbook {
     public static JsonElement tryParseJson(String s) {
         if (s == null || s.trim().isEmpty()) return null;
         try { return JsonParser.parseString(s); } catch (Exception e) { return null; }
+    }
+
+    // ---------- 手册 §10 WebDAV 开放接口（受限 HTTP + hiker://files/ 文件域） ----------
+
+    private static final int DAV_TIMEOUT = 12000;
+
+    private static String davAuth(String user, String password) {
+        String cred = (user == null ? "" : user) + ":" + (password == null ? "" : password);
+        return "Basic " + Base64.getEncoder().encodeToString(cred.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static final class DavResp {
+        final int status;
+        final byte[] body;
+        DavResp(int status, byte[] body) { this.status = status; this.body = body; }
+    }
+
+    private static DavResp davRequest(String url, String method, String auth, Map<String, String> extra, byte[] body) throws Exception {
+        URL u0 = new URL(url);
+        String host = u0.getHost();
+        int port = u0.getPort() > 0 ? u0.getPort() : ("https".equals(u0.getProtocol()) ? 443 : 80);
+        String path = u0.getFile().isEmpty() ? "/" : u0.getFile();
+        Socket sock = "https".equals(u0.getProtocol())
+            ? SSLSocketFactory.getDefault().createSocket(host, port)
+            : new Socket(host, port);
+        sock.setSoTimeout(DAV_TIMEOUT);
+        try {
+            OutputStream os = sock.getOutputStream();
+            StringBuilder req = new StringBuilder();
+            req.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append(port == 80 || port == 443 ? "" : ":" + port).append("\r\n");
+            req.append("Connection: close\r\n");
+            if (auth != null) req.append("Authorization: ").append(auth).append("\r\n");
+            if (extra != null) {
+                for (Map.Entry<String, String> e : extra.entrySet()) {
+                    req.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+                }
+            }
+            if (body != null) req.append("Content-Length: ").append(body.length).append("\r\n");
+            req.append("\r\n");
+            os.write(req.toString().getBytes(StandardCharsets.ISO_8859_1));
+            if (body != null) os.write(body);
+            os.flush();
+
+            InputStream in = sock.getInputStream();
+            String line = davLine(in);
+            int status = 0;
+            if (line != null && line.startsWith("HTTP/")) {
+                int sp = line.indexOf(' ');
+                if (sp > 0) status = (int) parseIntSafe(line.substring(sp + 1, Math.min(line.length(), sp + 4)));
+            }
+            boolean chunked = false;
+            int contentLength = -1;
+            while (true) {
+                String h = davLine(in);
+                if (h == null || h.trim().isEmpty()) break;
+                int colon = h.indexOf(':');
+                if (colon < 0) continue;
+                String k = h.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+                String v = h.substring(colon + 1).trim();
+                if ("transfer-encoding".equals(k) && v.toLowerCase(java.util.Locale.ROOT).contains("chunked")) chunked = true;
+                else if ("content-length".equals(k)) contentLength = (int) Math.min(64L * 1024 * 1024, parseIntSafe(v));
+            }
+            byte[] resp = chunked ? davReadChunked(in, 64 * 1024 * 1024)
+                : (contentLength >= 0 ? davReadExact(in, contentLength) : davRead(in, 64 * 1024 * 1024));
+            return new DavResp(status, resp);
+        } finally {
+            try { sock.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static String davLine(InputStream in) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) >= 0) {
+            if (b == '\n') break;
+            if (b != '\r') bos.write(b);
+        }
+        return b < 0 && bos.size() == 0 ? null : new String(bos.toByteArray(), StandardCharsets.ISO_8859_1);
+    }
+
+    private static byte[] davReadExact(InputStream in, int len) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        while (bos.size() < len) {
+            int n = in.read(buf, 0, Math.min(buf.length, len - bos.size()));
+            if (n < 0) break;
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
+    private static byte[] davReadChunked(InputStream in, int limit) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        while (true) {
+            String s = davLine(in);
+            if (s == null) break;
+            int semi = s.indexOf(';');
+            int len = (int) Long.parseLong((semi >= 0 ? s.substring(0, semi) : s).trim(), 16);
+            if (len == 0) { davLine(in); break; }
+            if (bos.size() + len > limit) break;
+            bos.write(davReadExact(in, len));
+            davLine(in);
+        }
+        return bos.toByteArray();
+    }
+
+    private static byte[] davRead(InputStream in, int limit) throws Exception {
+        if (in == null) return new byte[0];
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            if (bos.size() + n > limit) break;
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
+    private static boolean davTag(Element el, String name) {
+        if (el == null) return false;
+        String t = el.tagName().toLowerCase(java.util.Locale.ROOT);
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        return t.equals(n) || t.endsWith(":" + n);
+    }
+
+    private static Element davChild(Element parent, String name) {
+        if (parent == null) return null;
+        for (Element e : parent.children()) if (davTag(e, name)) return e;
+        return null;
+    }
+
+    /** op: list / download / upload / delete / makeDir；返回 JSON 字符串或 "1" / "error:..." */
+    public static String webdav(String op, String url, String user, String password, String extra) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return "error:WebDAV 仅支持 http(s) 地址";
+        String auth = davAuth(user, password);
+        try {
+            if ("list".equals(op)) {
+                String query = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+                    + "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/><d:getcontentlength/>"
+                    + "<d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>";
+                Map<String, String> h = new LinkedHashMap<String, String>();
+                h.put("Depth", "1");
+                h.put("Content-Type", "application/xml; charset=utf-8");
+                DavResp r = davRequest(url, "PROPFIND", auth, h, query.getBytes(StandardCharsets.UTF_8));
+                int st = r.status;
+                byte[] raw = r.body;
+                if (st >= 400) return "error:WebDAV PROPFIND " + st;
+                Document xml = Jsoup.parse(new String(raw, StandardCharsets.UTF_8), "", Parser.xmlParser());
+                JsonArray arr = new JsonArray();
+                String base = url.endsWith("/") ? url : url + "/";
+                for (Element resp : xml.getAllElements()) {
+                    if (!davTag(resp, "response")) continue;
+                    Element hrefEl = davChild(resp, "href");
+                    if (hrefEl == null) continue;
+                    String href = hrefEl.text().trim();
+                    if (href.isEmpty()) continue;
+                    String full = new URL(new URL(base), href).toExternalForm();
+                    if (full.equals(url) || full.equals(base)) continue;
+                    Element prop = davChild(resp, "propstat");
+                    prop = prop == null ? resp : davChild(prop, "prop");
+                    boolean isDir = davChild(prop, "resourcetype") != null
+                        && davChild(davChild(prop, "resourcetype"), "collection") != null;
+                    Element dn = davChild(prop, "displayname");
+                    String name = dn != null && !dn.text().trim().isEmpty() ? dn.text().trim() : "";
+                    if (name.isEmpty()) {
+                        String path = new URL(full).getPath();
+                        int slash = path.lastIndexOf('/');
+                        try { name = java.net.URLDecoder.decode(slash >= 0 ? path.substring(slash + 1) : path, "UTF-8"); }
+                        catch (Exception ignored) { name = slash >= 0 ? path.substring(slash + 1) : path; }
+                    }
+                    Element sz = davChild(prop, "getcontentlength");
+                    JsonObject o = new JsonObject();
+                    o.addProperty("name", name);
+                    o.addProperty("url", full);
+                    o.addProperty("isDir", isDir);
+                    o.addProperty("size", sz == null ? 0 : parseIntSafe(sz.text()));
+                    if (!isDir) o.addProperty("playUrl", full + ";{Authorization@" + auth + "}");
+                    arr.add(o);
+                }
+                return GSON.toJson(arr);
+            }
+            if ("download".equals(op)) {
+                File target = HikerStore.resolvePublic(extra);
+                if (target == null) return "error:WebDAV 下载目标超出沙箱目录";
+                DavResp r = davRequest(url, "GET", auth, null, null);
+                int st = r.status;
+                byte[] b = r.body;
+                if (st >= 400) return "error:WebDAV GET " + st;
+                File parent = target.getParentFile();
+                if (parent != null) parent.mkdirs();
+                FileOutputStream fos = new FileOutputStream(target);
+                try { fos.write(b); } finally { fos.close(); }
+                return "1";
+            }
+            if ("upload".equals(op)) {
+                File src = HikerStore.resolvePublic(extra);
+                if (src == null || !src.isFile()) return "error:WebDAV 上传源文件不存在";
+                byte[] b = davRead(new java.io.FileInputStream(src), 64 * 1024 * 1024);
+                DavResp r = davRequest(url, "PUT", auth, null, b);
+                int st = r.status;
+                return st >= 200 && st < 300 ? "1" : "error:WebDAV PUT " + st;
+            }
+            if ("delete".equals(op)) {
+                DavResp r = davRequest(url, "DELETE", auth, null, null);
+                int st = r.status;
+                return st >= 200 && st < 300 ? "1" : "error:WebDAV DELETE " + st;
+            }
+            if ("makeDir".equals(op)) {
+                DavResp r = davRequest(url, "MKCOL", auth, null, null);
+                int st = r.status;
+                return st >= 200 && st < 300 ? "1" : "error:WebDAV MKCOL " + st;
+            }
+            return "error:未知 WebDAV 操作 " + op;
+        } catch (Exception e) {
+            return "error:WebDAV " + e;
+        }
+    }
+
+    private static long parseIntSafe(String s) {
+        try { return Long.parseLong(s.trim()); } catch (Exception ignored) { return 0; }
+    }
+
+    // ---------- 手册 §10 EPUB 开放接口（仅读取 hiker://files/ 下 EPUB） ----------
+
+    private static ZipFile epubOpen(String path) throws Exception {
+        File f = HikerStore.resolvePublic(path);
+        if (f == null || !f.isFile()) throw new IllegalArgumentException("EPUB 文件不存在或超出沙箱目录");
+        return new ZipFile(f);
+    }
+
+    private static byte[] epubEntry(ZipFile zf, String name) throws Exception {
+        ZipEntry e = zf.getEntry(name);
+        if (e == null) return new byte[0];
+        InputStream in = zf.getInputStream(e);
+        try { return davRead(in, 16 * 1024 * 1024); } finally { in.close(); }
+    }
+
+    private static String epubOpfPath(ZipFile zf) throws Exception {
+        byte[] container = epubEntry(zf, "META-INF/container.xml");
+        if (container.length == 0) return "";
+        Document doc = Jsoup.parse(new String(container, StandardCharsets.UTF_8), "", Parser.xmlParser());
+        for (Element e : doc.getAllElements()) {
+            if ("rootfile".equals(e.tagName().toLowerCase(java.util.Locale.ROOT))) {
+                String full = e.attr("full-path");
+                if (!full.isEmpty()) return full;
+            }
+        }
+        return "";
+    }
+
+    private static String epubJoin(String dir, String rel) {
+        if (dir == null || dir.isEmpty()) return rel;
+        if (rel.startsWith("/")) return rel.substring(1);
+        return dir + rel;
+    }
+
+    private static String epubDir(String opfPath) {
+        int i = opfPath.lastIndexOf('/');
+        return i < 0 ? "" : opfPath.substring(0, i + 1);
+    }
+
+    /** 返回 [{title, url}]，url 为 EPUB 内章节路径，供 getEpubContent 使用 */
+    public static String getEpubChapters(String path) {
+        try (ZipFile zf = epubOpen(path)) {
+            String opf = epubOpfPath(zf);
+            if (opf.isEmpty()) return "[]";
+            String dir = epubDir(opf);
+            Document xml = Jsoup.parse(new String(epubEntry(zf, opf), StandardCharsets.UTF_8), "", Parser.xmlParser());
+            Map<String, String> manifest = new LinkedHashMap<String, String>();
+            Map<String, String> media = new LinkedHashMap<String, String>();
+            String ncx = "";
+            for (Element e : xml.getAllElements()) {
+                if ("item".equals(e.tagName().toLowerCase(java.util.Locale.ROOT))) {
+                    String id = e.attr("id"), href = e.attr("href"), mt = e.attr("media-type");
+                    if (!id.isEmpty() && !href.isEmpty()) manifest.put(id, epubJoin(dir, href));
+                    if ("application/x-dtbncx+xml".equals(mt)) ncx = epubJoin(dir, href);
+                    else if (href.toLowerCase(java.util.Locale.ROOT).endsWith(".ncx")) ncx = epubJoin(dir, href);
+                }
+            }
+            Map<String, String> navTitles = new LinkedHashMap<String, String>();
+            if (!ncx.isEmpty()) {
+                Document ncxDoc = Jsoup.parse(new String(epubEntry(zf, ncx), StandardCharsets.UTF_8), "", Parser.xmlParser());
+                for (Element np : ncxDoc.getAllElements()) {
+                    if ("navpoint".equals(np.tagName().toLowerCase(java.util.Locale.ROOT))) {
+                        Element label = davChild(np, "navLabel");
+                        Element text = label == null ? null : davChild(label, "text");
+                        Element content = davChild(np, "content");
+                        if (text != null && content != null) {
+                            String src = content.attr("src");
+                            int hash = src.indexOf('#');
+                            if (hash >= 0) src = src.substring(0, hash);
+                            navTitles.put(epubJoin(dir, src), text.text().trim());
+                        }
+                    }
+                }
+            }
+            JsonArray arr = new JsonArray();
+            for (Element e : xml.getAllElements()) {
+                if (!"itemref".equals(e.tagName().toLowerCase(java.util.Locale.ROOT))) continue;
+                String href = manifest.get(e.attr("idref"));
+                if (href == null || href.isEmpty()) continue;
+                JsonObject o = new JsonObject();
+                String title = navTitles.get(href);
+                o.addProperty("title", title == null || title.isEmpty() ? href : title);
+                o.addProperty("url", href);
+                arr.add(o);
+            }
+            return GSON.toJson(arr);
+        } catch (Exception ignored) {
+            return "[]";
+        }
+    }
+
+    public static String getEpubContent(String path, String chapterUrl) {
+        if (chapterUrl == null || chapterUrl.trim().isEmpty()) return "";
+        String chap = chapterUrl.trim();
+        int hash = chap.indexOf('#');
+        if (hash >= 0) chap = chap.substring(0, hash);
+        try (ZipFile zf = epubOpen(path)) {
+            String name = null;
+            if (zf.getEntry(chap) != null) name = chap;
+            else {
+                String opfDir = epubDir(epubOpfPath(zf));
+                String alt = epubJoin(opfDir, chap);
+                if (zf.getEntry(alt) != null) name = alt;
+                else {
+                    for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                        String z = en.nextElement().getName();
+                        if (z.equals(chap) || z.endsWith("/" + chap) || z.endsWith(chap)) { name = z; break; }
+                    }
+                }
+            }
+            if (name == null) return "";
+            byte[] raw = epubEntry(zf, name);
+            Document doc = Jsoup.parse(new String(raw, StandardCharsets.UTF_8), "", Parser.htmlParser());
+            doc.select("script,iframe,object,embed,link,meta").remove();
+            Element body = doc.body();
+            return body == null ? "" : body.html();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    public static String getEpubMetadata(String path) {
+        JsonObject out = new JsonObject();
+        try (ZipFile zf = epubOpen(path)) {
+            String opf = epubOpfPath(zf);
+            if (opf.isEmpty()) return "{}";
+            Document xml = Jsoup.parse(new String(epubEntry(zf, opf), StandardCharsets.UTF_8), "", Parser.xmlParser());
+            for (Element e : xml.getAllElements()) {
+                if (!"metadata".equals(e.tagName().toLowerCase(java.util.Locale.ROOT))) continue;
+                for (Element c : e.children()) {
+                    String t = c.tagName().toLowerCase(java.util.Locale.ROOT);
+                    String key = t.contains(":") ? t.substring(t.indexOf(':') + 1) : t;
+                    String val = c.text().trim();
+                    if (!key.isEmpty() && !val.isEmpty()) out.addProperty(key, val);
+                }
+                break;
+            }
+        } catch (Exception ignored) {
+        }
+        return GSON.toJson(out);
     }
 }

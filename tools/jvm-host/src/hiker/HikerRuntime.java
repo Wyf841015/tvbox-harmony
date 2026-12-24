@@ -360,6 +360,21 @@ public class HikerRuntime {
         "function getCookie(u) { return __hiker('getCookie', u); }\n" +
         "function getHeaderUrl(u) { return __hiker('getHeaderUrl', u); }\n" +
         "function getRequestHeaders(u) { return JSON.parse(__hiker('getRequestHeaders', u)); }\n" +
+        "function buildWebDav(url, user, password) {\n" +
+        "  var u = url, us = user || '', pw = password || '';\n" +
+        "  function child(name) { return u + (u.charAt(u.length - 1) === '/' ? '' : '/') + encodeURIComponent(name); }\n" +
+        "  return { url: u,\n" +
+        "    list: function() { return JSON.parse(__hiker('webdav', 'list', u, us, pw, '')); },\n" +
+        "    download: function(n, t) { return __hiker('webdav', 'download', child(n), us, pw, t); },\n" +
+        "    upload: function(n, s) { return __hiker('webdav', 'upload', child(n), us, pw, s); },\n" +
+        "    delete: function(n) { return __hiker('webdav', 'delete', child(n), us, pw, ''); },\n" +
+        "    makeDir: function(n) { return __hiker('webdav', 'makeDir', child(n), us, pw, ''); }\n" +
+        "  };\n" +
+        "}\n" +
+        "function getEpubChapters(path) { return JSON.parse(__hiker('getEpubChapters', path)); }\n" +
+        "function getEpubContent(path, chapterUrl) { return __hiker('getEpubContent', path, chapterUrl); }\n" +
+        "function getEpubMetadata(path) { return JSON.parse(__hiker('getEpubMetadata', path)); }\n" +
+        "function initChaquopy(path) { return __hiker('initChaquopy', path); }\n" +
         "function request00(u, o) { return request(u, o); }\n" +
         "function requestAsync(u, o, k, cb) {\n" +
         "  var r = request(u, o);\n" +
