@@ -571,7 +571,7 @@ public class HikerRule extends Spider {
                 || "flex_button".equals(ct);
             if (!navType) continue;
             String title = cleanNavTitle(it.title);
-            if (title.isEmpty() || MEANINGLESS_NAV_TITLES.contains(title) || title.contains("搜索")) continue;
+            if (isMeaninglessNavTitle(title)) continue;
             if (!seen.add(title)) continue;
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
@@ -596,7 +596,7 @@ public class HikerRule extends Spider {
     private static List<HikerItem> removeNavItems(List<HikerItem> items, List<HikerItem> navItems) {
         List<HikerItem> out = new ArrayList<HikerItem>();
         for (HikerItem it : items) {
-            if (it == null || navItems.contains(it)) continue;
+            if (isNonContentItem(it) || navItems.contains(it)) continue;
             String ct = lower(it.colType);
             if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
                 || ct.startsWith("blank") || ct.startsWith("text_") || ct.equals("rich_text")
@@ -614,7 +614,7 @@ public class HikerRule extends Spider {
         List<HikerItem> out = new ArrayList<HikerItem>();
         if (items == null) return out;
         for (HikerItem it : items) {
-            if (it == null) continue;
+            if (isNonContentItem(it)) continue;
             String ct = lower(it.colType);
             if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
                 || ct.equals("flex") || ct.startsWith("text_") || ct.startsWith("blank")
@@ -627,6 +627,23 @@ public class HikerRule extends Spider {
             out.add(it);
         }
         return out;
+    }
+
+    /** 通用无意义导航标题判定（繁简与装饰符号兼容） */
+    private static boolean isMeaninglessNavTitle(String t) {
+        if (t == null || t.isEmpty() || MEANINGLESS_NAV_TITLES.contains(t)) return true;
+        return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多).*");
+    }
+
+    /** 通用非内容项判定：排除搜索入口、纯状态控制动作与无图片的无意义功能行 */
+    private static boolean isNonContentItem(HikerItem it) {
+        if (it == null) return true;
+        String u = it.url == null ? "" : it.url.trim();
+        String t = cleanNavTitle(it.title);
+        if (u.contains("hiker://search")) return true;
+        if (isControlAction(u) && !HikerUrl.isVideoOrMusic(u)) return true;
+        boolean noPic = it.pic == null || it.pic.isEmpty() || "*".equals(it.pic);
+        return noPic && isMeaninglessNavTitle(t);
     }
 
     private static String cleanNavTitle(String raw) {
@@ -744,6 +761,10 @@ public class HikerRule extends Spider {
         if (id == null || id.trim().isEmpty()) return errorPlay("播放地址为空");
         try {
             String raw = id.trim();
+            // 详情选集写入 vod_play_url 时，裸 # 会与 TVBox 分集分隔符冲突，统一编码为 %23，此处按需还原
+            if (raw.startsWith("@lazyRule=") || raw.startsWith(".js:") || raw.startsWith("js:")) {
+                raw = raw.replace("%23", "#");
+            }
             HikerUrl.RuleSplit split = HikerUrl.split(raw);
             String base = HikerUrl.clearTag(split.url);
             String paramsJson = paramsOfUrl(base);
@@ -947,7 +968,7 @@ public class HikerRule extends Spider {
         String urlTitle = "";
         String urlPic = "";
         try {
-            Map<String, String> q = HikerApi.parseParams(rawId);
+            Map<String, String> q = HikerApi.parseParams(HikerUrl.clearTag(rawId));
             if (q != null) {
                 urlTitle = urlDecode(firstNonEmpty(q.get("title"), q.get("name")));
                 urlPic = urlDecode(firstNonEmpty(q.get("pic"), q.get("cover")));
@@ -1043,8 +1064,10 @@ public class HikerRule extends Spider {
             if (u.isEmpty()) continue;
             String title = it.title == null ? "" : it.title.replace("$", " ").replace("#", " ");
             if (title.isEmpty()) title = "第" + (count + 1) + "集";
+            // 裸 # 是 TVBox vod_play_url 的分集分隔符；选集动作内的 # 统一编码，playerContent 按需还原
+            String safeU = u.replace("#", "%23");
             if (count > 0) playUrl.append('#');
-            playUrl.append(title).append('$').append(u);
+            playUrl.append(title).append('$').append(safeU);
             count++;
         }
         // 无选集但详情 id 本身可播时提供单集，避免 TVBox 详情页空播放
@@ -1076,20 +1099,51 @@ public class HikerRule extends Spider {
         return p.isEmpty() ? "" : GSON.toJson(p);
     }
 
-    /** 过滤详情页中的按钮/排序/收藏/原生视图等非播放组件，避免误当选集 */
+    /** 统一语义判定：按标题与 @lazyRule/@rule 动作语义区分 UI 控件/描述行与真实播放项，不依赖规则专属 col_type 枚举 */
     private static boolean isUiControlItem(String ct, String title, String url) {
-        boolean playableAction = url != null && (url.contains("@lazyRule=") || url.contains("@rule=")
-            || HikerUrl.isVideoOrMusic(url));
-        if (ct.equals("flex_button") && playableAction) {
-            // 小程序式规则用 flex_button 承载选集/@lazyRule 播放链接，不能一概当 UI 控件丢弃
-        } else if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
-            || ct.equals("pic_1_full") || ct.equals("flex_button") || ct.equals("scroll_button")
-            || ct.equals("flex") || ct.equals("text_4") || ct.equals("text_center_1")) return true;
-        String t = title == null ? "" : title.trim();
-        if (t.matches(".*(收藏|正序|倒序|线路|切换|更多|选集|播放源|分享|下载|简介|展开|收起|返回|刷新).*")) return true;
-        String u = url == null ? "" : url;
+        String u = url == null ? "" : url.trim();
+        String t = cleanNavTitle(title).replaceAll("\\s+", "");
+        // 1) 描述/入口/控件文字（繁简兼容），不承载播放链接
+        if (t.matches(".*(收藏|搜索|歷史|历史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|诊断|診斷"
+            + "|简介|簡介|剧情|劇情|声明|聲明|免责|免責|猜你喜欢|猜你喜歡|热播榜|熱播榜"
+            + "|正序|倒序|切换|切換|更多|选集|選集|播放源|分享|展开|展開|收起|返回|刷新|排序|线路|線路).*")) {
+            return true;
+        }
+        // 2) 按动作语义判定：取链型动作一律视为播放候选；纯状态刷新/提示动作视为控件
+        String action = firstNonEmpty(actionOf(u, "@lazyRule="), actionOf(u, "@rule="));
+        if (!action.isEmpty()) {
+            if (isFetchAction(action)) return false;
+            return isControlAction(u) && !HikerUrl.isVideoOrMusic(u);
+        }
+        if (HikerUrl.isVideoOrMusic(u)) return false;
+        String c = lower(ct);
+        if (c.startsWith("blank") || c.startsWith("line") || c.equals("rich_text")
+            || c.startsWith("icon_") || c.equals("pic_1_full") || c.equals("x5_webview_single")) return true;
         return u.contains("yzFavToggle") || u.contains("deleteItemByCls")
             || u.contains("addItemBefore(footerId") || u.contains("updateItem({extra:");
+    }
+
+    /** 动作是否包含取链/请求信号（跨规则通用，用于区分播放项与状态控件） */
+    private static boolean isFetchAction(String action) {
+        return action.contains("api(") || action.contains("request(") || action.contains("$.require(")
+            || action.contains("fetch(") || action.contains("episode") || action.contains("playUrl")
+            || action.contains("playOf") || action.contains("m3u8") || action.contains("_epMark")
+            || action.contains("getResCode") || action.contains("return \"http") || action.contains("return 'http");
+    }
+
+    /** 动作是否仅为状态切换/页面刷新/弹提示，不产出播放内容 */
+    private static boolean isControlAction(String u) {
+        String action = firstNonEmpty(actionOf(u, "@lazyRule="), actionOf(u, "@rule="));
+        if (action.isEmpty() || isFetchAction(action)) return false;
+        return action.contains("refreshPage(") || action.contains("toast://")
+            || action.contains("putMyVar(") || action.contains("putVar(")
+            || action.contains("setItem(") || action.contains("txToggleFav") || action.contains("yzFavToggle");
+    }
+
+    /** 提取 @lazyRule= / @rule= 之后的动作代码，供统一语义判定使用 */
+    private static String actionOf(String url, String marker) {
+        int i = url == null ? -1 : url.indexOf(marker);
+        return i < 0 ? "" : url.substring(i + marker.length()).trim();
     }
 
     private static String strOf(Object o) {
