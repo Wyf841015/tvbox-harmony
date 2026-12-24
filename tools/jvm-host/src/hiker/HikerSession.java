@@ -1,10 +1,16 @@
 package hiker;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -251,5 +257,270 @@ public class HikerSession {
             if (v != null && !String.valueOf(v).isEmpty()) return String.valueOf(v);
         }
         return "";
+    }
+
+    // ---------- C11: 可变结果列表（updateItem/deleteItem/addItemBefore/After/findItem） ----------
+
+    private static final Gson LIST_GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private final Object listLock = new Object();
+    private final List<Map<String, Object>> rawItems = new ArrayList<Map<String, Object>>();
+    private String rawCallbackKey;
+    private boolean rawSearch;
+
+    /** 取出 setResult 入参中的原始条目 Map（保留 extra 对象，供列表变更 API 使用） */
+    @SuppressWarnings("unchecked")
+    public static List<Map<String, Object>> extractRawItems(Object res) {
+        Object data = res;
+        if (res instanceof Map) {
+            Map<?, ?> m = (Map<?, ?>) res;
+            if (m.containsKey("data")) data = m.get("data");
+            else if (m.containsKey("list")) data = m.get("list");
+        }
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (!(data instanceof List)) return out;
+        for (Object it : (List<Object>) data) {
+            if (it instanceof Map) out.add((Map<String, Object>) it);
+        }
+        return out;
+    }
+
+    /** 保存当前结果列表的原始副本；后续 update/delete/add 都基于它修改并重新归一化 */
+    public void putRawList(String callbackKey, List<Map<String, Object>> raw, boolean search) {
+        synchronized (listLock) {
+            rawItems.clear();
+            if (raw != null) rawItems.addAll(raw);
+            rawCallbackKey = callbackKey;
+            rawSearch = search;
+        }
+        publishRawList();
+    }
+
+    /** 把可变列表重新归一化写回 homeResults / searchResults（与 setResult 行为一致） */
+    public void publishRawList() {
+        List<Map<String, Object>> snapshot;
+        String key;
+        boolean search;
+        synchronized (listLock) {
+            snapshot = new ArrayList<Map<String, Object>>(rawItems);
+            key = rawCallbackKey;
+            search = rawSearch;
+        }
+        List<Map<String, Object>> normalized = normalizeItems(snapshot, search);
+        if (normalized == null) normalized = new ArrayList<Map<String, Object>>();
+        if (search) putSearchResults(key, normalized);
+        else putHomeResults(key, normalized);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object o) {
+        return o instanceof Map ? (Map<String, Object>) o : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asExtraMap(Object extra) {
+        if (extra instanceof Map) return (Map<String, Object>) extra;
+        if (extra instanceof String) {
+            String s = ((String) extra).trim();
+            if (s.startsWith("{")) {
+                try {
+                    Object parsed = LIST_GSON.fromJson(s, Object.class);
+                    if (parsed instanceof Map) return (Map<String, Object>) parsed;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    public static String itemId(Map<String, Object> item) {
+        if (item == null) return null;
+        Map<String, Object> ex = asExtraMap(item.get("extra"));
+        if (ex == null) return null;
+        Object id = ex.get("id");
+        return id == null ? null : String.valueOf(id);
+    }
+
+    public static String itemCls(Map<String, Object> item) {
+        if (item == null) return "";
+        Map<String, Object> ex = asExtraMap(item.get("extra"));
+        if (ex == null) return "";
+        Object cls = ex.get("cls");
+        return cls == null ? "" : String.valueOf(cls);
+    }
+
+    /** cls 支持空格分隔多值；查询值与条目 cls 任一 token 相同即命中（与海阔 findItemsByCls 一致） */
+    private static boolean clsMatches(String itemCls, String query) {
+        if (itemCls == null || itemCls.trim().isEmpty() || query == null || query.trim().isEmpty()) return false;
+        Set<String> have = new HashSet<String>();
+        for (String s : itemCls.trim().split("\\s+")) if (!s.isEmpty()) have.add(s);
+        for (String s : query.trim().split("\\s+")) {
+            if (!s.isEmpty() && have.contains(s)) return true;
+        }
+        return false;
+    }
+
+    private static void applyPatch(Map<String, Object> target, Map<String, Object> patch, String id) {
+        List<Map.Entry<String, Object>> entries = new ArrayList<Map.Entry<String, Object>>(patch.entrySet());
+        for (Map.Entry<String, Object> e : entries) {
+            String k = e.getKey();
+            Object v = e.getValue();
+            if (k == null || v == null) continue;
+            if ("img".equals(k) || "pic".equals(k) || "pic_url".equals(k)) {
+                target.remove("img");
+                target.remove("pic_url");
+                target.put("pic", v);
+            } else if ("type".equals(k) || "col_type".equals(k)) {
+                target.remove("type");
+                target.put("col_type", v);
+            } else if ("extra".equals(k)) {
+                Map<String, Object> ex = asExtraMap(v);
+                if (ex != null) {
+                    Map<String, Object> copy = new LinkedHashMap<String, Object>(ex);
+                    Object oldId = copy.get("id");
+                    if (oldId == null || String.valueOf(oldId).isEmpty()) copy.put("id", id);
+                    target.put("extra", copy);
+                } else if (v instanceof String) {
+                    target.put("extra", v);
+                }
+            } else {
+                target.put(k, v);
+            }
+        }
+    }
+
+    /** updateItem(id, item) 或 updateItem(item)：同一列表中重复 ID 只更新第一个 */
+    public boolean updateItem(Object idOrItem, Object patchObj) {
+        String id;
+        Map<String, Object> patch;
+        if (idOrItem instanceof Map) {
+            patch = castMap(idOrItem);
+            id = itemId(patch);
+        } else {
+            if (idOrItem == null) return false;
+            id = String.valueOf(idOrItem);
+            patch = castMap(patchObj);
+        }
+        if (id == null || id.isEmpty() || patch == null) return false;
+        boolean changed = false;
+        synchronized (listLock) {
+            for (Map<String, Object> it : rawItems) {
+                if (!id.equals(itemId(it))) continue;
+                applyPatch(it, patch, id);
+                changed = true;
+                break;
+            }
+        }
+        if (changed) publishRawList();
+        return changed;
+    }
+
+    /** deleteItem('id') / deleteItem(['id1','id2']) */
+    public int deleteItem(Object idsObj) {
+        Set<String> ids = new HashSet<String>();
+        if (idsObj instanceof String) {
+            ids.add((String) idsObj);
+        } else if (idsObj instanceof List) {
+            for (Object o : (List<?>) idsObj) if (o != null) ids.add(String.valueOf(o));
+        } else if (idsObj instanceof Map) {
+            String id = itemId(castMap(idsObj));
+            if (id != null) ids.add(id);
+        }
+        if (ids.isEmpty()) return 0;
+        int removed = 0;
+        synchronized (listLock) {
+            Iterator<Map<String, Object>> it = rawItems.iterator();
+            while (it.hasNext()) {
+                String id = itemId(it.next());
+                if (id != null && ids.contains(id)) {
+                    it.remove();
+                    removed++;
+                }
+            }
+        }
+        if (removed > 0) publishRawList();
+        return removed;
+    }
+
+    /** deleteItemByCls('cls')：删除 extra.cls 命中（空格分隔任一 token 相同）的所有条目 */
+    public int deleteItemByCls(String cls) {
+        if (cls == null || cls.trim().isEmpty()) return 0;
+        int removed = 0;
+        synchronized (listLock) {
+            Iterator<Map<String, Object>> it = rawItems.iterator();
+            while (it.hasNext()) {
+                if (clsMatches(itemCls(it.next()), cls)) {
+                    it.remove();
+                    removed++;
+                }
+            }
+        }
+        if (removed > 0) publishRawList();
+        return removed;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> castItems(Object itemsObj) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (itemsObj instanceof Map) {
+            out.add((Map<String, Object>) itemsObj);
+        } else if (itemsObj instanceof List) {
+            for (Object o : (List<?>) itemsObj) {
+                if (o instanceof Map) out.add((Map<String, Object>) o);
+            }
+        }
+        return out;
+    }
+
+    /** addItemAfter/Before(anchorId, item|[items])；锚点不存在时追加到末尾（避免内容丢失） */
+    public int addItem(String anchorId, Object itemsObj, boolean after) {
+        List<Map<String, Object>> add = castItems(itemsObj);
+        if (add.isEmpty()) return 0;
+        synchronized (listLock) {
+            int idx = -1;
+            if (anchorId != null && !anchorId.isEmpty()) {
+                for (int i = 0; i < rawItems.size(); i++) {
+                    if (anchorId.equals(itemId(rawItems.get(i)))) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            int insertAt = idx >= 0 ? (after ? idx + 1 : idx) : rawItems.size();
+            rawItems.addAll(insertAt, add);
+        }
+        publishRawList();
+        return add.size();
+    }
+
+    /** addItem(item|[items]) / addItems(item|[items])：追加到末尾 */
+    public int appendItems(Object itemsObj) {
+        List<Map<String, Object>> add = castItems(itemsObj);
+        if (add.isEmpty()) return 0;
+        synchronized (listLock) {
+            rawItems.addAll(add);
+        }
+        publishRawList();
+        return add.size();
+    }
+
+    public Map<String, Object> findItem(String id) {
+        if (id == null || id.isEmpty()) return null;
+        synchronized (listLock) {
+            for (Map<String, Object> it : rawItems) {
+                if (id.equals(itemId(it))) return new LinkedHashMap<String, Object>(it);
+            }
+        }
+        return null;
+    }
+
+    public List<Map<String, Object>> findItemsByCls(String cls) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (cls == null || cls.trim().isEmpty()) return out;
+        synchronized (listLock) {
+            for (Map<String, Object> it : rawItems) {
+                if (clsMatches(itemCls(it), cls)) out.add(new LinkedHashMap<String, Object>(it));
+            }
+        }
+        return out;
     }
 }

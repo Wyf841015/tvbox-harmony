@@ -33,6 +33,7 @@ public class ModuleTest {
             storage0Test();
             crossRunVarTest();
             pageRequestTest();
+            listMutateTest();
             uiDegradeTest();
             publicItemTest();
             protocolTest();
@@ -144,6 +145,57 @@ public class ModuleTest {
         check("parsePage url", pr.url, "https%3A%2F%2Fe.com%2Fx");
         check("parsePage rule", pr.rule.indexOf("setStrResult") >= 0, true);
         check("parsePage rawJson", pr.rawJson.indexOf("\"path\":\"page1\"") >= 0, true);
+    }
+
+    private static void listMutateTest() {
+        HikerSession s = run(RULE,
+            "setResult([\n" +
+            "  {title:'A', url:'uA', col_type:'movie_3', extra:{id:'a', cls:'box'}},\n" +
+            "  {title:'B', url:'uB', extra:{id:'b'}},\n" +
+            "  {title:'C', url:'uC', extra:{id:'c', cls:'tab sel'}},\n" +
+            "  {title:'D', url:'uD', extra:{id:'d', cls:'box'}}\n" +
+            "]);\n" +
+            "updateItem('a', {title:'A2'});\n" +
+            "updateItem({extra:{id:'b'}, title:'B2', url:'uB2'});\n" +
+            "addItemAfter('a', {title:'X', url:'uX', extra:{id:'x'}});\n" +
+            "addItemBefore('b', [{title:'Y', url:'uY', extra:{id:'y'}}, {title:'Z', url:'uZ', extra:{id:'z'}}]);\n" +
+            "deleteItem('c');\n" +
+            "deleteItemByCls('sel');\n" +
+            "var fi = findItem('x');\n" +
+            "var fc = findItemsByCls('box');\n" +
+            "var fb = _findItemsByCls('tab');\n" +
+            "setStrResult((fi ? fi.title + '|' + fi.url : 'none') + '|' + fc.length + '|' + fb.length);");
+        check("list mutate error", s.getError(), null);
+        check("list mutate str", s.getStrResult(), "X|uX|2|0");
+        StringBuilder titles = new StringBuilder();
+        for (java.util.Map<String, Object> m : s.getHomeResults()) {
+            if (titles.length() > 0) titles.append(',');
+            titles.append(m.get("title"));
+        }
+        check("list mutate order", titles.toString(), "A2,X,Y,Z,B2,D");
+        check("list mutate url kept", s.getHomeResults().get(0).get("url"), "uA");
+        check("list mutate url updated", s.getHomeResults().get(4).get("url"), "uB2");
+
+        // 搜索列表变更：setResult 在 MY_TYPE=search 时写回 searchResults
+        HikerSession s2 = new HikerRuntime().setRuleJson(RULE).setUrl("https://e.com/").setType("search")
+            .runScript("setResult([{title:'S1', url:'s1', extra:{id:'s1'}}]);\n" +
+                "addItemAfter('s1', {title:'S2', url:'s2', extra:{id:'s2'}});\n" +
+                "updateItem('s2', {desc:'D2'});\n" +
+                "deleteItem(['s1']);");
+        check("search mutate error", s2.getError(), null);
+        check("search mutate size", s2.getSearchResults().size(), 1);
+        check("search mutate title", s2.getSearchResults().get(0).get("title"), "S2");
+        check("search mutate desc", s2.getSearchResults().get(0).get("desc"), "D2");
+
+        // 锚点不存在时追加到末尾
+        HikerSession s3 = run(RULE,
+            "setResult([{title:'A', url:'a', extra:{id:'a'}}]);\n" +
+            "addItemAfter('missing', {title:'M', url:'m', extra:{id:'m'}});\n" +
+            "addItem({title:'T', url:'t', extra:{id:'t'}});\n" +
+            "deleteItemByCls('none');\n" +
+            "setStrResult(findItem('m').title + '|' + findItem('t').title + '|' + (findItem('nope') === null));");
+        check("append fallback error", s3.getError(), null);
+        check("append fallback str", s3.getStrResult(), "M|T|true");
     }
 
     private static void uiDegradeTest() {

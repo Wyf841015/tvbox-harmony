@@ -153,13 +153,30 @@ public class HikerApi {
                 return null;
             case "getAppVersion":
                 return "1900";
+            // ---- C11: 结果列表动态变更（作用于当前 setResult 列表） ----
             case "updateItem":
+                session.updateItem(arg(a, 0), arg(a, 1));
+                return null;
             case "deleteItem":
+                session.deleteItem(arg(a, 0));
+                return null;
             case "deleteItemByCls":
+                session.deleteItemByCls(asString(arg(a, 0)));
+                return null;
             case "addItemBefore":
+                session.addItem(asString(arg(a, 0)), arg(a, 1), false);
+                return null;
             case "addItemAfter":
+                session.addItem(asString(arg(a, 0)), arg(a, 1), true);
+                return null;
             case "addItem":
             case "addItems":
+                session.appendItems(arg(a, 0));
+                return null;
+            case "findItem":
+                return HikerJs.toJs(cx, scope, session.findItem(asString(arg(a, 0))));
+            case "findItemsByCls":
+                return HikerJs.toJs(cx, scope, session.findItemsByCls(asString(arg(a, 0))));
             case "setTextColor":
             case "setTitleColor":
             case "setRefresh":
@@ -408,7 +425,7 @@ public class HikerApi {
             return;
         }
         session.putRawResult(asString(callbackKey), o, "home");
-        session.putHomeResults(asString(callbackKey), items);
+        session.putRawList(asString(callbackKey), HikerSession.extractRawItems(o), false);
     }
 
     private void doSetSearchResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {
@@ -422,7 +439,7 @@ public class HikerApi {
             return;
         }
         session.putRawResult(asString(callbackKey), o, "search");
-        session.putSearchResults(asString(callbackKey), items);
+        session.putRawList(asString(callbackKey), HikerSession.extractRawItems(o), true);
     }
 
     private void doSetStrResult(Object o, Object callbackKey, Object ruleKey) {

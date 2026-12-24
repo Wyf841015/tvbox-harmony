@@ -255,13 +255,17 @@ public class HikerRuntime {
         "function setPageTitle(t) { __hiker('setPageTitle', t); }\n" +
         "function setPagePicUrl(u) { __hiker('setPagePicUrl', u); }\n" +
         "function setTextColor(c) { __hiker('setTextColor', c); }\n" +
-        "function updateItem(o) { __hiker('updateItem', o); }\n" +
+        "function updateItem(id, o) { __hiker('updateItem', id, o); }\n" +
         "function deleteItem(id) { __hiker('deleteItem', id); }\n" +
         "function deleteItemByCls(c) { __hiker('deleteItemByCls', c); }\n" +
         "function addItemBefore(id, items) { __hiker('addItemBefore', id, items); }\n" +
         "function addItemAfter(id, items) { __hiker('addItemAfter', id, items); }\n" +
         "function addItem(items) { __hiker('addItem', items); }\n" +
         "function addItems(items) { __hiker('addItems', items); }\n" +
+        "function findItem(id) { return __hiker('findItem', id); }\n" +
+        "var _findItem = findItem;\n" +
+        "function findItemsByCls(c) { return __hiker('findItemsByCls', c); }\n" +
+        "var _findItemsByCls = findItemsByCls;\n" +
         "function addListener(e, js) { __hiker('addListener', e, js); }\n" +
         "var listen = addListener;\n" +
         "function removeListener(e) { __hiker('removeListener', e); }\n" +
