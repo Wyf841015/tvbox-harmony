@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import hiker.HikerRuntime;
+import hiker.HikerRuleParser;
 import hiker.HikerSession;
 
 import java.io.File;
@@ -40,6 +41,19 @@ public class JuheProbe {
         System.out.println("FIND error=" + s.getError());
         System.out.println("FIND homeResults=" + s.getHomeResults().size());
         System.out.println("FIND logs=" + brief(String.valueOf(s.getLogs()), 1200));
+
+        String searchFind = rule.get("searchFind").getAsString();
+        HikerSession ds = HikerRuleParser.runtime(json, "hiker://empty##庆余年##1", "search",
+            "1", "庆余年", "", "", "", "").runScript(
+            "var _r=request(\"hiker://page/dmhdata\");log(\"DMH_JSON_LEN=\"+_r.length);" +
+            "var _o=JSON.parse(_r);log(\"RULE_HEAD=\"+_o.rule.substring(0,80));" +
+            "try{eval(_o.rule);log(\"DMH_EVAL=OK typeofDMH=\"+typeof DMH)}catch(_e){log(\"DMH_EVAL_ERR=\"+_e)}");
+        System.out.println("DMH_DIAG logs=" + brief(String.valueOf(ds.getLogs()), 1500));
+
+        HikerSession ss = HikerRuleParser.runtime(json, "hiker://empty##庆余年##1", "search",
+            "1", "庆余年", "", "", "", "").runScript(searchFind.substring(3));
+        System.out.println("SEARCH_FIND error=" + ss.getError() + " results=" + ss.getSearchResults().size());
+        System.out.println("SEARCH_FIND logs=" + brief(String.valueOf(ss.getLogs()), 1200));
 
         String search = SpiderRunner.call(SPIDER, "search", ext, "庆余年", "", "1");
         System.out.println("SEARCH len=" + search.length() + " " + brief(search, 900));

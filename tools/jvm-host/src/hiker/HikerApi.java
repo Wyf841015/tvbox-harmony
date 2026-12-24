@@ -2,6 +2,7 @@ package hiker;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.Undefined;
@@ -49,6 +50,8 @@ public class HikerApi {
 
     private Object call(Context cx, Scriptable scope, String name, Object[] a) {
         switch (name) {
+            case "compat":
+                return HikerJsCompat.transform(asString(arg(a, 0)));
             case "setResult":
                 doSetResult(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3));
                 return null;
@@ -343,11 +346,21 @@ public class HikerApi {
     private String pageJson(String url) {
         try {
             HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, url, ruleLookup);
-            if (pr.rawJson != null && !pr.rawJson.isEmpty()) return pr.rawJson;
+            if (pr.rawJson != null && !pr.rawJson.isEmpty()) {
+                try {
+                    JsonObject obj = GSON.fromJson(pr.rawJson, JsonObject.class);
+                    if (obj != null && obj.has("rule") && obj.get("rule").isJsonPrimitive()) {
+                        obj.addProperty("rule", HikerJsCompat.transform(obj.get("rule").getAsString()));
+                    }
+                    return obj == null ? pr.rawJson : obj.toString();
+                } catch (Exception ignored) {
+                    return pr.rawJson;
+                }
+            }
             Map<String, Object> m = new LinkedHashMap<String, Object>();
             m.put("path", pr.path);
             if (pr.name != null && !pr.name.isEmpty()) m.put("name", pr.name);
-            m.put("rule", pr.rule);
+            m.put("rule", HikerJsCompat.transform(pr.rule));
             if (pr.colType != null && !pr.colType.isEmpty()) m.put("col_type", pr.colType);
             return GSON.toJson(m);
         } catch (Exception e) {
@@ -361,7 +374,7 @@ public class HikerApi {
             HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, url, ruleLookup);
             String r = pr.rule == null ? "" : pr.rule;
             if (r.startsWith("js:")) r = r.substring(3);
-            return r;
+            return HikerJsCompat.transform(r);
         } catch (Exception e) {
             return "";
         }

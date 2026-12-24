@@ -519,7 +519,7 @@ public class HikerRuntime {
             sb.append(plugin);
             sb.append(PLUGIN_EXT);
         }
-        sb.append("try {\n").append(js == null ? "" : js).append("\n} catch (e) {\n  setError(e);\n}\n");
+        sb.append("try {\n").append(HikerJsCompat.transform(js == null ? "" : js)).append("\n} catch (e) {\n  setError(e);\n}\n");
         return sb.toString();
     }
 

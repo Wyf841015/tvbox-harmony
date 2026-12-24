@@ -1,0 +1,382 @@
+package hiker;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * C12: Rhino 1.7.13 ES6 语法兼容预处理。
+ *
+ * HikerView 内置 Rhino 1.7.13（Android 兼容版）不支持以下常见规则写法：
+ * - 对象字面量属性简写：{wd:key, page, page_size:"20"} -> invalid object initializer
+ * - 模板字符串插值：`hi ${name}` -> 被当成普通字符串，丢失插值
+ *
+ * 本类以词法扫描（跳过字符串、注释、正则）方式做等价改写，并将直接 eval(S) 改写为
+ * RAW_MARK eval(__hiker('compat', String(S)))，使动态源码（混淆 eval 解码结果）先经
+ * compat API 预处理，再由原作用域的直接 eval 执行，保留局部变量与全局 var 语义。
+ */
+public final class HikerJsCompat {
+    private static final Set<String> KEYWORDS = new HashSet<String>();
+    private static final Set<String> OBJ_START = new HashSet<String>();
+    private static final Set<String> BLOCK_START = new HashSet<String>();
+
+    static {
+        String[] kw = {
+            "true", "false", "null", "undefined", "function", "return", "var", "let", "const",
+            "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue",
+            "new", "delete", "typeof", "void", "in", "of", "instanceof", "try", "catch", "finally",
+            "throw", "class", "extends", "import", "export", "with", "debugger", "async", "await",
+            "yield", "get", "set"
+        };
+        for (String s : kw) KEYWORDS.add(s);
+        String[] obj = {
+            "=", "(", "[", ",", ":", "?", "=>", "&&", "||", "==", "!=", "===", "!==",
+            "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "!", "&", "|", "^", "~",
+            "return", "throw", "case", "in", "of", "yield", "await", "void", "typeof", "delete"
+        };
+        for (String s : obj) OBJ_START.add(s);
+        String[] block = { ")", "}", ";", "else", "try", "finally", "do", "switch" };
+        for (String s : block) BLOCK_START.add(s);
+    }
+
+    private HikerJsCompat() {
+    }
+
+    public static String transform(String js) {
+        if (js == null || js.isEmpty()) return js == null ? "" : js;
+        if (js.indexOf('`') < 0 && js.indexOf("eval") < 0 && !looksLikeShorthand(js)) return js;
+        Scanner sc = new Scanner(js);
+        StringBuilder out = new StringBuilder(js.length() + 64);
+        Deque<Boolean> objStack = new ArrayDeque<Boolean>();
+        String prev = "";
+        boolean rawEval = false;
+        boolean inObjValue = false;
+        boolean pendingEval = false;
+        int parenDepth = 0;
+        while (!sc.eof()) {
+            char c = sc.peek();
+            if (c == '\'' || c == '"') {
+                String lit = sc.readString();
+                out.append(lit);
+                prev = "STR";
+                rawEval = false;
+                inObjValue = false;
+                continue;
+            }
+            if (c == '/' && sc.peek(1) == '/') {
+                out.append(sc.readLineComment());
+                prev = "COMMENT";
+                continue;
+            }
+            if (c == '/' && sc.peek(1) == '*') {
+                String comment = sc.readBlockComment();
+                out.append(comment);
+                if (comment.contains("/*RAW*/")) rawEval = true;
+                prev = "COMMENT";
+                continue;
+            }
+            if (c == '`') {
+                out.append(sc.readTemplate());
+                prev = "STR";
+                rawEval = false;
+                inObjValue = false;
+                continue;
+            }
+            if (c == '/' && isRegexStart(prev)) {
+                out.append(sc.readRegex());
+                prev = "REGEX";
+                rawEval = false;
+                inObjValue = false;
+                continue;
+            }
+            if (isIdentStart(c)) {
+                String id = sc.readIdent();
+                String next = sc.peekSignificant();
+                boolean isObjKey = inObjValue && Boolean.TRUE.equals(objStack.peek())
+                    && !KEYWORDS.contains(id) && (",".equals(next) || "}".equals(next));
+                boolean isDirectEval = "eval".equals(id) && "(".equals(next)
+                    && !rawEval && !".".equals(prev) && !"function".equals(prev);
+                if (isDirectEval) {
+                    out.append("/*RAW*/eval(__hiker('compat', String(");
+                    pendingEval = true;
+                } else if (isObjKey) {
+                    out.append(id).append(": ").append(id);
+                } else {
+                    out.append(id);
+                }
+                prev = id;
+                rawEval = false;
+                inObjValue = false;
+                continue;
+            }
+            sc.advance();
+            if (c == '{') {
+                boolean isObj = OBJ_START.contains(prev)
+                    || Boolean.TRUE.equals(objStack.peek()) && ("{".equals(prev) || ",".equals(prev) || ":".equals(prev));
+                objStack.push(isObj);
+                out.append('{');
+                inObjValue = isObj;
+            } else if (c == '}') {
+                if (!objStack.isEmpty()) objStack.pop();
+                out.append('}');
+                inObjValue = false;
+            } else if (c == ',') {
+                out.append(',');
+                inObjValue = Boolean.TRUE.equals(objStack.peek());
+            } else if (c == ':' || c == '=' || c == '(' || c == '[' || c == '?' || c == ';' || c == ')' || c == ']') {
+                if (c == '(' || c == '[') {
+                    objStack.push(Boolean.FALSE);
+                    if (c == '(') {
+                        parenDepth++;
+                        if (pendingEval) {
+                            sc.evalClosures.push(parenDepth);
+                            pendingEval = false;
+                        }
+                    }
+                } else if (c == ')' || c == ']') {
+                    if (!objStack.isEmpty()) objStack.pop();
+                    if (c == ')') {
+                        if (!sc.evalClosures.isEmpty() && sc.evalClosures.peek() == parenDepth) {
+                            sc.appendEvalClosure(out);
+                        }
+                        parenDepth--;
+                    }                }
+                out.append(c);
+                inObjValue = false;
+            } else {
+                out.append(c);
+            }
+            String token = String.valueOf(c);
+            if (c == '=' && sc.peek() == '>') {
+                sc.advance();
+                out.append('>');
+                token = "=>";
+            } else if ((c == '=' || c == '!' || c == '<' || c == '>') && sc.peek() == '=') {
+                sc.advance();
+                out.append('=');
+                token = c + "=";
+                if (sc.peek() == '=') {
+                    sc.advance();
+                    out.append('=');
+                    token += "=";
+                }
+            } else if ((c == '&' || c == '|') && sc.peek() == c) {
+                sc.advance();
+                out.append(c);
+                token = String.valueOf(c) + c;
+            }
+            if (!Character.isWhitespace(c)) {
+                prev = token;
+            }
+            rawEval = false;
+        }
+        if (!sc.evalClosures.isEmpty()) sc.appendEvalClosure(out);
+        return out.toString();
+    }
+
+    private static boolean looksLikeShorthand(String js) {
+        return js.indexOf('{') >= 0 && (js.indexOf(',') >= 0 || js.indexOf('}') >= 0);
+    }
+
+    private static boolean isIdentStart(char c) {
+        return Character.isLetter(c) || c == '_' || c == '$';
+    }
+
+    private static boolean isIdentPart(char c) {
+        return isIdentStart(c) || Character.isDigit(c);
+    }
+
+    private static boolean isRegexStart(String prev) {
+        if (prev.isEmpty()) return true;
+        return OBJ_START.contains(prev) || "COMMENT".equals(prev) || ";".equals(prev)
+            || "{".equals(prev) || "return".equals(prev);
+    }
+
+    /** 极简词法扫描器：保留原始字面量，识别模板串与 eval 括号配对 */
+    private static final class Scanner {
+        private final String s;
+        private int pos;
+        private final Deque<Integer> evalClosures = new ArrayDeque<Integer>();
+
+        Scanner(String s) {
+            this.s = s;
+        }
+
+        boolean eof() {
+            return pos >= s.length();
+        }
+
+        char peek() {
+            return pos < s.length() ? s.charAt(pos) : '\0';
+        }
+
+        char peek(int off) {
+            return pos + off < s.length() ? s.charAt(pos + off) : '\0';
+        }
+
+        void advance() {
+            if (pos < s.length()) pos++;
+        }
+
+        String readString() {
+            int start = pos;
+            char q = s.charAt(pos++);
+            while (pos < s.length()) {
+                char c = s.charAt(pos++);
+                if (c == '\\' && pos < s.length()) {
+                    pos++;
+                } else if (c == q || c == '\n') {
+                    break;
+                }
+            }
+            return s.substring(start, pos);
+        }
+
+        String readLineComment() {
+            int start = pos;
+            while (pos < s.length() && s.charAt(pos) != '\n') pos++;
+            return s.substring(start, pos);
+        }
+
+        String readBlockComment() {
+            int start = pos;
+            int end = s.indexOf("*/", pos + 2);
+            pos = end < 0 ? s.length() : end + 2;
+            return s.substring(start, pos);
+        }
+
+        String readRegex() {
+            int start = pos;
+            pos++; // '/'
+            boolean cls = false;
+            while (pos < s.length()) {
+                char c = s.charAt(pos++);
+                if (c == '\\' && pos < s.length()) {
+                    pos++;
+                } else if (c == '[') {
+                    cls = true;
+                } else if (c == ']') {
+                    cls = false;
+                } else if (c == '/' && !cls) {
+                    break;
+                } else if (c == '\n') {
+                    break;
+                }
+            }
+            while (pos < s.length() && Character.isLetter(s.charAt(pos))) pos++;
+            return s.substring(start, pos);
+        }
+
+        String readIdent() {
+            int start = pos;
+            while (pos < s.length() && isIdentPart(s.charAt(pos))) pos++;
+            return s.substring(start, pos);
+        }
+
+        /** 跳过空白与注释，返回下一个有效字符（用于判断简写/eval 调用） */
+        String peekSignificant() {
+            int p = pos;
+            while (p < s.length()) {
+                char c = s.charAt(p);
+                if (Character.isWhitespace(c)) {
+                    p++;
+                } else if (c == '/' && p + 1 < s.length() && s.charAt(p + 1) == '/') {
+                    p += 2;
+                    while (p < s.length() && s.charAt(p) != '\n') p++;
+                } else if (c == '/' && p + 1 < s.length() && s.charAt(p + 1) == '*') {
+                    int e = s.indexOf("*/", p + 2);
+                    p = e < 0 ? s.length() : e + 2;
+                } else {
+                    return String.valueOf(c);
+                }
+            }
+            return "";
+        }
+
+        /** 把模板字符串转换为 "a" + (expr) + "b" 形式的字符串拼接 */
+        String readTemplate() {
+            pos++; // 起始反引号
+            StringBuilder parts = new StringBuilder("\"\"");
+            StringBuilder lit = new StringBuilder();
+            while (pos < s.length()) {
+                char c = s.charAt(pos++);
+                if (c == '`') {
+                    if (lit.length() > 0) appendPart(parts, lit.toString());
+                    return parts.toString();
+                }
+                if (c == '$' && peek() == '{') {
+                    pos++; // '{'
+                    if (lit.length() > 0) {
+                        appendPart(parts, lit.toString());
+                        lit.setLength(0);
+                    }
+                    int depth = 1;
+                    int exprStart = pos;
+                    while (pos < s.length() && depth > 0) {
+                        char e = s.charAt(pos++);
+                        if (e == '\'' || e == '"') {
+                            readString();
+                        } else if (e == '`') {
+                            readTemplate();
+                        } else if (e == '{') {
+                            depth++;
+                        } else if (e == '}') {
+                            depth--;
+                        }
+                    }
+                    String expr = s.substring(exprStart, Math.max(exprStart, pos - 1));
+                    parts.append(" + (").append(transform(expr)).append(")");
+                    continue;
+                }
+                if (c == '\\' && pos < s.length()) {
+                    char e = s.charAt(pos++);
+                    switch (e) {
+                        case 'n': lit.append('\n'); break;
+                        case 'r': lit.append('\r'); break;
+                        case 't': lit.append('\t'); break;
+                        case 'b': lit.append('\b'); break;
+                        case 'f': lit.append('\f'); break;
+                        case 'v': lit.append('\u000B'); break;
+                        case '0': lit.append('\0'); break;
+                        case 'u':
+                            if (pos + 4 <= s.length()) {
+                                try {
+                                    lit.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                                    pos += 4;
+                                } catch (NumberFormatException ignored) {
+                                    lit.append('u');
+                                }
+                            }
+                            break;
+                        case 'x':
+                            if (pos + 2 <= s.length()) {
+                                try {
+                                    lit.append((char) Integer.parseInt(s.substring(pos, pos + 2), 16));
+                                    pos += 2;
+                                } catch (NumberFormatException ignored) {
+                                    lit.append('x');
+                                }
+                            }
+                            break;
+                        default: lit.append(e);
+                    }
+                } else {
+                    lit.append(c);
+                }
+            }
+            if (lit.length() > 0) appendPart(parts, lit.toString());
+            return parts.toString();
+        }
+
+        private static void appendPart(StringBuilder parts, String lit) {
+            parts.append(" + ").append(HikerJs.jsString(lit));
+        }
+
+        /** 在 eval(...) 的右括号前闭合 compat/String 调用 */
+        void appendEvalClosure(StringBuilder out) {
+            evalClosures.pop();
+            out.append(")))");
+        }
+    }
+}
