@@ -71,7 +71,7 @@ public class HikerRuntime {
         "  return __hiker('getParam', key, defaultValue, urlKey);\n" +
         "}\n" +
         "function getRule(ruleStrKey) {\n" +
-        "  ruleStrKey = my_rule;\n" +
+        "  ruleStrKey = JSON.stringify(MY_RULE);\n" +
         "  return __hiker('getRule', ruleStrKey);\n" +
         "}\n" +
         "function getHome(url, urlKey) {\n" +
@@ -785,41 +785,60 @@ public class HikerRuntime {
     }
 
     private String buildScript(String js) {
-        StringBuilder sb = new StringBuilder(1024);
+        StringBuilder sb = new StringBuilder(2048);
+        // 规范 §2：第一次求值 = allFunctions（159 API 包装 + alias）；此处一次性拼入同一作用域
         sb.append(PRELUDE);
         sb.append(HANDBOOK_EXT);
-        sb.append("const my_rule = ").append(HikerJs.jsString(ruleJson)).append(";\n");
-        sb.append("const MY_RULE = JSON.parse(my_rule);\n");
-        sb.append(HikerJs.jsVar("MY_TICKET", ticket));
-        sb.append(HikerJs.jsVar("CALLBACK_KEY", callbackKey));
-        sb.append(HikerJs.jsVar("MY_URL", url));
-        sb.append(HikerJs.jsVar("MY_HOME", homeOf(url)));
-        sb.append(HikerJs.jsVar("MY_TYPE", type));
+        // 规范 §3：业务前导（getMyRule → injectMap → MY_PARAMS → MY_TYPE → CALLBACK_KEY → MY_URL）
+        StringBuilder head = new StringBuilder(1024);
+        String safeRule = filterRuleJson(ruleJson);
+        String displayName = extractJsonString(ruleJson, "displayName");
+        head.append("let my_rule = ").append(HikerJs.jsString(safeRule)).append(";\n");
+        head.append("const MY_RULE = JSON.parse(my_rule);\n");
+        head.append("my_rule = null;\n");
+        if (displayName != null && !displayName.isEmpty()) {
+            head.append("const _displayName = ").append(HikerJs.jsString(displayName)).append(";\n");
+            head.append("MY_RULE._title = MY_RULE.title; MY_RULE.title = _displayName || MY_RULE.title;\n");
+        }
+        this.ticket = UUID.nameUUIDFromBytes(
+            (displayName == null || displayName.isEmpty() ? ruleTitle() : displayName)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        head.append("const MY_TICKET = ").append(HikerJs.jsString(ticket)).append(";\n");
+        head.append(HikerJs.jsVar("MY_NAME", "海阔视界"));
+        head.append(HikerJs.jsVar("MY_DIR", ""));
+        head.append("var FROM_HISTORY = false;\n");
+        head.append(HikerJs.jsVar("MY_TYPE", type));
+        head.append(HikerJs.jsVar("CALLBACK_KEY", callbackKey));
+        head.append(HikerJs.jsVar("MY_URL", url));
+        head.append(HikerJs.jsVar("MY_HOME", homeOf(url)));
         // 海阔规则中 MY_PAGE 常以 `MY_PAGE === 1` 严格判断首页/第 1 页，必须注入数字而非字符串
         String pageNum = page == null ? "" : page.trim();
-        sb.append("var MY_PAGE = ").append(pageNum.matches("\\d+") ? pageNum : HikerJs.jsString(page)).append(";\n");
-        sb.append(HikerJs.jsVar("MY_KEYWORD", keyword));
-        sb.append(HikerJs.jsVar("MY_CLASS_NAME", className));
-        sb.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
-        sb.append(HikerJs.jsVar("MY_YEAR_NAME", ""));
-        sb.append(HikerJs.jsVar("MY_YEAR_URL", ""));
-        sb.append(HikerJs.jsVar("MY_AREA_NAME", ""));
-        sb.append(HikerJs.jsVar("MY_AREA_URL", ""));
-        sb.append(HikerJs.jsVar("MY_SORT_NAME", ""));
-        sb.append(HikerJs.jsVar("MY_SORT_URL", ""));
-        sb.append(HikerJs.jsVar("MY_PATH", HikerStore.getPath("hiker://files/")));
-        sb.append(HikerJs.jsVar("MY_NAME", ruleTitle()));
-        sb.append(HikerJs.jsVar("MOBILE_UA", MOBILE_UA));
-        sb.append(HikerJs.jsVar("PC_UA", PC_UA));
-        sb.append("var MY_UA = {mobileUa: MOBILE_UA, pcUa: PC_UA};\n");
+        head.append("var MY_PAGE = ").append(pageNum.matches("\\d+") ? pageNum : HikerJs.jsString(page)).append(";\n");
+        head.append(HikerJs.jsVar("MY_KEYWORD", keyword));
+        head.append(HikerJs.jsVar("MY_CLASS_NAME", className));
+        head.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
+        head.append(HikerJs.jsVar("MY_YEAR_NAME", ""));
+        head.append(HikerJs.jsVar("MY_YEAR_URL", ""));
+        head.append(HikerJs.jsVar("MY_AREA_NAME", ""));
+        head.append(HikerJs.jsVar("MY_AREA_URL", ""));
+        head.append(HikerJs.jsVar("MY_SORT_NAME", ""));
+        head.append(HikerJs.jsVar("MY_SORT_URL", ""));
+        head.append(HikerJs.jsVar("MY_PATH", HikerStore.getPath("hiker://files/")));
+        head.append(HikerJs.jsVar("MOBILE_UA", MOBILE_UA));
+        head.append(HikerJs.jsVar("PC_UA", PC_UA));
+        head.append("var MY_UA = {mobileUa: MOBILE_UA, pcUa: PC_UA};\n");
         String p = paramsJson == null ? "" : paramsJson.trim();
         if (p.isEmpty()) {
-            sb.append("var MY_PARAMS = {};\n");
+            head.append("var MY_PARAMS = {};\n");
         } else {
-            sb.append("var _my_params = ").append(HikerJs.jsString(p)).append(";\n");
-            sb.append("var MY_PARAMS = JSON.parse(_my_params);\n");
+            head.append("var _my_params = ").append(HikerJs.jsString(p)).append(";\n");
+            head.append("var MY_PARAMS = JSON.parse(_my_params);\n");
         }
-        if (input != null) sb.append(HikerJs.jsVar("input", input));
+        if (input != null) head.append(HikerJs.jsVar("input", input));
+        // 规范 §3.10 appendLineVar：统计前导行数，供 setError 换算真实脚本行号
+        int preLines = countPreludeLines(head.toString());
+        sb.append("const MY_PRE_LINE = ").append(preLines).append(";\n");
+        sb.append(head);
         String plugin = pluginJs();
         if (!plugin.isEmpty()) {
             sb.append(plugin);
@@ -827,6 +846,119 @@ public class HikerRuntime {
         }
         String body = HikerJsCompat.rewriteJavaNames(HikerJsCompat.transform(js == null ? "" : js));
         sb.append("try {\n").append(body).append("\n} catch (e) {\n  setError(e);\n}\n");
+        return sb.toString();
+    }
+
+    /** 规范 §3.10：统计以 const/var my_、MY_、input、CALLBACK_、eval(getJs、const _displayName 开头的前导行数 */
+    private static int countPreludeLines(String s) {
+        int count = 0;
+        String[] lines = s.split("\n", -1);
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.startsWith("const my_") || t.startsWith("var my_")
+                || t.startsWith("const MY_") || t.startsWith("var MY_")
+                || t.startsWith("const _displayName") || t.startsWith("var input =")
+                || t.startsWith("var CALLBACK_") || t.startsWith("eval(getJs")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 规范 getSimpleFilter：剔除 LitePal 持久化字段与 displayName/storage/lastUseTime */
+    private static String filterRuleJson(String json) {
+        if (json == null || json.isEmpty()) return "{}";
+        int n = json.length();
+        int i = 0;
+        while (i < n && json.charAt(i) <= ' ') i++;
+        if (i >= n || json.charAt(i) != '{') return json;
+        StringBuilder out = new StringBuilder(n);
+        out.append('{');
+        i++;
+        boolean first = true;
+        while (i < n) {
+            while (i < n && json.charAt(i) <= ' ') i++;
+            if (i >= n) break;
+            char c = json.charAt(i);
+            if (c == '}') {
+                out.append('}');
+                break;
+            }
+            if (c == ',') {
+                i++;
+                continue;
+            }
+            int keyStart = i;
+            int keyEnd = scanJsonString(json, i);
+            if (keyEnd < 0) return json;
+            String key = unescapeJsonKey(json.substring(keyStart + 1, keyEnd - 1));
+            i = keyEnd;
+            while (i < n && json.charAt(i) <= ' ') i++;
+            if (i >= n || json.charAt(i) != ':') return json;
+            int colon = i;
+            i++;
+            while (i < n && json.charAt(i) <= ' ') i++;
+            int valStart = i;
+            int valEnd = scanJsonValue(json, i);
+            if (valEnd < 0) return json;
+            i = valEnd;
+            if ("displayName".equals(key) || "storage".equals(key) || "lastUseTime".equals(key)
+                || "id".equals(key)) {
+                continue;
+            }
+            if (!first) out.append(',');
+            first = false;
+            out.append(json, keyStart, colon + 1).append(json, valStart, valEnd);
+        }
+        return out.toString();
+    }
+
+    private static int scanJsonString(String s, int start) {
+        if (start >= s.length() || s.charAt(start) != '"') return -1;
+        for (int i = start + 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\') { i++; continue; }
+            if (c == '"') return i + 1;
+        }
+        return -1;
+    }
+
+    private static int scanJsonValue(String s, int start) {
+        if (start >= s.length()) return -1;
+        char c = s.charAt(start);
+        if (c == '"') return scanJsonString(s, start);
+        if (c == '{' || c == '[') {
+            char close = c == '{' ? '}' : ']';
+            int depth = 0;
+            for (int i = start; i < s.length(); i++) {
+                char x = s.charAt(i);
+                if (x == '"') {
+                    int end = scanJsonString(s, i);
+                    if (end < 0) return -1;
+                    i = end - 1;
+                    continue;
+                }
+                if (x == c) depth++;
+                else if (x == close) {
+                    depth--;
+                    if (depth == 0) return i + 1;
+                }
+            }
+            return -1;
+        }
+        int i = start;
+        while (i < s.length() && s.charAt(i) != ',' && s.charAt(i) != '}' && s.charAt(i) != ']') i++;
+        return i;
+    }
+
+    private static String unescapeJsonKey(String s) {
+        if (s.indexOf('\\') < 0) return s;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) sb.append(s.charAt(++i));
+            else sb.append(c);
+        }
         return sb.toString();
     }
 

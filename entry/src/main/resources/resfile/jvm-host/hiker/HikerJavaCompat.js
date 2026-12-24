@@ -265,9 +265,18 @@
   JHttpURLConnection.prototype.setConnectTimeout = function (t) { this._connectTimeout = Number(t) || 10000; };
   JHttpURLConnection.prototype.setReadTimeout = function (t) { this._readTimeout = Number(t) || 10000; };
   JHttpURLConnection.prototype.setInstanceFollowRedirects = function () {};
+  JHttpURLConnection.prototype.getInstanceFollowRedirects = function () { return true; };
   JHttpURLConnection.prototype.setRequestProperty = function (k, v) { if (k) this._headers[String(k)] = String(v); };
+  JHttpURLConnection.prototype.addRequestProperty = function (k, v) { this.setRequestProperty(k, v); };
   JHttpURLConnection.prototype.setDoOutput = function () {};
+  JHttpURLConnection.prototype.setDoInput = function () {};
+  JHttpURLConnection.prototype.setUseCaches = function () {};
+  JHttpURLConnection.prototype.setDefaultUseCaches = function () {};
+  JHttpURLConnection.prototype.setAllowUserInteraction = function () {};
   JHttpURLConnection.prototype.setFixedLengthStreamingMode = function () {};
+  JHttpURLConnection.prototype.setChunkedStreamingMode = function () {};
+  JHttpURLConnection.prototype.connect = function () { this.getResponseCode(); };
+  JHttpURLConnection.prototype.usingProxy = function () { return false; };
   JHttpURLConnection.prototype.getOutputStream = function () { return new JOutputStream(this); };
   JHttpURLConnection.prototype.getResponseCode = function () {
     if (this._resp !== null) return this._status;
@@ -287,11 +296,22 @@
     return new JInputStream(hexBytes(this._resp.bodyHex));
   };
   JHttpURLConnection.prototype.getErrorStream = function () { return this.getInputStream(); };
+  JHttpURLConnection.prototype.getContentLength = function () {
+    var v = this.getHeaderField('Content-Length');
+    return v === null ? -1 : (Number(v) || -1);
+  };
+  JHttpURLConnection.prototype.getContentLengthLong = function () { return Number(this.getHeaderField('Content-Length')) || -1; };
+  JHttpURLConnection.prototype.getContentType = function () { return this.getHeaderField('Content-Type'); };
+  JHttpURLConnection.prototype.getResponseMessage = function () { return String(this._status); };
   JHttpURLConnection.prototype.getHeaderField = function (k) {
     this.getResponseCode();
     var h = this._resp.headers || {}, lk = String(k || '').toLowerCase();
     for (var key in h) if (String(key).toLowerCase() === lk) return String(h[key]);
     return null;
+  };
+  JHttpURLConnection.prototype.getHeaderFields = function () {
+    this.getResponseCode();
+    return this._resp.headers || {};
   };
   JHttpURLConnection.prototype.disconnect = function () {};
   var JURL = function (url) { this._url = String(url == null ? '' : url); };
@@ -328,6 +348,32 @@
     },
     util: {
       Base64: JBase64,
+      Arrays: {
+        copyOfRange: function (a, from, to) {
+          var src = asBytes(a), f = Math.max(0, Number(from) || 0), t = Number(to);
+          if (isNaN(t)) t = src.length;
+          return Array.prototype.slice.call(src, f, Math.max(f, t));
+        },
+        copyOf: function (a, n) {
+          var src = asBytes(a), len = Math.max(0, Math.min(1 << 20, Number(n) || 0));
+          var out = new Array(len);
+          for (var i = 0; i < len; i++) out[i] = i < src.length ? src[i] : 0;
+          return out;
+        },
+        fill: function (a, v) {
+          var dst = asBytes(a);
+          for (var i = 0; i < dst.length; i++) dst[i] = v;
+          return dst;
+        }
+      },
+      UUID: {
+        randomUUID: function () {
+          var h = '';
+          for (var i = 0; i < 32; i++) h += Math.floor(Math.random() * 16).toString(16);
+          return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16)
+            + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
+        }
+      },
       zip: { GZIPInputStream: JGzipInputStream }
     },
     net: { URL: JURL, HttpURLConnection: JHttpURLConnection },

@@ -552,7 +552,7 @@ public class HikerRule extends Spider {
         if (ruleJson.isEmpty() || !ruleJson.contains("_filterRows") || !ruleJson.contains("$.require")) return;
         String js =
             "var __out={zones:[],rows:[],state:'',mod:'',keys:{}};"
-            + "var __src=String(my_rule),__rx=/\\$\\.require\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)/g,"
+            + "var __src=String(JSON.stringify(MY_RULE)),__rx=/\\$\\.require\\(\\s*['\"]([^'\"]+)['\"]\\s*\\)/g,"
             + "__mods=[],__m;"
             + "while((__m=__rx.exec(__src))!==null){if(__mods.indexOf(__m[1])<0)__mods.push(__m[1]);}"
             + "for(var __i=0;__i<__mods.length&&!__out.zones.length;__i++){"
@@ -1083,7 +1083,7 @@ public class HikerRule extends Spider {
         for (HikerItem it : items) {
             if (isNonContentItem(it) || navItems.contains(it)) continue;
             String ct = lower(it.colType);
-            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
+            if ("input".equals(ct) || ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
                 || ct.startsWith("blank") || ct.startsWith("text_") || ct.equals("rich_text")
                 || ct.equals("x5_webview_single") || ct.equals("pic_1_full")) continue;
             String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
@@ -1101,7 +1101,7 @@ public class HikerRule extends Spider {
         for (HikerItem it : items) {
             if (isNonContentItem(it)) continue;
             String ct = lower(it.colType);
-            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
+            if ("input".equals(ct) || ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
                 || ct.equals("flex") || ct.startsWith("text_") || ct.startsWith("blank")
                 || ct.equals("rich_text") || ct.equals("pic_1_full")
                 || ct.equals("x5_webview_single")) continue;
@@ -1135,25 +1135,35 @@ public class HikerRule extends Spider {
         return firstLine(stripHtmlTitle(raw));
     }
 
-    /** 海阔富文本标题（含 ““”” 前缀、HTML 标签与实体）转为 TVBox 可展示的纯文本 */
+    /** 海阔富文本标题（含 ““””/‘‘’’ 前缀、HTML 标签与实体）转为纯文本，保留换行供主标题切分 */
     private static String stripHtmlTitle(String raw) {
         if (raw == null) return "";
-        String s = raw.replace("““””", "")
-            .replaceAll("(?is)<br\\s*/?>", " ")
+        String s = raw.replace("““””", "").replace("‘‘’’", "")
+            .replaceAll("(?is)<br\\s*/?>", "\n")
             .replaceAll("<[^>]+>", "")
             .replace("&nbsp;", " ").replace("&amp;", "&")
             .replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&#39;", "'")
-            .replaceAll("\\s+", " ").trim();
+            .replaceAll("[ \\t\\r\\f]+", " ")
+            .replaceAll("\\n{2,}", "\n")
+            .trim();
         // 部分上游把片名做成 JSON 字符串字面量（如 "像风一样自由"），成对引号应剥离
         if (s.length() >= 2) {
             char a = s.charAt(0);
             char b = s.charAt(s.length() - 1);
-            if ((a == '"' && b == '"') || (a == '\'' && b == '\'') || (a == '“' && b == '”')) {
+            if ((a == '"' && b == '"') || (a == '\'' && b == '\'')
+                || (a == '“' && b == '”') || (a == '‘' && b == '’')) {
                 s = s.substring(1, s.length() - 1).trim();
             }
         }
+        // 装饰性引号/缩进残留在海阔规则中常作占位（如 ‘‘’’年份2025），不作为片名内容
+        s = s.replaceAll("^[‘’“\"']+", "").replaceAll("[‘’”\"']+$", "").trim();
         return s;
+    }
+
+    /** 取第一行纯文本作为 TVBox 单字段标题（vod_name / 选集名 / 分类名） */
+    private static String cleanSingleLineTitle(String raw) {
+        return firstLine(stripHtmlTitle(raw)).replaceAll("\\s+", " ").trim();
     }
 
     // ---------- search ----------
@@ -1613,7 +1623,7 @@ public class HikerRule extends Spider {
             if (id.isEmpty()) continue;
             Map<String, Object> m = new LinkedHashMap<String, Object>();
             m.put("vod_id", id);
-            m.put("vod_name", stripHtmlTitle(it.title));
+            m.put("vod_name", cleanSingleLineTitle(it.title));
             String pic = HikerHandbook.resolveImageUrl(it.pic, ruleJson, model == null ? "" : model.getUrl());
             m.put("vod_pic", "*".equals(pic) ? "" : pic);
             m.put("vod_remarks", it.desc == null ? "" : it.desc);
@@ -1665,7 +1675,7 @@ public class HikerRule extends Spider {
                 }
             }
             if (name.isEmpty() && ct.startsWith("movie_") && !it.title.trim().isEmpty()) {
-                name = firstLine(stripHtmlTitle(it.title));
+                name = cleanSingleLineTitle(it.title);
                 pic = "*".equals(it.pic) ? "" : it.pic;
                 remarks = it.desc;
                 content = it.content.isEmpty() ? it.desc : it.content;
@@ -1724,7 +1734,7 @@ public class HikerRule extends Spider {
         for (HikerItem it : chosen) {
             String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
             if (u.isEmpty()) continue;
-            String title = stripHtmlTitle(it.title).replace("$", " ").replace("#", " ").trim();
+            String title = cleanSingleLineTitle(it.title).replace("$", " ").replace("#", " ").trim();
             if (title.isEmpty()) title = "第" + (count + 1) + "集";
             // 裸 # 是 TVBox vod_play_url 的分集分隔符；选集动作内的 # 统一编码，playerContent 按需还原
             String safeU = u.replace("#", "%23");
