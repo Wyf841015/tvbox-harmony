@@ -704,3 +704,25 @@ Y5影院       class=6  list=85  filters=hiker_cate:*={排序2}
 离线单测 `SecurityTest / CompatTest / CryptoTest / RuntimeTest / ParserTest / SelectorTest / StoreTest / ModuleTest / HttpTest` 9 套全部通过；DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 签名编译成功（`BUILD SUCCESSFUL in 47 s 167 ms`），真机 `4DT0224C18033421` 安装启动正常，当前海阔线路 `hiker:c567f1e08adc5e50`（疯狂影视）首页 `sortList=16 videoList=125`，无崩溃。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### §8.20 播放地址转换链手册全项核对与 JSON 组合形式归一化
+
+按手册 §21 / §43 核对 `x5Play://`、`url;{headers}`、JSON `{urls/headers}` 与 `{url/header}`、`hiker://files/` 真实文件检查、`file://...##标记` 剥离、`#concat#` 分段、`video://` 网页嗅探兜底 7 项能力：7 项主体均已落地，最终统一输出 TVBox `parse=0 / url / header` JSON，由 `JvmSpider.playerContent()` 解析为 `PlayInfo`（url + header + parse）交给 AVPlayer / mpv。
+
+新增组合形式缺口与修复（`HikerRule.playJson()`）：
+
+- 原先 JSON 分支提前 `return`，导致 JSON 内嵌 `hiker://files/...` 未映射为真实 `file://`、`#concat#` 未生成 m3u8 索引、URL 自身 `;{headers}` 与 JSON `header` 未合并；
+- 现改为先解出 `s` 与 `jsonHeaders`，再统一走 `webRule/toast` 拦截 → `#concat#` 分段 → `parseUrl` → `x5Play://` 剥离 → `hiker://files/` 存在性检查 → `file://##` 剥离 → `video://` 嗅探 → `isPlayableUrl` 校验 → 输出 `parse=0 / url / header`（`spec.headers` 与 `jsonHeaders` 合并，JSON header 优先）；
+- `playConcat()` 增加 `baseHeaders` 合并与分段 `x5Play://` 剥离。
+
+回归结果：
+
+```text
+PlayChainProbe    PROBE_SUMMARY pass=19 fail=0
+PlayChainGapProbe json+x5Play / json+headers / json+hikerFiles / json+concat / jsonUrlsNoHeader / concatWithHeaders 全部转为可播地址
+9 套离线单测      ALL PASS；RhinoProbe 正常
+```
+
+残留边界：分段索引 `file://...concat_*.m3u8` 的 header 只能取首段/JSON 显式头，跨鉴权域分段不支持逐段不同 header；`video://` 嗅探依赖页面源码含带扩展名的直链，需 WebView 执行的页面仍明确报错，不把伪地址交给播放器。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
