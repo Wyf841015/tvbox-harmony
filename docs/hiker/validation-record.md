@@ -466,3 +466,29 @@ REACH_SUMMARY ok=16 bad=1
 - 「线路切换」：`共 20 条线路（海阔独立线路 14 条）`（由 19 条增至 20 条），收集全部海阔 `hiker:<16hex>` key 共 18 次出现 / 14 个唯一值，与 UI 计数一致、无重复；当前激活仍为 `● 青花瓷影视 hiker:bc6d5d9137717550`，批量导入未改变播放线路。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### 8.14 首页豆瓣推荐点击直接搜索与线路切换 TAB 化（真机验证）
+
+**用户反馈**：`1.修改首页的豆瓣推荐默认点击后进行搜索，目前进入后需再点1次跨源搜索；2.切换线路更改为按类型的TAB选项卡，每个TAB卡内先显示自己类型的线路，并配上搜索按功能便于快速过滤`。
+
+#### A. 豆瓣推荐点击直接进入跨源搜索
+
+- `HomePage.ets`：`goSearchByName()` 跳转 `SearchPage` 时显式带 `{ keyword: name, autoSearch: true }`，关闭滤镜动画并吞掉路由异常；`openItem()` 对 `sourceKey === DOUBAN_SOURCE_KEY` 的条目直接走 `goSearchByName()`；
+- `SearchPage.ets`：新增 `autoSearchHandled` 一次性闸门与 `consumeRouteKeyword()`，在 `aboutToAppear()` 与 `onPageShow()` 两处兜底消费路由参数 `keyword`，保证只要路由参数就绪即自动执行一次 `doSearch()`，不因生命周期时序漏掉或重复发起跨源搜索。
+
+#### B. 线路切换按类型 TAB + 搜索过滤
+
+- `SettingsPage.ets`：新增 `LineSwitchTabItem`、`LineSwitchGroup` 接口与 `lineSwitchTab / lineSwitchKeyword / lineSwitchGroups / lineSwitchTabs` 状态；
+- `lineKindGroupKey()` 将线路归一到 `tvbox / catvod / hiker` 三类；`refreshLineSwitchList()` 统一维护 `全部 / TVBox / 猫源 / 海阔` 四个 TAB 的数量角标、分组顺序与关键字过滤（匹配名称、`url`、`lineKindLabel`）；
+- `LineSwitchTabBar()` 显示 TAB 名称与数量角标、当前选中下划线；`LineSwitchContent()` 内含搜索框与分组列表，无匹配时给出「当前类型下没有匹配的线路」提示；
+- `openHistoryDialog()` 默认落在当前激活线路所属类型的 TAB，先显示自己类型线路；「全部」TAB 下当前激活类型排最前；海阔线路仍独立分组，不与 TVBox/猫源混合。
+
+#### C. 真机验证（`4DT0224C18033421`）
+
+- 编译与安装：`BUILD SUCCESSFUL in 41 s 901 ms`（含 SignHap），`install bundle successfully`；
+- 线路切换：「设置 → 数据 → 线路切换」显示 `全部 (20) / TVBox (5) / 猫源 (1) / 海阔 (14)`，默认 TVBox TAB 显示 `TVBox 配置线路 · 5 条`；
+- 搜索过滤：输入 `Jim` 后仅剩 `TVBox 配置线路 · 1 条` 与 `○ Jim`；输入无效关键字 `Jimzzz` 显示「当前类型下没有匹配的线路」；
+- 海阔 TAB：`海阔独立线路（仅显示该规则源，不与其他线路混合） · 14 条`，含 `○ 河豚`、`○ 青花瓷影视`、`○ Y5影院`、`○ 麦田影院`；「全部」TAB 下当前激活类型排最前；
+- 豆瓣推荐点击：首页「推荐」页签点击豆瓣卡片「以他人之名」，无需再点「搜索」即直接跳转 `pages/SearchPage` 并自动出现 `搜索结果: 21 条` → `搜索结果: 94 条`、`搜索中...` 及 21+ 条跨源结果，搜索历史同步写入「以他人之名」。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
