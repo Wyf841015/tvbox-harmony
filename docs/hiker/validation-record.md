@@ -96,3 +96,19 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 6. **功能开关**：设置页「启用海阔规则」可正常开关，关闭后原 App 订阅行为不变，验收后已恢复为开启。
 
 未覆盖项：真机通话浮层会拦截屏幕中部点击，本次未逐条点开「线路切换」弹窗中的海阔独立线路分区及详情页/播放链；该分区渲染逻辑与海阔首页链路已通过布局/日志与离线 `JuheProbe`/`RealSampleTest`/`RuleTest` 验证，后续无通话干扰时可补点。
+
+### 8.2 「线路切换」闪退定位与修复（真机 4DT0224C18033421）
+
+- **现象**：数据页点击「线路切换」立即闪退回桌面，系统侧仅见 `onAbilityDied` / `process died`。
+- **堆栈**：按崩溃进程 PID 抓 `hilog -x -P <pid>` 得到
+  `TypeError: Cannot read property length of undefined at anonymous entry (entry/src/main/ets/pages/SettingsPage.ets:5257:92)`，
+  调用链 `AceStateMgmt updateFunc → BottomSheet.contentColumn → SettingsPage.ets:5298`，
+  最终 `AppKit: com.wyf.tvbox is about to exit due to RuntimeError`。
+- **根因**：`SettingsPage.ets:5257` 读取 `this.hikerLines.length`。`hikerLines` / `configLinesOnly` 为 `@Component` 上的 `private get` 派生 getter，在 ArkTS 状态管理 V1 的 UI 更新函数中被求值为 `undefined`；同一弹窗中的 `configLinesOnly` 存在相同隐患。
+- **修复（本地提交 `7c0d204`）**：将 `hikerLines` / `configLinesOnly` 改为 `@State ConfigLine[]` 派生状态数组，新增 `setConfigLines()` 统一更新 `configLines` 并同步两个分区数组，替换全部 9 处 `this.configLines = ...` 直接赋值点，避免遗漏。
+- **回归（HAP 编译签名 `BUILD SUCCESSFUL`，安装后真机验收）**：
+  1. 数据页「线路切换」弹窗正常打开，显示「共 7 条线路（海阔独立线路 1 条）」，海阔独立线路分区 `[海阔] ○ 聚合影视 / hiker:41b29b45c6f701c7` 与配置线路分区（TVBox / 猫源）均正常，无 `FIX THIS APPLICATION ERROR` / `JS_ERROR`；
+  2. 点击海阔线路行成功激活：`loadHomeContent started, sourceKey=hiker:41b29b45c6f701c7` → `videoList=36`，首页源 chip 为「聚合影视」；重新打开弹窗显示 `● 聚合影视`，配置线路均为 `○`，互斥正确；
+  3. 「编辑」名称弹窗打开与「取消」返回均正常；
+  4. 切回配置线路「猫源」（选择「不检测」）恢复 96 个猫源源、无 Hiker 混入，无异常；
+  5. `aa force-stop` 冷启动后再次打开「线路切换」弹窗正常，线路高亮持久化（`● 猫源`、`○ 聚合影视`），全程无 JS 异常。
