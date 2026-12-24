@@ -31,8 +31,9 @@ public class JuheProbe {
         try { fos.write(json.getBytes(StandardCharsets.UTF_8)); } finally { fos.close(); }
         String ext = "hiker:v1;dir=" + root.getAbsolutePath() + ";key=hiker:juhe";
 
+        long tHome = System.currentTimeMillis();
         String home = SpiderRunner.call(SPIDER, "home", ext, "", "", "");
-        System.out.println("HOME len=" + home.length() + " " + brief(home, 900));
+        System.out.println("HOME ms=" + (System.currentTimeMillis() - tHome) + " len=" + home.length() + " " + brief(home, 900));
         JsonArray hl = GSON.fromJson(home, JsonObject.class).getAsJsonArray("list");
         System.out.println("HOME list=" + hl.size());
 
@@ -58,8 +59,9 @@ public class JuheProbe {
         System.out.println("SEARCH_FIND error=" + ss.getError() + " results=" + ss.getSearchResults().size());
         System.out.println("SEARCH_FIND logs=" + brief(String.valueOf(ss.getLogs()), 1200));
 
+        long tSearch = System.currentTimeMillis();
         String search = SpiderRunner.call(SPIDER, "search", ext, "庆余年", "", "1");
-        System.out.println("SEARCH len=" + search.length() + " " + brief(search, 900));
+        System.out.println("SEARCH ms=" + (System.currentTimeMillis() - tSearch) + " len=" + search.length() + " " + brief(search, 900));
         JsonArray sl = GSON.fromJson(search, JsonObject.class).getAsJsonArray("list");
         System.out.println("SEARCH list=" + sl.size());
 

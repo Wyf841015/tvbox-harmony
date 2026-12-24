@@ -45,7 +45,18 @@
 - HAP 编译：后台 `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon` → **BUILD SUCCESSFUL**，signed（338MB）与 unsigned（332MB）HAP 均已生成。
 - 修复了 `HikerRuleStore.ets` 首次 ArkTS 编译暴露的 16 条错误（上下文导入、`mkdirSync(path, true)`、`OpenMode.TRUNC`、显式类型、受限 `hasOwnProperty` 等）。
 
-## 4. 待用户确认后再执行的真机验收
+## 4. D7 性能与稳定性
+
+- Rhino 每次执行在 `HikerSandbox.runInContext` 的 `finally` 中 `Context.exit()` 并清理线程中断标记，看门狗线程为 daemon；`SecurityTest.infiniteLoopTimeoutTest` 验证超时后同一 `HikerRuntime` 可继续执行。
+- 聚合影视（282KB、20 pages、17KB 混淆 JS）桌面 JVM 实测：`HOME` 首次约 7.3s（含远端请求与混淆解码），`SEARCH` 约 0.15s（配置已缓存），均远低于 10s 脚本超时；沙箱默认 60M 指令上限留约 1.5 倍余量。
+- `SpiderRunner` 按 `cacheKey|spiderClass|ext` 缓存实例，不重复解析规则 JSON；`HikerStore` 存储写入使用加锁读写，避免并发破坏 index.json。
+
+## 5. D2 开关与入口
+
+- `hiker_rules_enabled` 默认关闭，关闭时 `ApiConfig.parseConfig` 不合并任何 Hiker 源，现有 `csp_*` 分发顺序不变。
+- 设置页「通用 → 海阔规则（实验性）」提供启用开关与云口令/JSON 导入入口，重启 App 生效；规则独立存放 `filesDir/hiker/rules/` 与 `index.json`，不写 `config_json`。
+
+## 6. 待用户确认后再执行的真机验收
 
 当前按用户要求**未做任何真机操作**（未 `hdc install` / `aa start` / `uitest` / `hilog`）。确认后再按计划 §4.2 执行：
 
@@ -55,7 +66,7 @@
 4. 重启后规则与 `getItem` 数据保留；关闭 flag 后原 App 行为与 0.10.1 一致。
 5. 恶意规则安全用例真机复核（与 `SecurityTest` 对齐）。
 
-## 5. 已知限制
+## 7. 已知限制
 
 - UI 组件型页面（`CommentAvatar`/`NativeCarousel`/`NativeView` 等）依赖 `androidx.*`/Java 互操作，按 D3 安全要求不支持，仅保留数据兜底。
 - XPath 类 DOM 辅助 `xpath/xpa`、远程模块磁盘缓存 `requireCache/fetchCache/deleteCache`、云剪贴板、X5/WebView、下载/登录态等仍未实现（见 `api-coverage.md`）。
