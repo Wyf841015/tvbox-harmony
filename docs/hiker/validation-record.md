@@ -390,3 +390,45 @@ REACH_SUMMARY ok=16 bad=1
 - `tools/jvm-host/build-host.sh` 0 error；10 套离线测试 ALL PASS；8 组定向探针全通过（`HandbookFullChainProbe 26/26`、`HandbookApiProbe 21/21`、`PlayChainProbe 19/19`、`WebBridgeProbe 4/4`、`OpenApiProbe 3/3`、`SpecialPageProbe 2/2`、`HttpEnhanceProbe`、`Ts275Probe 11/11`）；
 - `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 51 s 951 ms`（含 SignHap）；
 - 真机回归仍待设备连接后由用户确认执行，不推送、不打 tag、不改版本号。
+
+### 8.12 275听书「有分类、没数据」根因定位与内嵌 JVM TLS 信任库补齐（本地提交 ）
+
+**用户反馈**：`是有分类，没数据，查原因，看看是不是已按手册完善解析能力`（承接 `966254d` / `2c97144` / `d8728f5` / `9cb6912` 之后）。
+
+#### A. 根因：不是解析语法缺口，而是内嵌 JVM TLS 信任库缺根 CA
+
+真机已确认 275听书 4 个频道分类（推荐 / 分类 / 热门 / 评书 / 榜单）与详情页均正常，但频道页书籍列表为空。逐层定位：
+
+1. 上游接口正常：本机 `curl 'https://www.i275.com/tingyou-app/rank?type=extract&limit=20'` 返回 `HTTP=200 SIZE=7306 application/json`，含 20 条真实书籍；
+2. 规则层 `fetch` 与数据层 `d.category('recommend', 1)` 均返回空（`Ts275NetDiag`: `fetchLen=0, catLen=0`），说明不是 `MY_PAGE` 或 `@rule=` 导航问题；
+3. `Ts275HttpDiag` 用 `HikerHttp.request(..., {withStatusCode:true})` 拿到真实异常：
+   `statusCode=0, error="SSLHandshakeException: PKIX path building failed: ... SunCertPathBuilderException: unable to find valid certification path to requested target"`；
+4. 证书链（`openssl s_client -showcerts`）：
+   - `CN=i275.com` ← `C=CH, O=TuringSign Global SA, CN=TuringSign RSA Secure CA 2`
+   - `TuringSign RSA Secure CA 2` ← `C=CH, O=WISeKey, OU=OISTE Foundation Endorsed, CN=OISTE WISeKey Global Root GB CA`
+   - `OISTE WISeKey Global Root GB CA` 自签名根（Verify return code: 19）；
+5. 信任库核对：开发机 JDK 17 `cacerts` 89 个 CA、内嵌 JRE `entry/libs/arm64-v8a/jre/lib/security/cacerts` 109 个 CA，均不含 `OISTE` / `WISeKey` / `TuringSign`；Windows 系统根证书包含该根，故 `curl` 可通。`HikerHttp.fetch0` 捕获握手异常后普通 `fetch()` 返回空串，规则层表现为「有分类、没数据」。
+
+这是**全局网络层缺口**：所有使用同类 CA 的海阔规则都会受影响，手册 86 条 JS API 中的 `fetch/request/post` 虽已实现，但缺少对应信任锚导致实际不可用。
+
+#### B. 修复：补齐受信任 CA，不放宽证书校验
+
+- `tools/jvm-host/certs/oiste-wisekey-root.pem`、`tools/jvm-host/certs/turing-sign-ca2.pem`：从真实站点证书链导出的两个 CA 证书，同步到 `entry/src/main/resources/resfile/jvm-host/certs/`；
+- `entry/libs/arm64-v8a/jre/lib/security/cacerts`：导入上述两个 CA（109 → 111 个 trustedCertEntry），使内嵌 JVM 所有 TLS 连接默认信任该根；
+- `tools/jvm-host/src/hiker/HikerHttp.java`：新增 `trustedSocketFactory()`，以 JVM 默认信任库为基底合并 `certs/*.pem`（支持 `hiker.certs.dir`、class 源目录、classpath `/certs/`），生成标准 `TrustManagerFactory` + `SSLContext`；HTTPS 连接与 `HostOverrideSocketFactory` 均使用该工厂并设置 `HttpsURLConnection` 默认工厂。**不做空 `X509TrustManager`、不信任所有证书、保留主机名与证书链严格校验**；新增 CA 只需把 PEM 放入 `certs/` 目录。
+
+#### C. 验证结果
+
+离线：
+- `Ts275HttpDiag`: `statusCode=200`、`error=null`、`HikerHttp.fetch` 返回 5986 字符（20 条书籍）；
+- `Ts275NetDiag`: `fetchLen=5986`、`catLen=20`、`catFirst=万古神帝丨玄幻丨热血丨紫襟团队演播丨多人有声剧`；
+- `Ts275Probe`: `pass=11 fail=0`，频道列表 `hiker_nav:0/1/2/3` 分别 `list=20/20/30/20`，首页输出由 206B 增至 19917B；
+- 10 套离线测试 ALL PASS（`CompatTest 13`、`CryptoTest`、`HttpTest`、`ModuleTest`、`ParserTest`、`RuntimeTest`、`SecurityTest 7`、`SelectorTest`、`StoreTest`、`RealSampleTest 13`）；
+- 8 组定向探针全通过（`HandbookApiProbe 21/21`、`PlayChainProbe 19/19`、`HandbookFullChainProbe 26/26`、`WebBridgeProbe 4/4`、`OpenApiProbe 3/3`、`SpecialPageProbe 2/2`、`HttpEnhanceProbe`、`Ts275Probe 11/11`），D3 沙箱无回退。
+
+真机（`4DT0224C18033421`，`entry-default-signed.hap` 354,177,017 bytes）：
+- `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL`（含 SignHap）；核对 HAP 内 `libs/arm64-v8a/jre/lib/security/cacerts` 为 111 个 CA、与入库文件逐字节一致，`resources/resfile/jvm-host/certs/*.pem` 与 `hiker/HikerHttp.class` 均已打包；
+- 首页 275听书线路：轮播与「为你推荐」显示真实书籍（万古神帝、青山、剑来、蛊真人、诡秘之主等）；
+- 「分类」页：`分类 20 部`，20 条真实书籍卡片；
+- 详情页：万古神帝 `集数：1275`，第 1–12 集分集正常，播放/搜索/下载按钮齐全；
+- 点击播放：MPV `tracks refreshed audio=1`、`mpv startup: first frame after open=1492ms`，音频渲染器正常启动，播放链路端到端可用。
