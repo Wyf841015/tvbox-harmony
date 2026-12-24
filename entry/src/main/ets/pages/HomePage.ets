@@ -39,7 +39,7 @@ import { getSourceScanCosts, formatScanCost, sortSourcesByScanCost } from '../ut
 import { DataCache } from '../utils/DataCache';
 import { BottomSheet } from '../components/BottomSheet';
 import { getActiveLineKind, LINE_KIND_HIKER } from '../utils/ConfigLineStore';
-import { isHikerRulesEnabledSync } from '../utils/HikerRuleStore';
+import { isHikerApi, isHikerRulesEnabledSync } from '../utils/HikerRuleStore';
 const WEEK_DAYS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 interface RowData {
@@ -243,7 +243,18 @@ struct HomePage {
     }
   }
 
-  /** 品牌名后小字：按当前源的实际运行方式判断（py 源 / 猫源 / JVM 模式） */
+  /** 当前主页源是否为海阔源（csp_HikerRule，内嵌 JVM + Rhino 规则引擎） */
+  private isCurrentSourceHiker(): boolean {
+    if (getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync()) return true;
+    try {
+      const bean = getApiConfig().getHomeSource();
+      return bean !== null && isHikerApi(bean.api);
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  /** 品牌名后小字：按当前源的实际运行方式判断（py 源 / 猫源 / 海阔 / JVM 模式） */
   private async refreshRuntimeLabel(): Promise<void> {
     const seq: number = ++this.runtimeLabelSeq;
     // 1) 当前源为 py 脚本源 → Python
@@ -251,14 +262,22 @@ struct HomePage {
       this.runtimeLabel = 'Python';
       return;
     }
-    // 2) 配置地址为猫源（.js.md5）→ Node.js
+    // 2) 海阔源 → 内嵌 JVM 中的 HikerRule(Rhino)，与 TVBox Java spider 区分
+    if (this.isCurrentSourceHiker()) {
+      let mode: string = '';
+      try { mode = await getRecordedJvmMode(); } catch (_e) { mode = ''; }
+      if (seq !== this.runtimeLabelSeq) return;
+      this.runtimeLabel = mode === 'interp' ? 'JVM · 海阔(解释)' : 'JVM · 海阔';
+      return;
+    }
+    // 3) 配置地址为猫源（.js.md5）→ Node.js
     let cfgUrl: string = '';
     try { cfgUrl = PreferencesUtil.getSync('config_url', ''); } catch (_eCfg) { cfgUrl = ''; }
     if (/\.js\.md5(\?.*)?$/i.test(cfgUrl.trim())) {
       this.runtimeLabel = 'Node.js';
       return;
     }
-    // 3) 其余 TVBox 源 → JVM 运行模式（异步读取，期间配置可能加载完成，需丢弃过期结果）
+    // 4) 其余 TVBox 源 → JVM 运行模式（异步读取，期间配置可能加载完成，需丢弃过期结果）
     let mode: string = '';
     try { mode = await getRecordedJvmMode(); } catch (_e) { mode = ''; }
     if (seq !== this.runtimeLabelSeq) return;

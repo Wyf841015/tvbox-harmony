@@ -726,3 +726,15 @@ PlayChainGapProbe json+x5Play / json+headers / json+hikerFiles / json+concat / j
 残留边界：分段索引 `file://...concat_*.m3u8` 的 header 只能取首段/JSON 显式头，跨鉴权域分段不支持逐段不同 header；`video://` 嗅探依赖页面源码含带扩展名的直链，需 WebView 执行的页面仍明确报错，不把伪地址交给播放器。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### §8.21 海阔源运行环境标识与首页标签对齐
+
+海阔源实际运行环境：与 TVBox 共享主进程内嵌 JVM（`libjvm_napi.so`），由 `JvmSpider` 调用 `com.github.catvod.spider.HikerRule`，规则 JS 在 Rhino 1.7.13 + D3 受控沙箱中执行，HTTP 走 JVM 侧 `HikerHttp`；不启动猫源 Node.js，也不使用 CPython / QuickJS。
+
+首页「鸿视」后的运行环境标签原先仅按「py 源 → Python / 配置地址 .js.md5 → Node.js / 其余 → JVM 模式」三分支判断，海阔源落入「其余」分支，显示 `JVM · JIT`，与普通 TVBox Java spider 无法区分。
+
+`HomePage.refreshRuntimeLabel()` 新增海阔分支：`isCurrentSourceHiker()` 以 `getActiveLineKind() === LINE_KIND_HIKER` 或当前 `SourceBean.api === csp_HikerRule` 判定，标签显示 `JVM · 海阔`（解释模式显示 `JVM · 海阔(解释)`），并保留异步 `getRecordedJvmMode()` 的序号防过期覆盖。
+
+签名 HAP `BUILD SUCCESSFUL in 41 s 722 ms`，真机 `4DT0224C18033421` 安装启动后 UI 布局导出确认显示 `鸿视` + `JVM · 海阔`。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
