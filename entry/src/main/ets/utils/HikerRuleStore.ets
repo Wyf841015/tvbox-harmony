@@ -57,6 +57,8 @@ export interface HikerDecodedRule {
 export interface HikerImportResult {
   ok: boolean;
   imported: string[];
+  /** 导入成功规则的稳定 key（hiker:<16hex>），用于生成独立线路 */
+  keys?: string[];
   skipped: number;
   error: string;
 }
@@ -335,6 +337,7 @@ export function importHikerRuleText(text: string): HikerImportResult {
     return { ok: false, imported: [], skipped: 0, error: '无法识别的海阔规则格式' };
   }
   const names: string[] = [];
+  const ruleKeys: string[] = [];
   let skipped: number = 0;
   for (const obj of objs) {
     if (names.length >= MAX_COLLECTION) break;
@@ -343,12 +346,14 @@ export function importHikerRuleText(text: string): HikerImportResult {
       skipped++;
       continue;
     }
+    const json: string = JSON.stringify(obj);
     names.push(storeOneRule(obj, '海阔规则'));
+    ruleKeys.push(hikerRuleKey(json));
   }
   if (names.length === 0) {
     return { ok: false, imported: [], skipped: skipped, error: '规则缺少 find_rule/pages/searchFind 字段' };
   }
-  return { ok: true, imported: names, skipped: skipped, error: '' };
+  return { ok: true, imported: names, keys: ruleKeys, skipped: skipped, error: '' };
 }
 
 /** 云口令一键导入：云6oooole/xxxxxx/<id> */

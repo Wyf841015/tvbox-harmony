@@ -1,9 +1,10 @@
 /**
  * 配置线路元数据与检测结果持久化
  *
- * 每条线路记录 url / name：
+ * 每条线路记录 url / name / kind：
  * - name 默认取地址最后一个文件名（不含后缀），配置地址时弹窗由用户命名；
- * - 不保存线路类型：无法从地址准确判定单仓/多仓与实际运行态，避免误导用户。
+ * - kind 区分 tvbox / catvod / hiker 三类，海阔线路独立切换，不与 TVBox 源列表混合；
+ * - 不保存单仓/多仓与实际运行态，避免误导用户。
  *
  * 每条线路独立保存最近一次全源检测的结果（时间、汇总、逐源明细、白名单、耗时），
  * 供切换线路时提示上次检测时间，并在用户选择「不检测」时回放上次结果。
@@ -17,6 +18,19 @@ import { ParseRecord } from '../api/ParseDiagnostic';
 export interface ConfigLine {
   url: string;
   name: string;
+  kind: string;
+}
+
+export const LINE_KIND_AUTO: string = 'auto';
+export const LINE_KIND_TVBOX: string = 'tvbox';
+export const LINE_KIND_CATVOD: string = 'catvod';
+export const LINE_KIND_HIKER: string = 'hiker';
+
+/** 线路类型显示名 */
+export function lineKindLabel(kind: string): string {
+  if (kind === LINE_KIND_CATVOD) return '猫源';
+  if (kind === LINE_KIND_HIKER) return '海阔';
+  return 'TVBox';
 }
 
 export interface LineScanRecord {
@@ -35,11 +49,56 @@ const KEY_RECORDS: string = 'config_line_scan_records_v1';
 const KEY_OLD_HISTORY: string = 'config_history';
 const KEY_OLD_NAMES: string = 'config_history_names';
 const KEY_COOLDOWN: string = 'source_scan_cooldown_v1';
+const KEY_ACTIVE_KIND: string = 'active_line_kind_v1';
+const KEY_ACTIVE_HIKER: string = 'active_hiker_key_v1';
+
+/** 根据地址形态推断线路类型；用户显式选择的类型优先 */
+export function detectConfigLineKind(url: string): string {
+  const t: string = url.trim();
+  if (/^云[56]oooole\/[A-Za-z0-9]+\/[A-Za-z0-9]+/i.test(t)
+    || /^base64:\/\/@/i.test(t)
+    || t.includes('￥home_rule')
+    || /^hiker:[0-9a-f]{16}$/i.test(t)
+    || /\.hkzip(\?.*)?$/i.test(t)
+    || /\.hk小程序\.zip(\?.*)?$/i.test(t)) {
+    return LINE_KIND_HIKER;
+  }
+  // 直接粘贴的海阔规则 JSON：含海阔专有字段
+  if (t.startsWith('{') || t.startsWith('[')) {
+    if (t.includes('"find_rule"') || t.includes('"searchFind"') || t.includes('"home_rule"')
+      || t.includes('"class_name"') || t.includes('"detail_find_rule"')) {
+      return LINE_KIND_HIKER;
+    }
+    return LINE_KIND_TVBOX;
+  }
+  if (/\.js\.md5(\?.*)?$/i.test(t) || /\.js(\?.*)?$/i.test(t)) return LINE_KIND_CATVOD;
+  return LINE_KIND_TVBOX;
+}
+
+/** 当前激活线路类型（tvbox / catvod / hiker） */
+export function getActiveLineKind(): string {
+  const k: string = PreferencesUtil.getSync(KEY_ACTIVE_KIND, LINE_KIND_TVBOX).trim();
+  if (k === LINE_KIND_CATVOD || k === LINE_KIND_HIKER) return k;
+  return LINE_KIND_TVBOX;
+}
+
+/** 当前激活的海阔规则 key（仅 kind=hiker 时有意义） */
+export function getActiveHikerKey(): string {
+  return PreferencesUtil.getSync(KEY_ACTIVE_HIKER, '').trim();
+}
+
+/** 设置激活线路；切回 TVBox/猫源时清空 hikerKey，保证互斥 */
+export async function setActiveLine(kind: string, hikerKey: string = ''): Promise<void> {
+  const k: string = kind === LINE_KIND_CATVOD || kind === LINE_KIND_HIKER ? kind : LINE_KIND_TVBOX;
+  await PreferencesUtil.put(KEY_ACTIVE_KIND, k);
+  await PreferencesUtil.put(KEY_ACTIVE_HIKER, k === LINE_KIND_HIKER ? hikerKey.trim() : '');
+}
 
 /** 默认名称：取地址最后一个文件名（不含后缀），去 query/fragment 并解码 URI */
 export function defaultLineName(url: string): string {
   const trimmed: string = url.trim();
   if (trimmed.length === 0) return '未命名线路';
+  if (/^hiker:[0-9a-f]{16}$/i.test(trimmed)) return '海阔规则';
   let s: string = trimmed.split('#')[0].split('?')[0];
   while (s.endsWith('/')) { s = s.substring(0, s.length - 1); }
   const parts: string[] = s.split('/');
@@ -55,10 +114,15 @@ export function defaultLineName(url: string): string {
   return last.length > 0 ? last : (parts.length >= 2 ? parts[parts.length - 2] : '未命名线路');
 }
 
-function makeLine(url: string, customName?: string): ConfigLine {
+/** 构造一条线路：显式类型优先，否则按地址形态推断 */
+export function createConfigLine(url: string, customName?: string, kind?: string): ConfigLine {
   const u: string = url.trim();
   const nm: string = customName !== undefined ? customName.trim() : '';
-  return { url: u, name: nm.length > 0 ? nm : defaultLineName(u) };
+  let k: string = kind !== undefined ? kind.trim() : '';
+  if (k === LINE_KIND_AUTO || (k !== LINE_KIND_CATVOD && k !== LINE_KIND_HIKER)) {
+    k = detectConfigLineKind(u);
+  }
+  return { url: u, name: nm.length > 0 ? nm : defaultLineName(u), kind: k };
 }
 
 /** 读取线路列表；旧格式首次读取时自动迁移 */
@@ -72,7 +136,7 @@ export function loadConfigLines(): ConfigLine[] {
         const u: string = String(item.url || '').trim();
         if (u.length === 0) continue;
         if (out.some((x: ConfigLine): boolean => x.url === u)) continue;
-        out.push(makeLine(u, String(item.name || '')));
+        out.push(createConfigLine(u, String(item.name || ''), String(item.kind || '')));
       }
       return out;
     } catch (_e) { /* 迁移旧格式 */ }
@@ -90,7 +154,7 @@ export function loadConfigLines(): ConfigLine[] {
       for (const u of arr) {
         const t: string = String(u ?? '').trim();
         if (t.length === 0 || out.some((x: ConfigLine): boolean => x.url === t)) continue;
-        out.push(makeLine(t, String(names[t] || '')));
+        out.push(createConfigLine(t, String(names[t] || '')));
       }
     } catch (_e) { /* empty */ }
   }
@@ -104,7 +168,7 @@ export async function saveConfigLines(lines: ConfigLine[]): Promise<void> {
   const names: Record<string, string> = {};
   for (const l of lines) {
     if (l.url.length === 0 || out.some((x: ConfigLine): boolean => x.url === l.url)) continue;
-    const item: ConfigLine = makeLine(l.url, l.name);
+    const item: ConfigLine = createConfigLine(l.url, l.name, l.kind);
     out.push(item);
     urls.push(item.url);
     names[item.url] = item.name;

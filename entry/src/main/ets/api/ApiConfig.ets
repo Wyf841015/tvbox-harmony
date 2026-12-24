@@ -33,6 +33,10 @@ import { common } from '@kit.AbilityKit';
 import { KeyedMutex } from '../utils/KeyedMutex';
 import { DataCache } from '../utils/DataCache';
 import { isHikerApi, isHikerRulesEnabledSync, loadHikerSourceBeans } from '../utils/HikerRuleStore';
+import {
+  detectConfigLineKind, getActiveHikerKey, getActiveLineKind, LINE_KIND_CATVOD,
+  LINE_KIND_HIKER, LINE_KIND_TVBOX, loadConfigLines, setActiveLine
+} from '../utils/ConfigLineStore';
 
 interface WarehouseLine {
   name: string;
@@ -414,6 +418,32 @@ export class ApiConfig {
    *  换配置时由 resetConfigData 清理。 */
   private textCache: Map<string, CachedConfigText> = new Map();
 
+  /** 用户在配置地址弹窗显式选择的源类型（'' / tvbox / catvod / hiker）；优先于后缀推断 */
+  private forcedKind: string = '';
+  /** 显式选择猫源时推导出的 .js.md5 入口，供 Node 运行时下载 index.js 并校验哈希 */
+  private forcedCatVodMd5: string = '';
+
+  /** 设置本次配置加载的强制类型；每次 loadConfig 调用均显式重置 */
+  private applyForcedKind(kind: string): void {
+    this.forcedKind = kind === LINE_KIND_CATVOD || kind === LINE_KIND_TVBOX ? kind : '';
+    this.forcedCatVodMd5 = '';
+  }
+
+  /** 当前有效猫源判定：显式类型优先，否则按 .js.md5 后缀 */
+  private isCatVodConfig(url: string): boolean {
+    if (this.forcedKind === LINE_KIND_TVBOX) return false;
+    if (this.forcedKind === LINE_KIND_CATVOD) return true;
+    return isCatVodMd5Url(url);
+  }
+
+  /** 显式选择猫源时，由 .js / .js.md5 地址推导 .md5 校验入口 */
+  private resolveCatVodMd5(url: string): string {
+    const t: string = url.trim();
+    if (isCatVodMd5Url(t)) return t;
+    if (/\.js(\?.*)?$/i.test(t)) return t.replace(/(\.js)(\?.*)?$/i, '$1.md5$2');
+    throw new Error('猫源地址需以 .js.md5 或 .js 结尾，请核对地址或改选「自动识别」');
+  }
+
   private async fetchConfigText(url: string): Promise<string> {
     const key: string = url.trim();
     const hit: CachedConfigText | undefined = this.textCache.get(key);
@@ -439,10 +469,12 @@ export class ApiConfig {
       return getLocalPackageManager().readConfigTextByPath(url);
     }
     const resolvedUrl: string = this.configUrl(url);
-    // .js.md5 是猫源整包入口：启动内嵌 Node 服务并读取其生成的 TVBox 配置
-    if (isCatVodMd5Url(resolvedUrl)) {
-      hilog.info(0x0001, 'YSC', 'loadConfig: CatVod Node source %{public}s', resolvedUrl);
-      return await getCatVodNodeRuntime().loadConfigJson(resolvedUrl);
+    // .js.md5（或用户显式选择猫源）是猫源整包入口：启动内嵌 Node 服务并读取其生成的 TVBox 配置
+    if (this.isCatVodConfig(resolvedUrl)) {
+      const md5Url: string = this.forcedCatVodMd5.length > 0
+        ? this.forcedCatVodMd5 : this.resolveCatVodMd5(resolvedUrl);
+      hilog.info(0x0001, 'YSC', 'loadConfig: CatVod Node source %{public}s', md5Url);
+      return await getCatVodNodeRuntime().loadConfigJson(md5Url);
     }
     const configKey: string | null = this.tempKey;
     // GitHub 配置走镜像竞速，非 GitHub 保留原有的重试策略（配置文件是启动关键路径，不宜去掉重试）
@@ -519,14 +551,19 @@ export class ApiConfig {
 
   /** 当前源需要的运行时是否与正在运行的运行时不同（UI 用来显示切换等待提示） */
   isRuntimeSwitchNeeded(url: string): boolean {
-    const wantNode: boolean = isCatVodMd5Url(this.configUrl(url));
+    const wantNode: boolean = this.isCatVodConfig(this.configUrl(url));
     return wantNode ? !getCatVodNodeRuntime().isStarted() : !isJvmStarted();
   }
 
   /** 自动切换运行环境：Node 与 JVM 互斥，先停旧运行时再按需拉起新运行时 */
   private async prepareRuntimeForConfig(url: string): Promise<void> {
-    const wantNode: boolean = isCatVodMd5Url(this.configUrl(url));
-    if (wantNode) { return; }
+    const wantNode: boolean = this.isCatVodConfig(this.configUrl(url));
+    if (wantNode) {
+      if (this.forcedCatVodMd5.length === 0) {
+        this.forcedCatVodMd5 = this.resolveCatVodMd5(this.configUrl(url));
+      }
+      return;
+    }
     try {
       await ensureJvmForTvbox();
     } catch (e) {
@@ -539,8 +576,19 @@ export class ApiConfig {
    * 供首页在取数前 await，避免首轮请求赶在运行环境启动完成前必然失败。
    */
   async ensureRuntimeForCurrentConfig(ctx?: common.UIAbilityContext): Promise<boolean> {
+    // 海阔独立线路走 JVM 内的 HikerRule，不启动猫源 Node
+    if (getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync()) {
+      try { return await ensureJvmForTvbox(ctx); } catch (_e) { return false; }
+    }
     let md5Url: string = '';
-    try { md5Url = await resolveSavedCatVodMd5Url(); } catch (_eUrl) { md5Url = ''; }
+    // 用户显式把某条地址标为 TVBox 时，即使地址形似 .js.md5 也不拉起 Node
+    const savedUrl: string = await PreferencesUtil.get(PREF_KEY_CONFIG_URL, '');
+    const lines = loadConfigLines();
+    const matched = lines.find((l): boolean => l.url === savedUrl);
+    const kind: string = matched !== undefined ? matched.kind : detectConfigLineKind(savedUrl);
+    if (kind !== LINE_KIND_TVBOX) {
+      try { md5Url = await resolveSavedCatVodMd5Url(); } catch (_eUrl) { md5Url = ''; }
+    }
     if (md5Url.length > 0) {
       try {
         await getCatVodNodeRuntime().ensure(md5Url);
@@ -560,7 +608,8 @@ export class ApiConfig {
   }
 
   /** 加载配置 (主入 */
-  async loadConfig(configUrlStr: string): Promise<boolean> {
+  async loadConfig(configUrlStr: string, forcedKind: string = ''): Promise<boolean> {
+    this.applyForcedKind(forcedKind);
     if (this.configLoading) {
       // 后台刷新可能正占用加载锁：等待它结束后再加载用户指定的新配置，
       // 而不是直接返回 false 让设置页误判“配置为空”并逐个尝试历史备用地址。
@@ -626,6 +675,8 @@ export class ApiConfig {
         }
       }
 
+      // 配置文本已就绪：此时才退出海阔独立线路，失败时保留用户当前线路视图
+      await setActiveLine(this.forcedKind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : LINE_KIND_TVBOX, '');
       await this.parseConfigJson(jsonStr);
       hilog.info(0x0001, 'YSC', 'loadConfig: parsed in %{public}dms url=%{public}s', Date.now() - tLoadStart, url.substring(0, 80));
 
@@ -954,7 +1005,8 @@ export class ApiConfig {
 
   /** 加载并聚合多个配置地址，合并所有源
    *  @param isBackground 后台自动刷新：用户手动切换配置时直接让路，并丢弃过期代际结果 */
-  async loadConfigs(configUrls: string[], isBackground: boolean = false): Promise<boolean> {
+  async loadConfigs(configUrls: string[], isBackground: boolean = false, forcedKind: string = ''): Promise<boolean> {
+    this.applyForcedKind(forcedKind);
     if (isBackground) {
       if (this.userLoadActive) {
         hilog.info(0x0001, 'YSC', 'loadConfigs(background): 用户正在切换配置，跳过后台刷新');
@@ -1049,6 +1101,7 @@ export class ApiConfig {
       hilog.info(0x0001, 'YSC', 'loadConfigs: merged %{public}d configs, sites=%{public}d in %{public}dms',
         configObjs.length, combinedSites.length, Date.now() - tLoadStart);
 
+      await setActiveLine(this.forcedKind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : LINE_KIND_TVBOX, '');
       await this.parseConfigJson(combinedJson);
 
       const prevUrl: string = await PreferencesUtil.get(PREF_KEY_CONFIG_URL, '');
@@ -1079,7 +1132,29 @@ export class ApiConfig {
     }
   }
 
-  /** 从缓存恢复配??*/
+  /**
+   * 激活海阔独立线路：只保留指定海阔规则的源，清空 TVBox/猫源视图。
+   * 不修改 PREF_KEY_CONFIG_URL / config_json，切回配置线路时原订阅与缓存仍可恢复。
+   */
+  async loadHikerLine(key: string): Promise<boolean> {
+    if (!isHikerRulesEnabledSync()) return false;
+    const cleanKey: string = key.trim();
+    if (cleanKey.length === 0) return false;
+    await setActiveLine(LINE_KIND_HIKER, cleanKey);
+    await this.drainAllSpiderOps();
+    this.beginConfigSwitch();
+    try {
+      await this.parseConfigJson('{"sites":[]}');
+      this.configLoaded = this.sourceKeyList.length > 0;
+      hilog.info(0x0001, 'YSC', 'loadHikerLine: key=%{public}s sources=%{public}d',
+        cleanKey, this.sourceKeyList.length);
+      return this.configLoaded;
+    } finally {
+      this.endConfigSwitch();
+    }
+  }
+
+  /** 从缓存恢复配置 */
   async restoreConfig(): Promise<boolean> {
     const jsonStr = await PreferencesUtil.get(PREF_KEY_CONFIG_JSON, '');
     if (jsonStr.length === 0) return false;
@@ -1105,7 +1180,10 @@ export class ApiConfig {
     // 配置版本哈希 = 配置文本 + 配置 URL；带进 DataCache 的 key，保证同名源换到新站点时不命中旧内容
     DataCache.loadTier();
     const cfgUrl: string = PreferencesUtil.getSync(PREF_KEY_CONFIG_URL, '');
-    await DataCache.setConfigVersion(await sha256Hex(jsonStr + '|' + cfgUrl));
+    // 海阔独立线路按 rule key 区分缓存版本，避免切换不同规则时命中旧内容
+    const cacheKey: string = getActiveLineKind() === LINE_KIND_HIKER
+      ? jsonStr + '|hiker:' + getActiveHikerKey() : jsonStr + '|' + cfgUrl;
+    await DataCache.setConfigVersion(await sha256Hex(cacheKey));
     hilog.info(0x0001, 'YSC', 'DataCache configVersion=%{public}s tier=%{public}s',
       DataCache.getConfigVersion().substring(0, 8), DataCache.getTier());
     const obj = JSON.parse(jsonStr) as Record<string, Object>;
@@ -1185,18 +1263,23 @@ export class ApiConfig {
       hilog.info(0x0001, 'YSC', 'parseConfig: selectedHomeSource=%{public}s', this.homeSourceKey);
     }
 
-    // 【Hiker 隔离】feature flag 默认关闭；仅在内存源列表合并，不写回 config_json
-    if (isHikerRulesEnabledSync()) {
-      const hikers: SourceBean[] = loadHikerSourceBeans();
+    // 【Hiker 独立线路】仅当激活线路为海阔且 flag 开启时，清空 TVBox 源视图，
+    // 只保留该海阔规则对应的源；其余线路不合并任何 Hiker 源，两类线路严格互斥。
+    if (getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync()) {
+      const hikerKey: string = getActiveHikerKey();
+      const hikers: SourceBean[] = loadHikerSourceBeans().filter((b: SourceBean): boolean => b.key === hikerKey);
+      this.sourceBeanList.clear();
+      this.sourceKeyList.length = 0;
+      // 清空内存白名单（不写回 Preferences），避免历史 TVBox 空源白名单裁掉海阔源
+      this.sourceWhitelist.clear();
+      this.whitelistLoaded = true;
       for (const hb of hikers) {
-        if (!this.sourceBeanList.has(hb.key)) {
-          this.sourceBeanList.set(hb.key, hb);
-          this.sourceKeyList.push(hb.key);
-        }
+        this.sourceBeanList.set(hb.key, hb);
+        this.sourceKeyList.push(hb.key);
       }
-      if (hikers.length > 0) {
-        hilog.info(0x0001, 'YSC', 'parseConfig: merged Hiker sources count=%{public}d', hikers.length);
-      }
+      this.homeSourceKey = hikers.length > 0 ? hikers[0].key : '';
+      hilog.info(0x0001, 'YSC', 'parseConfig: Hiker-only line key=%{public}s count=%{public}d',
+        hikerKey, hikers.length);
     }
 
     // VIP 解?flags
@@ -1751,8 +1834,7 @@ export class ApiConfig {
       const sb = this.sourceBeanList.get(key);
       if (!sb) continue;
       if (filterOn && this.isNonVideoSource(sb)) continue;
-      // 【Hiker 隔离】独立导入的 Hiker 源不在历史「隐藏空源」白名单内，放行以免被误隐藏
-      if (hideEmpty && !isHikerApi(sb.api) && !this.isSourceSelectable(key)) continue;
+      if (hideEmpty && !this.isSourceSelectable(key)) continue;
       list.push(sb);
     }
     return list;
@@ -2058,8 +2140,7 @@ export class ApiConfig {
     const out: SourceBean[] = [];
     for (const sb of this.searchSourceBeanList) {
       if (filterOn && this.isNonVideoSource(sb)) continue;
-      // 【Hiker 隔离】同上：Hiker 源不受历史空源白名单裁剪
-      if (hideEmpty && !isHikerApi(sb.api) && !this.isSourceSelectable(sb.key)) continue;
+      if (hideEmpty && !this.isSourceSelectable(sb.key)) continue;
       out.push(sb);
     }
     return out;
