@@ -171,6 +171,71 @@ public class HikerRuntime {
         "}\n" +
         "function getPath(filePath) {\n" +
         "  return __hiker('getPath', filePath);\n" +
+        "}\n" +
+        "function writeHexFile(filePath, hex) {\n" +
+        "  __hiker('writeHexFile', filePath, hex);\n" +
+        "}\n" +
+        // ---- C8: 加密/编码 ----
+        "function base64Encode(o1) {\n" +
+        "  return __hiker('base64Encode', o1);\n" +
+        "}\n" +
+        "function base64Decode(o1) {\n" +
+        "  return __hiker('base64Decode', o1);\n" +
+        "}\n" +
+        "function encodeStr(o1, o2) {\n" +
+        "  return __hiker('encodeStr', o1, o2);\n" +
+        "}\n" +
+        "function decodeStr(o1, o2) {\n" +
+        "  return __hiker('decodeStr', o1, o2);\n" +
+        "}\n" +
+        "function aesEncode(o1, o2) {\n" +
+        "  return __hiker('aesEncode', o1, o2);\n" +
+        "}\n" +
+        "function aesDecode(o1, o2) {\n" +
+        "  return __hiker('aesDecode', o1, o2);\n" +
+        "}\n" +
+        "function rsaEncrypt(data, key, options) {\n" +
+        "  return __hiker('rsaEncrypt', data, key, options);\n" +
+        "}\n" +
+        "function rsaDecrypt(data, key, options) {\n" +
+        "  return __hiker('rsaDecrypt', data, key, options);\n" +
+        "}\n" +
+        "function md5(c) {\n" +
+        "  return __hiker('md5', c);\n" +
+        "}\n" +
+        "function getCryptoJS() {\n" +
+        "  return __hiker('getCryptoJS');\n" +
+        "}\n" +
+        "function getPrivateJS(c) {\n" +
+        "  return __hiker('getPrivateJS', c);\n" +
+        "}\n" +
+        "var __globalEval = eval;\n" +
+        "function evalPrivateJS(c) {\n" +
+        "  return __globalEval(__hiker('evalPrivateJS', c));\n" +
+        "}\n" +
+        "var rc4 = {\n" +
+        "  encode: function(data, key, charset) { return __hiker('rc4Encode', data, key, charset); },\n" +
+        "  decode: function(data, key, charset) { return __hiker('rc4Decode', data, key, charset); }\n" +
+        "};\n" +
+        "var _base64 = {\n" +
+        "  DEFAULT: 0, NO_PADDING: 1, NO_WRAP: 2, CRLF: 4, URL_SAFE: 8,\n" +
+        "  encodeToString: function(input, flags) { return __hiker('base64EncodeBytes', input); },\n" +
+        "  decode: function(str, flags) { return JSON.parse(__hiker('base64DecodeBytes', str)); },\n" +
+        "  decodeToString: function(str, flags) { return __hiker('base64DecodeString', str); }\n" +
+        "};\n" +
+        "function hexToBytes(c) {\n" +
+        "  var hexString = String(c == null ? '' : c);\n" +
+        "  var MAP_HEX = {'0':0,'1':1,'2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9," +
+        "'a':10,'b':11,'c':12,'d':13,'e':14,'f':15,'A':10,'B':11,'C':12,'D':13,'E':14,'F':15};\n" +
+        "  var bytes = new Uint8Array(Math.floor(hexString.length / 2));\n" +
+        "  var i;\n" +
+        "  for (i = 0; i < bytes.length; i++) {\n" +
+        "    var a = MAP_HEX[hexString[i * 2]];\n" +
+        "    var b = MAP_HEX[hexString[i * 2 + 1]];\n" +
+        "    if (a === undefined || b === undefined) break;\n" +
+        "    bytes[i] = (a << 4) | b;\n" +
+        "  }\n" +
+        "  return i === bytes.length ? bytes : bytes.slice(0, i);\n" +
         "}\n";
 
     private String ruleJson = "{}";

@@ -135,6 +135,44 @@ public class HikerApi {
                 return null;
             case "getPath":
                 return strOrNull(HikerStore.getPath(asString(arg(a, 0))));
+            case "writeHexFile":
+                HikerStore.writeHexFile(asString(arg(a, 0)), asString(arg(a, 1)));
+                return null;
+            // ---- C8: 加密/编码 ----
+            case "base64Encode":
+                return HikerCrypto.base64Encode(asString(arg(a, 0)));
+            case "base64Decode":
+                return HikerCrypto.base64Decode(asString(arg(a, 0)));
+            case "base64EncodeBytes":
+                return HikerCrypto.base64EncodeBytes(arg(a, 0));
+            case "base64DecodeBytes":
+                return HikerCrypto.base64DecodeBytesJson(asString(arg(a, 0)));
+            case "base64DecodeString":
+                return HikerCrypto.base64DecodeString(asString(arg(a, 0)));
+            case "encodeStr":
+                return HikerCrypto.encodeStr(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "decodeStr":
+                return HikerCrypto.decodeStr(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "aesEncode":
+                return HikerCrypto.aesEncode(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "aesDecode":
+                return HikerCrypto.aesDecode(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "rsaEncrypt":
+                return HikerCrypto.rsaEncrypt(asString(arg(a, 0)), asString(arg(a, 1)), arg(a, 2));
+            case "rsaDecrypt":
+                return HikerCrypto.rsaDecrypt(asString(arg(a, 0)), asString(arg(a, 1)), arg(a, 2));
+            case "md5":
+                return HikerCrypto.md5(asString(arg(a, 0)));
+            case "getCryptoJS":
+                return HikerCrypto.getCryptoJS();
+            case "getPrivateJS":
+                return HikerCrypto.getPrivateJS(asString(arg(a, 0)));
+            case "evalPrivateJS":
+                return HikerCrypto.evalPrivateJS(asString(arg(a, 0)));
+            case "rc4Encode":
+                return HikerCrypto.rc4Encode(asString(arg(a, 0)), asString(arg(a, 1)), asString(arg(a, 2)));
+            case "rc4Decode":
+                return HikerCrypto.rc4Decode(asString(arg(a, 0)), asString(arg(a, 1)), asString(arg(a, 2)));
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;

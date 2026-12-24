@@ -224,6 +224,15 @@ public final class HikerStore {
         if (pf != null && pf.isFile()) pf.delete();
     }
 
+    public static void writeHexFile(String path, String hex) {
+        File target = resolvePublic(path);
+        if (target == null || isBlocked(target.getPath())) return;
+        try {
+            writeBytesAtomic(target, HikerCrypto.hexToBytes(hex));
+        } catch (IOException ignored) {
+        }
+    }
+
     public static String getPath(String path) {
         File f = resolvePublic(path);
         if (f == null) return "";
@@ -353,6 +362,23 @@ public final class HikerStore {
         File tmp = new File(dir, f.getName() + ".tmp");
         try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
             w.write(content == null ? "" : content);
+        }
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void writeBytesAtomic(File f, byte[] data) throws IOException {
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("无法创建目录: " + dir);
+        }
+        File tmp = new File(dir, f.getName() + ".tmp");
+        try (java.io.OutputStream out = new FileOutputStream(tmp)) {
+            out.write(data == null ? new byte[0] : data);
         }
         try {
             Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING,

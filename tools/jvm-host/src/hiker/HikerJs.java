@@ -52,6 +52,13 @@ public final class HikerJs {
         if (input instanceof String || input instanceof Number || input instanceof Boolean) {
             return input;
         }
+        // Rhino 类型化数组（Uint8Array 等）实现了 java.util.List
+        if (input instanceof List) {
+            List<?> src = (List<?>) input;
+            List<Object> out = new ArrayList<Object>(src.size());
+            for (Object o : src) out.add(toJava(o));
+            return out;
+        }
         // 其它 Rhino 脚本对象（如 NativeError）按字符串处理，避免泄漏宿主对象
         try {
             return input.toString();
