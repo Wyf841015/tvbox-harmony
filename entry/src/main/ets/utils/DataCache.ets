@@ -466,6 +466,8 @@ export class DataCache {
   static async put(key: string, content: string, tier: number): Promise<void> {
     if (!enabled()) return;
     if (content.trim().length === 0 || isHostPendingContent(content)) return;
+    // 海阔详情异常诊断占位（list 为空）不得进入缓存，否则 90s 内重试仍被空结果挡住
+    if (content.indexOf('"__hiker_error"') >= 0) return;
     const bytes: number = utf8Bytes(content);
     if (bytes > MAX_ITEM_BYTES) return;
     // 短内容且不含任何条目标记 => 基类默认空占位（如 {"class":[],"list":[]}），不值得缓存

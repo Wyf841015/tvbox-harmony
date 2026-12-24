@@ -748,9 +748,15 @@ public class HikerRule extends Spider {
             List<Map<String, Object>> one = new ArrayList<Map<String, Object>>();
             one.add(vod);
             out.put("list", one);
+            if (items.isEmpty()) {
+                out.put("__hiker_error", "detail items empty: " + split.rule + " / " + split.lazyRule);
+            }
             return GSON.toJson(out);
         } catch (Exception e) {
-            return emptyDetail();
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("list", new ArrayList<Map<String, Object>>());
+            out.put("__hiker_error", "detail exception: " + e);
+            return GSON.toJson(out);
         }
     }
 

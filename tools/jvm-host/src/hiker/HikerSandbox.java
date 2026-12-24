@@ -20,8 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class HikerSandbox {
     public static final int DEFAULT_TIMEOUT_MS = 10000;
-    /** 指令数上限（可由 -Dhiker.maxInstructions 覆盖，默认 6000 万条；配合 10s 看门狗防死循环） */
-    private static final long MAX_INSTRUCTIONS = Long.getLong("hiker.maxInstructions", 60_000_000L);
+    /** 指令数上限（可由 -Dhiker.maxInstructions 覆盖，默认 120M；配合 10s 看门狗防死循环） */
+    private static final long MAX_INSTRUCTIONS = Long.getLong("hiker.maxInstructions", 120_000_000L);
     private static final ThreadLocal<Long> INSTRUCTIONS = new ThreadLocal<Long>();
 
     /** D3 严格白名单：仅放行自身 hiker.* 包装类；Rhino 内部原生对象由引擎自身创建，不通过类名暴露给脚本 */

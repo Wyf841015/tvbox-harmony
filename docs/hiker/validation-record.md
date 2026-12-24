@@ -190,3 +190,29 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 - 栈：`#00 libuv.so(uv_queue_work_internal+352)` → `#01 libace_napi.z.so(NativeAsyncWork::Queue+364)` → `#02 napi_queue_async_work` → `#03 libjvm_napi.so+0x18b90` → `JvmSpider.ets:533 call` → `JvmSpider.ets:582 detailContent` → `SourceViewModel.ets:265/273` → `DataCache.ets:542/543`；故障线程为 `OS_FFRT_2_x`。
 - 定位：崩溃点在 OHOS 系统库 libuv / ace_napi 异步工作入队阶段，故障地址为 `---p` 保护页或紧邻堆区间，`LastFatalMessage: Failed to unwind stack, try to get unreliable call stack`，栈不可靠；`jvm_napi.cpp` 的 `jvmAsyncStart` / `JvmAsyncJob` / `napiGetStr` 复核未见越界，且崩溃后同一 JVM 调用可正常完成详情与播放。暂不盲目改动 native 代码，保留此记录供后续结合 OHOS SDK 版本排查。
 
+
+### 8.7 真机「大多获取不到详情内容」根因定位与修复（本地提交 `<pending>`）
+
+**现象**：用户反馈海阔独立线路下大多影片点进详情提示「未找到该影片详情（当前源可能不支持详情接口）」。真机结构化批量点击（`4DT0224C18033421`，海阔独立线路 `hiker:41b29b45c6f701c7` 聚合影视，腾讯分类 9 卡片）结果为 `OK=1 / FAIL=6 / UNKNOWN=2`；爱奇艺分类批量 `OK=1 / FAIL=3 / UNKNOWN=3`。日志中无 SIGSEGV、无 `JvmSpider call exception`。
+
+**定位过程**：
+
+1. 在 `SourceViewModel.getDetailContent` 与 `HikerRule.detailContent` 增加可回退诊断后，真机 hilog 抓到确切异常：
+   ```text
+   detail parse null source=hiker:41b29b45c6f701c7 id=hiker://empty386927598#immersiveTheme##gameTheme##autoCache#@rule=js:$.require("erji")
+   ms=1015 len=140 head={"list":[],"__hiker_error":"detail exception: java.lang.IllegalStateException: hiker script error: hiker script instruction limit exceeded"}
+   ```
+2. 聚合影视 `erji` 详情页面首次（冷态）执行时需加载并 `eval` `dmhdata`、`DetailHeader`、`ExpandableIntro` 等 20 个混淆子页面，并在 `ay_items_v1` / `dx_backup_v4_*` 未命中缓存时走全量检索分支；`HikerSandbox` 原先默认 60M 指令上限被打满，Rhino 抛 `instruction limit exceeded`，被 `HikerRule.detailContent` 的 `catch` 吞成 `{"list":[]}`，UI 呈现「未找到该影片详情」。
+3. 离线用真机实际 `hiker/storage/_____1d4ae263ead2.json`（232KB，264 条 `ay_items_v1`）复现：默认 60M 时同批 24 条详情 `OK=9 / EMPTY=15`，失败项全部为 `hiker script instruction limit exceeded`；`80M / 100M / 150M / 250M` 均 `OK=24 / FAIL=0`。这也解释了「首次失败、重试后部分恢复」——首次失败时规则已把 `dx_backup_v4_*` / `ay_dsxlines_v3_*` 等缓存写盘，二次调用指令数下降即可通过。
+
+**修复**：
+
+- `HikerSandbox.java`：默认 `MAX_INSTRUCTIONS` 由 60M 提升至 **120M**（80M 实测通过，留 1.5 倍余量），仍可由 `-Dhiker.maxInstructions` 覆盖；10s 看门狗线程中断仍是死循环硬保护，D3 白名单与沙箱隔离不变。
+- `HikerRule.java`：`detailContent` 的 `catch` 与空 items 分支返回 `__hiker_error` 诊断字段（不影响 `parseJsonDetail` 与 UI 展示），不再静默吞异常；`DataCache.put` 拒绝对含 `__hiker_error` 的占位结果写缓存，避免 90s 内重复失败。
+- `SourceViewModel.ets`：详情内容为空或 `parseJsonDetail` 返回 null 时输出 `hilog.warn`，携带源、id、耗时与响应头部，便于后续定位。
+
+**验证**：
+
+- 10 套离线测试全通过：`RuntimeTest / SecurityTest(7) / ParserTest / RuleTest / CompatTest(13) / CryptoTest / ModuleTest / RealSampleTest(13) / SelectorTest / StoreTest`；
+- 真机恢复冷态 `hiker/storage` 快照后安装修复版 HAP，爱奇艺分类 6 条真实详情缓存全部含 `vod_play_from=默认` 与 `playUrlLen=1264~1273`；腾讯分类 5 条长剧详情缓存全部含 `vod_play_from=默认` 与 `playUrlLen=30316~59388`；单卡点击「古乐风华录」详情页完整展示剧情简介、评分、演员、团队与播放按钮；
+- 全程 `SourceViewModel` 错误日志 0 条、SIGSEGV 0 次、`JvmSpider` 异常 0 条。

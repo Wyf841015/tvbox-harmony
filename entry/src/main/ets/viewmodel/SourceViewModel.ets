@@ -17,6 +17,7 @@ import { recordOk, recordFail, getSourceRecords } from '../api/ParseDiagnostic';
 import { deviceSearchCapacity, engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
 import { DataCache } from '../utils/DataCache';
 import { decodePlaybackToken, isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const HOST_PENDING_MSG: string = '加固爬虫组件未就绪（hostAdmission pending）';
 
@@ -301,6 +302,8 @@ export class SourceViewModel {
       throw new Error(HOST_PENDING_MSG);
     }
     if (content.trim().length === 0) {
+      hilog.warn(0x0001, 'SourceViewModel', 'detail empty source=%{public}s id=%{public}s ms=%{public}d',
+        sourceKey, ids.join(',').substring(0, 120), Date.now() - t0);
       recordFail(sourceKey, 'detail', 'empty', t0, 0);
     } else {
       recordOk(sourceKey, 'detail', t0);
@@ -312,6 +315,11 @@ export class SourceViewModel {
       info = parseXmlDetail(content);
     } else {
       info = parseJsonDetail(content);
+    }
+    if (info === null) {
+      hilog.warn(0x0001, 'SourceViewModel', 'detail parse null source=%{public}s id=%{public}s ms=%{public}d len=%{public}d head=%{public}s',
+        sourceKey, ids.join(',').substring(0, 120), Date.now() - t0, content.length,
+        content.substring(0, Math.min(320, content.length)).replace('\n', ' '));
     }
 
     if (info) {
