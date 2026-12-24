@@ -56,6 +56,7 @@ import { getNodeRunMode, saveNodeRunMode, getCatVodNodeRuntime } from '../api/Ca
 import { isPythonNativeStarted, pythonModeLabel } from '../api/PythonRuntime';
 import { APP_ICONS, applyAppIcon, getIconById, isAlternateIconSupported, DEFAULT_ICON_ID, IconItem } from '../utils/AppIconManager';
 import { resetAppDataSelective } from '../utils/AppReset';
+import { HIKER_FEATURE_KEY, HikerImportResult, importHikerCloudCode, importHikerRuleText, loadHikerIndex } from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
 import { BottomSheet } from '../components/BottomSheet';
@@ -255,6 +256,12 @@ struct SettingsPage {
   @State showMirrorDialog: boolean = false;
   @State ghProxyTesting: boolean = false;
   @State ghProxyTestProgress: string = '';
+  // 海阔规则（实验性，feature flag 默认关闭）
+  @State hikerEnabled: boolean = false;
+  @State showHikerDialog: boolean = false;
+  @State hikerImportInput: string = '';
+  @State hikerImportResult: string = '';
+  @State hikerImporting: boolean = false;
   @State cacheTier: string = CACHE_TIER_STANDARD;
   @State cacheUsageLabel: string = '0 项 / 0 KB';
   @State audioEffectEnabled: boolean = true;
@@ -598,6 +605,7 @@ struct SettingsPage {
       }
       await this.loadHistory();
       await this.loadLiveHistory();
+      this.hikerEnabled = await PreferencesUtil.getBool(HIKER_FEATURE_KEY, false);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadData failed: %{public}s', formatError(e));
     }
@@ -2105,6 +2113,37 @@ struct SettingsPage {
     }).catch((): void => {});
     this.showMirrorDialog = false;
     promptAction.showToast({ message: '已保存 ' + kept.length + ' 个镜像站点' } as ToastOptions);
+  }
+
+  /** 导入海阔规则：云口令 云6oooole/xxxxxx/<id>，或 base64 / rule.json 文本 */
+  private async doImportHiker(): Promise<void> {
+    const text: string = this.hikerImportInput.trim();
+    if (text.length === 0) {
+      this.hikerImportResult = '请输入云口令或规则 JSON / base64 文本';
+      return;
+    }
+    this.hikerImporting = true;
+    this.hikerImportResult = '导入中…';
+    try {
+      let r: HikerImportResult;
+      if (/^云[56]oooole\//i.test(text)) {
+        r = await importHikerCloudCode(text);
+      } else {
+        r = importHikerRuleText(text);
+      }
+      if (r.ok) {
+        this.hikerImportResult = '已导入 ' + r.imported.join('、')
+          + (r.skipped > 0 ? '（跳过 ' + r.skipped + '）' : '')
+          + '；开启上方开关并重启 App 生效';
+        this.hikerImportInput = '';
+      } else {
+        this.hikerImportResult = '导入失败：' + r.error;
+      }
+    } catch (e) {
+      this.hikerImportResult = '导入失败：' + (e instanceof Error ? e.message : String(e));
+    } finally {
+      this.hikerImporting = false;
+    }
   }
 
   /** 自动测速内置 GitHub 加速节点，取延迟最低的 5 个写入镜像站点配置 */
@@ -4242,6 +4281,18 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
+                  this.GroupTitle('海阔规则（实验性）')
+                Column() {
+                  this.SettingToggleRow({ label: '启用海阔规则', subtitle: '默认关闭；开启后仅在内存源列表合并独立导入的海阔规则，重启 App 生效，不影响现有订阅', isOn: this.hikerEnabled,
+                    onChange: (v: boolean): void => { this.hikerEnabled = v; PreferencesUtil.putBool(HIKER_FEATURE_KEY, v).catch((): void => {}); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '导入海阔规则', subtitle: '支持云口令 云6oooole/xxxxxx/<id>、base64 口令或 rule.json，规则独立存储', value: loadHikerIndex().length + ' 条', isPill: false,
+                    action: (): void => { this.hikerImportResult = ''; this.showHikerDialog = true; } })
+                }
+                .backgroundColor(Palette.surface(this.isDark))
+                .borderRadius(16)
+                .margin({ left: 20, right: 20, bottom: 18 })
+
                 } else if (this.settingsTab === 1) {
                   this.GroupTitle('播放器')
                 Column() {
@@ -4760,6 +4811,58 @@ struct SettingsPage {
                     }
                     .width('100%')
                     .margin({ top: 20 })
+              }
+              .width('100%')
+            }
+          }
+
+          // ========== 海阔规则导入对话框 ==========
+          if (this.showHikerDialog) {
+            BottomSheet({
+              show: true,
+              title: '导入海阔规则',
+              sheetHeight: 0,
+              onClose: () => { this.showHikerDialog = false; }
+            }) {
+              Column() {
+                Text('粘贴云口令（云6oooole/xxxxxx/<id>）、base64://@名称@内容 或 rule.json 原文。规则仅保存在独立目录，不修改 TVBox 配置。')
+                  .fontSize(DS.smallFont(this.bp))
+                  .fontColor(Palette.textSecondary(this.isDark))
+                  .width('100%')
+                  .margin({ bottom: 10 })
+
+                TextArea({ text: this.hikerImportInput, placeholder: '云6oooole/xxxxxx/xxxxxxxx 或 rule.json' })
+                  .width('100%')
+                  .height(130)
+                  .fontSize(14)
+                  .fontColor(Palette.textPrimary(this.isDark))
+                  .backgroundColor($r('app.color.comp_background_chip'))
+                  .borderRadius(8)
+                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .copyOption(CopyOptions.LocalDevice)
+                  .onChange((val: string): void => { this.hikerImportInput = val; })
+
+                if (this.hikerImportResult.length > 0) {
+                  Text(this.hikerImportResult)
+                    .fontSize(DS.smallFont(this.bp))
+                    .fontColor(Palette.textSecondary(this.isDark))
+                    .width('100%')
+                    .margin({ top: 10 })
+                }
+
+                Row() {
+                  Button('关闭')
+                    .btnSecondarySettings(this.bp, this.isDark)
+                    .layoutWeight(1)
+                    .onClick(() => { this.showHikerDialog = false; })
+                  Button(this.hikerImporting ? '导入中…' : '导入')
+                    .btnSecondarySettings(this.bp, this.isDark)
+                    .layoutWeight(1)
+                    .margin({ left: 12 })
+                    .onClick(() => { if (!this.hikerImporting) this.doImportHiker().catch((): void => {}); })
+                }
+                .width('100%')
+                .margin({ top: 16 })
               }
               .width('100%')
             }
