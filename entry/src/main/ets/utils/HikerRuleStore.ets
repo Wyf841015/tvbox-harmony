@@ -18,7 +18,7 @@ import util from '@ohos.util';
 import zlib from '@ohos.zlib';
 import http from '@ohos.net.http';
 import { common } from '@kit.AbilityKit';
-import { PreferencesUtil } from './PreferencesUtil';
+import { PreferencesUtil, getInjectedContext } from './PreferencesUtil';
 import { emptySource, SourceBean } from '../model/SourceBean';
 
 /** 默认关闭：未显式开启前，所有既有行为与 0.10.1 完全一致 */
@@ -34,6 +34,9 @@ const RULES_DIR: string = 'rules';
 const INDEX_FILE: string = 'index.json';
 const MAX_RULE_BYTES: number = 4 * 1024 * 1024;
 const MAX_COLLECTION: number = 64;
+const MAX_ZIP_BYTES: number = 16 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: number = 256;
+const MAX_ZIP_UNCOMPRESSED: number = 64 * 1024 * 1024;
 const CLOUD_API_BASE: string = 'https://pasteme.tyrantg.com/api/getContent/';
 const CLOUD_REFERER: string = 'https://pasteme.tyrantg.com/';
 
@@ -44,6 +47,11 @@ export interface HikerIndexEntry {
   enabled: boolean;
   updatedAt: number;
   bytes: number;
+}
+
+export interface HikerDecodedRule {
+  name: string;
+  json: string;
 }
 
 export interface HikerImportResult {
@@ -58,7 +66,7 @@ function fail(msg: string): Error {
 }
 
 function contextOf(): common.UIAbilityContext {
-  const ctx: common.UIAbilityContext | null = PreferencesUtil.getInjectedContext();
+  const ctx: common.UIAbilityContext | null = getInjectedContext();
   if (ctx !== null) return ctx;
   try {
     return getContext() as common.UIAbilityContext;
@@ -69,9 +77,9 @@ function contextOf(): common.UIAbilityContext {
 
 function ensureDir(path: string): void {
   try {
-    if (!fs.accessSync(path)) fs.mkdirSync(path, { recursion: true });
+    if (!fs.accessSync(path)) fs.mkdirSync(path, true);
   } catch (_e) {
-    try { fs.mkdirSync(path, { recursion: true }); } catch (_e2) {}
+    try { fs.mkdirSync(path, true); } catch (_e2) {}
   }
 }
 
@@ -140,7 +148,7 @@ function readTextAllowMissing(path: string): string {
 
 function writeTextAtomic(path: string, text: string): void {
   const tmp: string = path + '.tmp';
-  const file: fs.File = fs.openSync(tmp, fs.OpenMode.CREATE | fs.OpenMode.TRUNCATE | fs.OpenMode.WRITE_ONLY);
+  const file: fs.File = fs.openSync(tmp, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
   try {
     const data: Uint8Array = new util.TextEncoder().encodeInto(text);
     let off: number = 0;
@@ -156,17 +164,23 @@ function writeTextAtomic(path: string, text: string): void {
   fs.renameSync(tmp, path);
 }
 
+/** 规则 key 只允许 hiker: + 16 位十六进制，杜绝索引污染导致的路径穿越 */
+function safeRuleFileName(key: string): string {
+  const id: string = key.replace(/^hiker:/, '');
+  return /^[0-9a-f]{16}$/.test(id) ? id : '';
+}
+
 export function loadHikerIndex(): HikerIndexEntry[] {
   const raw: string = readTextAllowMissing(indexPath());
   if (raw.length === 0) return [];
   try {
-    const arr: Object = JSON.parse(raw);
-    if (!(arr instanceof Array)) return [];
+    const arr: Object[] = JSON.parse(raw) as Object[];
+    if (!Array.isArray(arr)) return [];
     const out: HikerIndexEntry[] = [];
     for (const item of arr) {
       const o: Record<string, Object> = item as Record<string, Object>;
       const key: string = typeof o['key'] === 'string' ? o['key'] as string : '';
-      if (key.length === 0) continue;
+      if (safeRuleFileName(key).length === 0) continue;
       out.push({
         key: key,
         name: typeof o['name'] === 'string' ? o['name'] as string : key,
@@ -240,7 +254,7 @@ export async function fetchHikerCloudPayload(id: string): Promise<string> {
 }
 
 /** 解 base64://@name@payload，或从 ￥home_rule(_v2)￥ 口令里提取 */
-export function decodeHikerBase64Rule(text: string): { name: string; json: string } | null {
+export function decodeHikerBase64Rule(text: string): HikerDecodedRule | null {
   const trimmed: string = text.trim();
   let payload: string = trimmed;
   if (trimmed.includes('￥home_rule')) {
@@ -252,14 +266,16 @@ export function decodeHikerBase64Rule(text: string): { name: string; json: strin
   if (m === null || m.length < 3) return null;
   const bytes: Uint8Array = new util.Base64().decodeSync(m[2].trim().replace(/\s+/g, ''));
   const json: string = new util.TextDecoder('utf-8').decodeToString(bytes);
-  return { name: m[1].trim(), json: json };
+  const decoded: HikerDecodedRule = { name: m[1].trim(), json: json };
+  return decoded;
 }
 
 /** 从单段文本或 JSON 中抽取 1~N 条规则对象（B4） */
 function extractRulesFromText(text: string): Record<string, Object>[] {
   const out: Record<string, Object>[] = [];
-  const decoded = decodeHikerBase64Rule(text);
+  const decoded: HikerDecodedRule | null = decodeHikerBase64Rule(text);
   if (decoded !== null) {
+    if (decoded.json.length > MAX_RULE_BYTES) return out;
     const obj: Record<string, Object> | null = parseRuleJson(decoded.json);
     if (obj !== null) {
       if (typeof obj['title'] !== 'string') obj['title'] = decoded.name;
@@ -267,22 +283,21 @@ function extractRulesFromText(text: string): Record<string, Object>[] {
       return out;
     }
   }
-  const obj: Object | null = ((): Object | null => {
-    try { return JSON.parse(text); } catch (_e) { return null; }
-  })();
-  if (obj !== null && typeof obj === 'object') {
-    if (obj instanceof Array) {
-      for (const item of obj) {
+  let parsed: Object | null = null;
+  try { parsed = JSON.parse(text) as Object; } catch (_e) { parsed = null; }
+  if (parsed !== null && typeof parsed === 'object') {
+    if (Array.isArray(parsed)) {
+      for (const item of parsed as Object[]) {
         if (item !== null && typeof item === 'object') {
           out.push(item as Record<string, Object>);
         }
       }
     } else {
-      const o: Record<string, Object> = obj as Record<string, Object>;
+      const o: Record<string, Object> = parsed as Record<string, Object>;
       // 合集订阅形态：{ home_rule_url: [...] } 或 { rules: [...] }
       const sub: Object | undefined = o['home_rule_url'] ?? o['rules'];
-      if (sub instanceof Array) {
-        for (const item of sub) {
+      if (sub !== undefined && Array.isArray(sub)) {
+        for (const item of sub as Object[]) {
           if (item !== null && typeof item === 'object') out.push(item as Record<string, Object>);
         }
       } else {
@@ -322,7 +337,9 @@ export function importHikerRuleText(text: string): HikerImportResult {
   const names: string[] = [];
   let skipped: number = 0;
   for (const obj of objs) {
-    if (!obj.hasOwnProperty('find_rule') && !obj.hasOwnProperty('pages') && !obj.hasOwnProperty('searchFind')) {
+    if (names.length >= MAX_COLLECTION) break;
+    const keys: string[] = Object.keys(obj);
+    if (keys.indexOf('find_rule') < 0 && keys.indexOf('pages') < 0 && keys.indexOf('searchFind') < 0) {
       skipped++;
       continue;
     }
@@ -352,7 +369,7 @@ function copyUriToSandbox(uri: string, dest: string): void {
   try {
     const st: fs.Stat = fs.statSync(src.fd);
     if (st.size <= 0 || st.size > 32 * 1024 * 1024) throw fail('文件为空或超过 32MB 上限');
-    const out: fs.File = fs.openSync(dest, fs.OpenMode.CREATE | fs.OpenMode.TRUNCATE | fs.OpenMode.WRITE_ONLY);
+    const out: fs.File = fs.openSync(dest, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
     try {
       const buf: ArrayBuffer = new ArrayBuffer(1024 * 1024);
       let total: number = 0;
@@ -376,6 +393,83 @@ function copyUriToSandbox(uri: string, dest: string): void {
   }
 }
 
+/**
+ * D3：解压前先检查 ZIP 中央目录，阻断 zip 炸弹、路径穿越（.. / 绝对路径 / 反斜杠 / 盘符）
+ * 与异常压缩方式；返回空串表示安全，否则返回拒绝原因。
+ */
+function inspectZipSafety(path: string): string {
+  const st: fs.Stat = fs.statSync(path);
+  if (st.size <= 0 || st.size > MAX_ZIP_BYTES) return 'zip 文件为空或超过 16MB 上限';
+  const file: fs.File = fs.openSync(path, fs.OpenMode.READ_ONLY);
+  const buf: ArrayBuffer = new ArrayBuffer(st.size);
+  try {
+    const n: number = fs.readSync(file.fd, buf, { offset: 0, length: st.size });
+    if (n !== st.size) return 'zip 读取不完整';
+  } finally {
+    fs.closeSync(file);
+  }
+  const dv: DataView = new DataView(buf);
+  let eocd: number = -1;
+  const minPos: number = Math.max(0, dv.byteLength - 65557);
+  for (let i: number = dv.byteLength - 22; i >= minPos; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return 'zip 缺少中央目录结束记录';
+  const count: number = dv.getUint16(eocd + 10, true);
+  const cdSize: number = dv.getUint32(eocd + 12, true);
+  const cdOffset: number = dv.getUint32(eocd + 16, true);
+  if (count > MAX_ZIP_ENTRIES) return 'zip 条目数超过 ' + MAX_ZIP_ENTRIES + ' 上限';
+  if (cdOffset + cdSize > dv.byteLength) return 'zip 中央目录越界';
+  let pos: number = cdOffset;
+  let totalUncompressed: number = 0;
+  for (let i: number = 0; i < count; i++) {
+    if (pos + 46 > dv.byteLength || dv.getUint32(pos, true) !== 0x02014b50) return 'zip 中央目录损坏';
+    const method: number = dv.getUint16(pos + 10, true);
+    const compSize: number = dv.getUint32(pos + 20, true);
+    const uncSize: number = dv.getUint32(pos + 24, true);
+    const nameLen: number = dv.getUint16(pos + 28, true);
+    const extraLen: number = dv.getUint16(pos + 30, true);
+    const commentLen: number = dv.getUint16(pos + 32, true);
+    if (pos + 46 + nameLen > dv.byteLength) return 'zip 文件名越界';
+    if (method !== 0 && method !== 8) return 'zip 包含不支持的压缩方式';
+    const name: string = new util.TextDecoder('utf-8').decodeToString(
+      new Uint8Array(buf, pos + 46, nameLen));
+    if (name.includes('..') || name.startsWith('/') || name.includes('\\') || name.includes(':')) {
+      return 'zip 包含非法路径: ' + name;
+    }
+    totalUncompressed += uncSize;
+    if (totalUncompressed > MAX_ZIP_UNCOMPRESSED) return 'zip 解压后体积超过 64MB 上限';
+    if (compSize > MAX_ZIP_BYTES) return 'zip 单条目压缩体积超限';
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return '';
+}
+
+/** 清理导入临时目录，避免残留大文件堆积 */
+function cleanupImportTemp(zipPath: string, outDir: string): void {
+  try { if (fs.accessSync(zipPath)) fs.unlinkSync(zipPath); } catch (_e) {}
+  try {
+    if (!fs.accessSync(outDir)) return;
+    for (const name of fs.listFileSync(outDir)) {
+      const p: string = outDir + '/' + name;
+      try {
+        if (fs.statSync(p).isDirectory()) {
+          for (const sub of fs.listFileSync(p)) {
+            try { fs.unlinkSync(p + '/' + sub); } catch (_e2) {}
+          }
+          fs.rmdirSync(p);
+        } else {
+          fs.unlinkSync(p);
+        }
+      } catch (_e3) {}
+    }
+    fs.rmdirSync(outDir);
+  } catch (_e4) {}
+}
+
 /** 导入本地 .json / .hiker / .hkzip 文件 */
 export function importHikerRuleFile(uri: string): HikerImportResult {
   const lower: string = uri.toLowerCase();
@@ -383,30 +477,36 @@ export function importHikerRuleFile(uri: string): HikerImportResult {
   ensureDir(tmpDir);
   try {
     if (lower.endsWith('.zip') || lower.endsWith('.hkzip')) {
-      const zipPath: string = tmpDir + '/pkg_' + Date.now() + '.zip';
-      const outDir: string = tmpDir + '/pkg_' + Date.now();
-      copyUriToSandbox(uri, zipPath);
-      ensureDir(outDir);
-      zlib.decompressFile(zipPath, outDir, {});
-      try { fs.unlinkSync(zipPath); } catch (_e) {}
-      const candidates: string[] = [outDir + '/rule.json', outDir + '/rules.json'];
-      for (const c of candidates) {
-        const text: string = readTextAllowMissing(c);
-        if (text.length > 0) {
+      const stamp: string = String(Date.now());
+      const zipPath: string = tmpDir + '/pkg_' + stamp + '.zip';
+      const outDir: string = tmpDir + '/pkg_' + stamp;
+      try {
+        copyUriToSandbox(uri, zipPath);
+        const unsafe: string = inspectZipSafety(zipPath);
+        if (unsafe.length > 0) return { ok: false, imported: [], skipped: 0, error: unsafe };
+        ensureDir(outDir);
+        zlib.decompressFile(zipPath, outDir, {});
+        const candidates: string[] = [outDir + '/rule.json', outDir + '/rules.json'];
+        for (const c of candidates) {
+          const text: string = readTextAllowMissing(c);
+          if (text.length > 0) {
+            const r: HikerImportResult = importHikerRuleText(text);
+            if (r.ok) return r;
+          }
+        }
+        // hkzip 也可能直接以小程序名命名 rule.json
+        const files: string[] = fs.listFileSync(outDir);
+        for (const name of files) {
+          if (!name.endsWith('.json')) continue;
+          const text: string = readTextAllowMissing(outDir + '/' + name);
+          if (text.length === 0) continue;
           const r: HikerImportResult = importHikerRuleText(text);
           if (r.ok) return r;
         }
+        return { ok: false, imported: [], skipped: 0, error: 'hkzip 内未找到合法 rule.json' };
+      } finally {
+        cleanupImportTemp(zipPath, outDir);
       }
-      // hkzip 也可能直接以小程序名命名 rule.json
-      const files: string[] = fs.listFileSync(outDir);
-      for (const name of files) {
-        if (!name.endsWith('.json')) continue;
-        const text: string = readTextAllowMissing(outDir + '/' + name);
-        if (text.length === 0) continue;
-        const r: HikerImportResult = importHikerRuleText(text);
-        if (r.ok) return r;
-      }
-      return { ok: false, imported: [], skipped: 0, error: 'hkzip 内未找到合法 rule.json' };
     }
     const text: string = readTextAllowMissing(uri);
     if (text.length === 0) return { ok: false, imported: [], skipped: 0, error: '读取文件失败或文件超过 4MB' };
@@ -419,7 +519,9 @@ export function importHikerRuleFile(uri: string): HikerImportResult {
 export function deleteHikerRule(key: string): void {
   const entries: HikerIndexEntry[] = loadHikerIndex().filter((e: HikerIndexEntry): boolean => e.key !== key);
   saveHikerIndex(entries);
-  const path: string = rulesDir() + '/' + key.replace(/^hiker:/, '') + '.json';
+  const id: string = safeRuleFileName(key);
+  if (id.length === 0) return;
+  const path: string = rulesDir() + '/' + id + '.json';
   try { if (fs.accessSync(path)) fs.unlinkSync(path); } catch (_e) {}
 }
 
@@ -433,7 +535,9 @@ export function setHikerRuleEnabled(key: string, enabled: boolean): void {
 
 /** 读取规则原文（供测试/诊断） */
 export function readHikerRuleJson(key: string): string {
-  return readTextAllowMissing(rulesDir() + '/' + key.replace(/^hiker:/, '') + '.json');
+  const id: string = safeRuleFileName(key);
+  if (id.length === 0) return '';
+  return readTextAllowMissing(rulesDir() + '/' + id + '.json');
 }
 
 /** B5：把本地 Hiker 规则映射成内存 SourceBean（绝不写回 config_json） */
