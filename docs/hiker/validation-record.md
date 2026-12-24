@@ -608,4 +608,27 @@ REACH_SUMMARY ok=16 bad=1
 
 真机 `4DT0224C18033421` 接入后，`hdc install -r entry-default-signed.hap` 安装成功并启动 `com.wyf.tvbox`：配置恢复成功，`parseConfig: Hiker-only line key=hiker:068f845e7cc9da45 count=1`，首页加载 `hiker:068f845e7cc9da45`（河豚4K）与 mpv 子进程初始化正常，无崩溃。MINO 票根过期自动重试需用户在具体影片上复现 4805 场景后进一步确认（本次为自动化冒烟，未执行 UI 点播）。
 
+
+#### E. 真机 MINO 票根场景实测与冷却键修正（`02a088d`）
+
+真机 `4DT0224C18033421` 在聚合影视独立线路 `hiker:41b29b45c6f701c7` 上实际复现用户报错并验证自动重试链路：
+
+```text
+23:21:27.600 [Play] playerContent failed source=hiker:41b29b45c6f701c7 flag=默认
+              err=播放解析失败 [诊断 MINO tok:tk:MFyDlAzYmgkdWSHUK fresh:同/无]，请换线路重试
+23:21:28.070 SourceViewModel: ticket refresh hiker:41b29b45c6f701c7 flag=默认 changed=true
+```
+
+- **发现缺陷**：首轮实现冷却键取 `staleUrl.substring(0, 80)`，而海阔 `@lazyRule=.js:` 选集 URL 长 1263 字符、差异全在尾部 token，前 80 字符对所有选集完全相同；因此 23:21:40 / 23:21:52 / 23:22:03 / 23:22:09 / 23:22:21 连续 5 次不同 token 的失败全部被 60s 冷却静默拦截，未触发刷新。
+- **修正（`02a088d`）**：冷却键改为 `sourceKey|flag|staleUrl.length|staleUrl尾部120字符`，冷却由 60s 降至 15s；对上下文不匹配、冷却拦截、详情为空、选集为空分别输出 `ticket refresh skip: ...` 诊断日志。
+- **修正后真机复验**（新签名 HAP 已安装）：
+  ```text
+  23:29:24.531 [Play] playerContent failed ... [诊断 MINO tok:tk:jkTbqim4dqdxIDbFX fresh:同/无]
+  23:29:24.938 SourceViewModel: ticket refresh hiker:41b29b45c6f701c7 flag=默认 changed=true
+  23:29:51.336 SourceViewModel: ticket refresh skip: cooldown hiker:41b29b45c6f701c7
+  23:29:51.780 SourceViewModel: ticket refresh hiker:41b29b45c6f701c7 flag=默认 changed=true
+  ```
+  不同 token 的失败各自触发详情刷新，同一 token 短期内由冷却保护，不再误伤其它选集。
+- **残留限制**：自动刷新详情能换取新鲜选集 token 并救回部分票根失效场景，但当 MINO 上游会话缓存 `mino_s` 本身已失效时，规则侧 `/api/v1/vod/ticket` 仍返回 `4805`，App 侧重拉详情无法清除规则私有会话缓存（真机 23:29:37 / 23:29:44 仍可见诊断 toast）。彻底解决需在规则侧或宿主侧提供按规则清理 `mino_s` 并重建 ECDH 握手的受控入口，属于后续可选项；本次保持规则与 D3 沙箱边界不变。
+
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
