@@ -317,7 +317,12 @@ public class HikerRuntime {
         "  $.exports = exp;\n" +
         "  $.__cache[cacheKey] = exp;\n" +
         "  try {\n" +
-        "    __globalEval(code);\n" +
+        "    if (typeof __hikerJavaCompat === 'function') {\n" +
+        "      var __jcf = __hikerJavaCompat();\n" +
+        "      (function (java, javax, android) { eval(code); })(__jcf.java, __jcf.javax, __jcf.android);\n" +
+        "    } else {\n" +
+        "      __globalEval(code);\n" +
+        "    }\n" +
         "    exp = $.exports;\n" +
         "  } finally {\n" +
         "    $.exports = prev;\n" +
@@ -544,18 +549,23 @@ public class HikerRuntime {
         String cached = pluginCache;
         if (cached != null) return cached;
         String loaded = "";
-        try (InputStream in = HikerRuntime.class.getClassLoader().getResourceAsStream("hiker/Hikerurl.js")) {
-            if (in != null) {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                loaded = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-            }
-        } catch (Exception ignored) {
-        }
+        loaded += loadResource("hiker/Hikerurl.js");
+        loaded += "\n" + loadResource("hiker/HikerJavaCompat.js");
         pluginCache = loaded;
         return loaded;
+    }
+
+    private static String loadResource(String name) {
+        try (InputStream in = HikerRuntime.class.getClassLoader().getResourceAsStream(name)) {
+            if (in == null) return "";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private String ruleTitle() {

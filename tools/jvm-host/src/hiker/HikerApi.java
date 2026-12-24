@@ -59,6 +59,8 @@ public class HikerApi {
         switch (name) {
             case "compat":
                 return HikerJsCompat.transform(asString(arg(a, 0)));
+            case "javacompat":
+                return HikerJavaCompat.call(arg(a, 0), a.length > 1 ? arg(a, 1) : null);
             case "pdfa":
                 return doPdfa(arg(a, 0), arg(a, 1));
             case "pdfh":
