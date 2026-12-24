@@ -216,3 +216,58 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 - 10 套离线测试全通过：`RuntimeTest / SecurityTest(7) / ParserTest / RuleTest / CompatTest(13) / CryptoTest / ModuleTest / RealSampleTest(13) / SelectorTest / StoreTest`；
 - 真机恢复冷态 `hiker/storage` 快照后安装修复版 HAP，爱奇艺分类 6 条真实详情缓存全部含 `vod_play_from=默认` 与 `playUrlLen=1264~1273`；腾讯分类 5 条长剧详情缓存全部含 `vod_play_from=默认` 与 `playUrlLen=30316~59388`；单卡点击「古乐风华录」详情页完整展示剧情简介、评分、演员、团队与播放按钮；
 - 全程 `SourceViewModel` 错误日志 0 条、SIGSEGV 0 次、`JvmSpider` 异常 0 条。
+
+### 8.8 播放链两类故障闭环与官方手册对照增强（本地提交 `65d262b`、`1b48738`、`dd12490`、`c0d3b67`、`4baf425`、`425b79a`、`9daef4c`）
+
+**用户反馈**：「继续查海阔源，很多获取到播放地址无法播放，也有一些提示启动MPV失败」，随后要求「分析完后学习 https://github.com/TTimika/hiker-handbook，完善海阔源解析能力」。
+
+#### A. 「获取到播放地址无法播放」——伪规则 ID 流向播放器
+
+- 真机日志证据：
+  ```text
+  19:30:48.540 mpv parse gate: resolved=false sourceKey=hiker:41b29b45c6f701c7 flag=默认 urlLen=1257 head=@lazyRule=.js:(
+  19:30:51.431 mpv parse result: urlLen=1257 head=@lazyRule=.js:(
+  19:30:51.477 MpvNative: [file/error] Cannot open file '@lazyRule=.js:(
+  ```
+- 根因：`HikerRule.errorPlay` 返回 `{"parse":0,"url":"","error":...}` 不带 `"ok":false`，`JvmSpider.call` 不抛错；`JvmSpider.playerContent` 在 `url` 为空时回退 `super.playerContent(flag,id)`，把原始 `@lazyRule` 原样交给 mpv 当本地文件打开。
+- 修复（`c0d3b67`）：`errorPlay` 补 `"ok":false` 与错误截断；`JvmSpider.playerContent` 优先透传 `error`、空 url 且为海阔伪规则 ID 时直接抛错；`isHikerRulePlayId` 覆盖 `@lazyRule=` / `@rule=` / `hiker://` / `.js:` / `js:` / `toast://` / `x5Rule://` / `webRule://`；`SourceViewModel` 与 `MpvPlayerPage` 增加解析后与 `openMedia` 两道防线。
+- 离线对照：`PlayDiag` 使用真机规则 `rule_juhe.json` + 真机 `hiker/storage` 快照，可解析出真实 `https://xg.minotv.cn/mcdn/...m3u8`，证明播放链本身可用，问题在错误回退路径。
+
+#### B. 「启动 MPV 失败」——Want parcel 容量超限
+
+- 真机日志证据：
+  ```text
+  W C03D00/utils_base: Failed to ensure parcel capacity, newCapacity = 524288, dataCapacity_ = 512000, minNewCapacity = 538304
+  E C01336/com.wyf.tvbox/AMS: [ability_manager_proxy.cpp242]want write fail
+  W A00001/com.wyf.tvbox/MpvLaunch: start mpv failed code=16000050 msg=Internal error. IPC failed. Try again later. retry=0/1
+  ```
+- 根因：`DetailPage.goPlayer` 与 `PlayerPage.openMpvPage` 在 `Want.parameters.episodes` 中全量携带海阔超长 `@lazyRule` URL，Want parcel 约 512KB 上限被超过；`16000050` 属系统 IPC 写入失败，不能靠启动重试解决。
+- 修复（`4baf425`）：新增 `MpvLaunchPayload.ets`，`episodes` 序列化超过 48KB 时落盘到 `filesDir/mpv_episodes_*.json`，Want 只传 `episodesFile`；`MpvPlayerPage.applyParams` 读取并清理落盘文件；`MpvLaunchHelper.wantSignature` 合并键避免重复 `JSON.stringify`。
+
+#### C. 官方手册对照增强
+
+克隆 `https://github.com/TTimika/hiker-handbook` 后对照 `references/01～07` 核对实现缺口，分两批补齐：
+
+1. `425b79a`：
+   - `HikerUrl.clearTag` 补齐 `#originalSize#`、`#memoryPage#`、`#concat#`、`#fastPlayMode#`、`#checkMetadata=false#`、`#noCookie#` 与 `#threads=\d+#`，重复标签循环清理；
+   - `HikerRuleParser.resolveLazyRule` 规范化中文 `＆＆＆＆` / `；；` 选择器分隔符并清理页面标识；
+   - `HikerRule.playJson` 拒绝 `webRule://` / `x5Rule://` / `javascript:` 网页嗅探伪地址进入播放器；
+   - `HikerSession.listProcessVarKeys` 对齐手册 `listMyVarKeys`；
+   - `HikerApi` 新增 `parseLazyRule` / `listMyVarKeys` / `isVideoOrMusic` / `getUa` / `clearM3u8Ad` / `fixM3u8`，其中 M3U8 广告清理会移除 `#EXT-X-DISCONTINUITY` 包裹片段并将相对 URI 补全为绝对地址，不把伪地址交给 mpv。
+2. `9daef4c`：
+   - JS 环境新增 `parseDom` / `parseDomForHtml` / `parseDomForArray`、`fetchPC` / `postPC`、`buildUrl`、`listMyVarKeys`、`parseLazyRule`、`isVideoOrMusic`、`getUa`、`clearM3u8Ad`、`fixM3u8`、`batchExecute(be)` / `syncExecute`（同步沙箱内串行确定性执行）；
+   - `storage0` 补齐 `clearVar` / `hasVar` / `clearMyVar` / `hasMyVar`，别名 `globalMap0`；提供 `fy_bridge_app` / `fba` 网页桥等价外观，UI 类能力安全降级；
+   - `HikerSandbox.runInContext` 支持同线程嵌套 eval（复用外层 ClassShutter 与累计指令预算、跳过重复 watchdog），修复 `parseLazyRule` 内部再起 `HikerRuntime` 时 Rhino 报 `"Cannot overwrite existing ClassShutter object"`。
+
+#### D. 全源检测 P0 优化（待真机验收）
+
+- `65d262b`：`deviceScanCapacity` 按机型性能分级且检测期上限 14；
+- `1b48738`：快慢两轮，`csp_` / py 长尾源延后到第二轮，第一轮结束即落白名单与最快源；
+- `dd12490`：同源分类补测最多 2 个分类，普通源 6s/3.5s、py 源 12s/6s。
+
+#### E. 验证与已知事项
+
+- `build-host.sh`、`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon` 均 BUILD SUCCESSFUL；
+- 离线 10 套测试：`CompatTest(13) / CryptoTest / HttpTest / ModuleTest / ParserTest / RealSampleTest(13) / RuntimeTest / SecurityTest(7) / SelectorTest / StoreTest` 全通过；新增 `HandbookProbe` 烟测新增 JS API 全通过（含嵌套 `parseLazyRule`）；
+- **已知过期断言**：`RuleTest.checkNoOkFalse("js play toast", err)` 仍要求 play 错误 JSON 不含 `"ok":false`，与 `c0d3b67` 有意引入的 `ok:false` 修复冲突，该条断言失败属预期；按既有约束未改动测试断言，其余断言全通过。
+- **待真机回归**：安装最新 HAP 后重点确认 `mpv parse result` 为真实直链、无 `Cannot open file '@lazyRule='`、无 `16000050 want write fail`、超大选集出现 `MpvLaunch: episodes offloaded bytes=...` 且选集切换正常；并核对 `scanKeys capacity:` / 快慢两轮 / 分类补测预算收紧效果。
