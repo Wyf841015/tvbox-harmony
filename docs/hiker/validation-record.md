@@ -632,3 +632,39 @@ REACH_SUMMARY ok=16 bad=1
 - **残留限制**：自动刷新详情能换取新鲜选集 token 并救回部分票根失效场景，但当 MINO 上游会话缓存 `mino_s` 本身已失效时，规则侧 `/api/v1/vod/ticket` 仍返回 `4805`，App 侧重拉详情无法清除规则私有会话缓存（真机 23:29:37 / 23:29:44 仍可见诊断 toast）。彻底解决需在规则侧或宿主侧提供按规则清理 `mino_s` 并重建 ECDH 握手的受控入口，属于后续可选项；本次保持规则与 D3 沙箱边界不变。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+#### F. 规则侧 MINO 会话缓存受控清理与重握手条件重建
+
+针对 §8.17-E 残留限制，在 D3 安全边界不变的前提下，为票根/会话失效错误增加当前规则命名空间内的精准缓存重置：
+
+- `HikerStore.clearItemPrefix(String ruleTitle, String prefix)`：仅遍历并删除指定规则 `items` 存储中匹配前缀的键，不打开全局存储、不访问任意文件；
+- `HikerRule.resetTicketSessionCaches(String msg)`：仅在 `playJson()` 收到 `toast://` 或 `playerContent()` 捕获异常且消息命中 `票根 / 4805 / 诊断 MINO / 诊断 DSX` 时触发，清理当前规则 `mino_s`（ECDH 会话）、`ay_items_v1`（详情索引）、`dx_backup_v4_*`（备选线路缓存）并使 `CATEGORY_SCHEMAS` 缓存失效；下一次 `handshake(false)` 因 `mino_s` 缺失而重新执行 ECDH 握手，下一次详情请求因 `ay_items_v1` 缺失而重拉新鲜选集 token；
+- 约束校验：`getName()` 为空或默认 `HikerRule` 时直接返回，避免误伤其它规则或全局命名空间。
+
+离线探针 `%LOCALAPPDATA%\Temp\hiker-audit\CacheResetProbe.java` 验证结果：
+
+```text
+PASS: 票根错误仅清理当前规则 mino_s / ay_items_v1 / dx_backup_v4_*，保留无关键
+```
+
+宿主类经 `JH=/d/HarmonyOS/jdk-17.0.2 bash tools/jvm-host/build-host.sh` 重编译，签名 HAP 经 DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 编译成功（`BUILD SUCCESSFUL in 48 s 393 ms`），真机 `4DT0224C18033421` 安装并启动 `com.wyf.tvbox` 正常，配置加载 `hiker:30ef7dea8325e349`（麦田影院）无崩溃。具体 4805 场景下的端到端恢复需在用户点播聚合影视影片时复验。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+#### F. 规则侧 MINO 会话缓存受控清理与重握手条件重建
+
+针对 §8.17-E 残留限制，在 D3 安全边界不变的前提下，为票根/会话失效错误增加当前规则命名空间内的精准缓存重置：
+
+- `HikerStore.clearItemPrefix(String ruleTitle, String prefix)`：仅遍历并删除指定规则 `items` 存储中匹配前缀的键，不打开全局存储、不访问任意文件；
+- `HikerRule.resetTicketSessionCaches(String msg)`：仅在 `playJson()` 收到 `toast://` 或 `playerContent()` 捕获异常且消息命中 `票根 / 4805 / 诊断 MINO / 诊断 DSX` 时触发，清理当前规则 `mino_s`（ECDH 会话）、`ay_items_v1`（详情索引）、`dx_backup_v4_*`（备选线路缓存）并使 `CATEGORY_SCHEMAS` 缓存失效；下一次 `handshake(false)` 因 `mino_s` 缺失而重新执行 ECDH 握手，下一次详情请求因 `ay_items_v1` 缺失而重拉新鲜选集 token；
+- 约束校验：`getName()` 为空或默认 `HikerRule` 时直接返回，避免误伤其它规则或全局命名空间。
+
+离线探针 `%LOCALAPPDATA%\Temp\hiker-audit\CacheResetProbe.java` 验证结果：
+
+```text
+PASS: 票根错误仅清理当前规则 mino_s / ay_items_v1 / dx_backup_v4_*，保留无关键
+```
+
+宿主类经 `JH=/d/HarmonyOS/jdk-17.0.2 bash tools/jvm-host/build-host.sh` 重编译，签名 HAP 经 DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 编译成功（`BUILD SUCCESSFUL in 48 s 393 ms`），真机 `4DT0224C18033421` 安装并启动 `com.wyf.tvbox` 正常，配置加载 `hiker:30ef7dea8325e349`（麦田影院）无崩溃。具体 4805 场景下的端到端恢复需在用户点播聚合影视影片时复验。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。

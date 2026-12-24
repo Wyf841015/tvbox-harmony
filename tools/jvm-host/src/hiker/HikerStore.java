@@ -18,7 +18,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -324,6 +326,22 @@ public final class HikerStore {
             if (!map.containsKey(key)) return;
             map.remove(key);
             saveItems(ruleTitle, map);
+        }
+    }
+
+    /** 仅清理指定规则存储中匹配前缀的键（用于票根/会话失效时精准重置） */
+    public static int clearItemPrefix(String ruleTitle, String prefix) {
+        if (ruleTitle == null || ruleTitle.isEmpty() || prefix == null || prefix.isEmpty()) return 0;
+        synchronized (ITEM_LOCK) {
+            Map<String, String> map = loadItems(ruleTitle);
+            List<String> hits = new ArrayList<String>();
+            for (String k : map.keySet()) {
+                if (k != null && k.startsWith(prefix)) hits.add(k);
+            }
+            if (hits.isEmpty()) return 0;
+            for (String k : hits) map.remove(k);
+            saveItems(ruleTitle, map);
+            return hits.size();
         }
     }
 

@@ -992,8 +992,26 @@ public class HikerRule extends Spider {
             }
             return playJson(resolved);
         } catch (Exception e) {
-            return errorPlay("播放解析失败: " + e.getMessage());
+            String msg = "播放解析失败: " + e.getMessage();
+            resetTicketSessionCaches(msg);
+            return errorPlay(msg);
         }
+    }
+
+    /**
+     * 票根/会话失效时，仅清理当前规则命名空间下的 MINO 会话与备选线路/详情索引缓存，
+     * 使下次详情页重拉与 ECDH 握手拿到新鲜票根；不影响其它规则或全局存储（D3 边界不变）。
+     */
+    private void resetTicketSessionCaches(String msg) {
+        if (msg == null || model == null) return;
+        if (!msg.contains("票根") && !msg.contains("4805") &&
+            !msg.contains("诊断 MINO") && !msg.contains("诊断 DSX")) return;
+        String title = getName();
+        if (title == null || title.isEmpty() || "HikerRule".equals(title)) return;
+        HikerStore.clearItem(title, "mino_s");
+        HikerStore.clearItem(title, "ay_items_v1");
+        HikerStore.clearItemPrefix(title, "dx_backup_v4_");
+        CATEGORY_SCHEMAS.remove(navActionKey());
     }
 
     /** 把 lazyRule 的最终结果（直链 / ;{headers} / toast:// / JSON 多线路 / #concat# 分段）转为 playerContent JSON */
@@ -1003,7 +1021,11 @@ public class HikerRule extends Spider {
         if (s.startsWith("webRule://") || s.startsWith("x5Rule://") || s.startsWith("javascript:")) {
             return errorPlay("当前不支持网页嗅探播放：" + s.substring(0, Math.min(40, s.length())));
         }
-        if (s.startsWith("toast://")) return errorPlay(HikerProtocol.payload(s));
+        if (s.startsWith("toast://")) {
+            String msg = HikerProtocol.payload(s);
+            resetTicketSessionCaches(msg);
+            return errorPlay(msg);
+        }
         if (s.startsWith("{")) {
             try {
                 Map<?, ?> obj = GSON.fromJson(s, Map.class);
