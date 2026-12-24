@@ -3255,10 +3255,22 @@ struct SettingsPage {
       return 8000 + heavyPenalty;
     };
     const orderedKeys: string[] = weightedSortKeys(keys, scoreOf);
-    const slots: WeightedSlotPool = new WeightedSlotPool(CONCURRENCY);
+    // P0-2：快慢两轮隔离——90s csp_ / 75s py 长尾源延后到第二轮，
+    // 避免少数长尾源长期霸占加权槽；第一轮结束即把可用源与最快源落盘。
+    const isLongTail = (key: string): boolean => {
+      try {
+        const sb: SourceBean | null = getApiConfig().getSource(key);
+        return sb !== null && (sb.api.startsWith('csp_') || isPyApi(sb.api));
+      } catch (_e) { return false; }
+    };
+    const fastKeys: string[] = [];
+    const longTailKeys: string[] = [];
+    for (const k of orderedKeys) {
+      if (isLongTail(k)) { longTailKeys.push(k); } else { fastKeys.push(k); }
+    }
+    let activeKeys: string[] = orderedKeys;
     let cursor: number = 0;
-    const workers: Promise<void>[] = [];
-    const count: number = Math.min(CONCURRENCY, orderedKeys.length);
+    const slots: WeightedSlotPool = new WeightedSlotPool(CONCURRENCY);
     // 记录正确的源：成功的 key 与失败的 key 分开统计
     const okKeys: string[] = [];
     // 源 -> 首页检测耗时(ms)，用于检测完成后挑最快的设为默认源。
@@ -3273,8 +3285,8 @@ struct SettingsPage {
       while (true) {
         if (this.scanGeneration !== generation) { break; } // 配置已重载，旧扫描退出
         const i: number = cursor++;
-        if (i >= keys.length) { break; }
-        const key: string = orderedKeys[i];
+        if (i >= activeKeys.length) { break; }
+        const key: string = activeKeys[i];
         let acquiredWeight: number = 0;
         if (this.isSiteCooling(key)) {
           // 熔断中的站点直接跳过，不再占 worker；白名单会保住它之前已验证的状态
@@ -3423,12 +3435,50 @@ struct SettingsPage {
         try {
           this.statusDone++;
           this.statusFail++;
-          SourceStage.clear(orderedKeys[Math.max(0, cursor - 1)] ?? '');
+          SourceStage.clear(activeKeys[Math.max(0, cursor - 1)] ?? '');
         } catch (_e2) {}
       }
     };
-    for (let i: number = 0; i < count; i++) { workers.push(safeWorker()); }
-    await Promise.all(workers);
+    const runBatch = async (batchKeys: string[]): Promise<void> => {
+      if (batchKeys.length === 0) { return; }
+      activeKeys = batchKeys;
+      cursor = 0;
+      const workers: Promise<void>[] = [];
+      const count: number = Math.min(CONCURRENCY, batchKeys.length);
+      for (let i: number = 0; i < count; i++) { workers.push(safeWorker()); }
+      await Promise.all(workers);
+    };
+    // 第一轮：常规源（15s 超时上限），不碰 75s/90s 长尾
+    await runBatch(fastKeys);
+    if (this.scanGeneration !== generation) { return; }
+    // 第一轮已拿到可用源时先落白名单与最快源，用户不必等长尾第二轮结束即可使用
+    if (!isSupplement && longTailKeys.length > 0 && okKeys.length > 0) {
+      const interimCfg = getApiConfig();
+      const interimValid: string[] = okKeys.slice();
+      for (const wk of interimCfg.getSourceWhitelist()) {
+        if (interimValid.indexOf(wk) < 0) { interimValid.push(wk); }
+      }
+      await interimCfg.setSourceWhitelist(interimValid);
+      let fastest: string = okKeys[0];
+      let fastestMs: number = sourceCostMs.get(fastest) ?? Number.MAX_SAFE_INTEGER;
+      for (const k of okKeys) {
+        const c: number = sourceCostMs.get(k) ?? Number.MAX_SAFE_INTEGER;
+        if (c < fastestMs) { fastest = k; fastestMs = c; }
+      }
+      if (!interimCfg.isHomeSourceUserPicked()) {
+        await interimCfg.setHomeSource(fastest, false);
+        this.currentSourceKey = fastest;
+      } else {
+        this.currentSourceKey = interimCfg.getHomeSourceKey();
+      }
+      this.sourceList = interimCfg.getSources();
+      this.refreshStatusListNow();
+      this.statusStage = '正在检测重引擎源';
+      hilog.info(0x0001, 'YSC', 'scanKeys: fast batch done ok=%{public}d, pending long-tail=%{public}d',
+        okKeys.length, longTailKeys.length);
+    }
+    // 第二轮：csp_ / py 长尾源，独占全部加权槽
+    await runBatch(longTailKeys);
     if (this.scanGeneration !== generation) { return; } // 配置已重载，丢弃旧扫描结果
     if (!isSupplement) {
       this.statusBusy = false;
