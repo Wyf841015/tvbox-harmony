@@ -1,5 +1,12 @@
 package hiker;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -13,15 +20,19 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.GZIPInputStream;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * 受限 Java API 兼容层（D3 安全沙箱）：
@@ -46,6 +57,140 @@ public final class HikerJavaCompat {
             : new LinkedHashMap<String, Object>();
         try {
             switch (op) {
+                case "base64Encode":
+                    return java.util.Base64.getEncoder().encodeToString(jsBytes(p.get("b")));
+                case "base64Decode": {
+                    String s = str(p.get("s")).trim();
+                    try {
+                        return bytesToJs(java.util.Base64.getDecoder().decode(s));
+                    } catch (Exception e) {
+                        try {
+                            return bytesToJs(java.util.Base64.getMimeDecoder().decode(s));
+                        } catch (Exception e2) {
+                            return bytesToJs(java.util.Base64.getUrlDecoder().decode(s));
+                        }
+                    }
+                }
+                case "gzip": {
+                    byte[] raw = jsBytes(p.get("b"));
+                    if (raw.length > HikerHttp.MAX_RESPONSE_BYTES) {
+                        throw new IllegalArgumentException("gzip 输入超限");
+                    }
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(raw))) {
+                        byte[] buf = new byte[8192];
+                        int n, total = 0;
+                        while ((n = gis.read(buf)) > 0) {
+                            total += n;
+                            if (total > HikerHttp.MAX_RESPONSE_BYTES) {
+                                throw new IllegalArgumentException("gzip 输出超限");
+                            }
+                            bos.write(buf, 0, n);
+                        }
+                    }
+                    return bytesToJs(bos.toByteArray());
+                }
+                case "cipher": {
+                    String alg = str(p.get("alg"));
+                    int mode = intOf(p.get("mode"), Cipher.DECRYPT_MODE);
+                    int cmode = mode == Cipher.ENCRYPT_MODE ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE;
+                    byte[] data = jsBytes(p.get("data"));
+                    String upper = alg.toUpperCase(Locale.ROOT);
+                    if (upper.startsWith("RSA")) {
+                        String jceAlg = upper.contains("OAEP") ? "RSA/ECB/OAEPWithSHA-1AndMGF1Padding"
+                            : "RSA/ECB/PKCS1Padding";
+                        byte[] der = hexBytes(str(p.get("pubDerHex")));
+                        if (der.length == 0) der = jsBytes(p.get("pub"));
+                        if (der.length == 0) throw new IllegalArgumentException("RSA 公钥为空");
+                        PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
+                        Cipher cipher = Cipher.getInstance(jceAlg);
+                        cipher.init(cmode, pub);
+                        return bytesToJs(cipher.doFinal(data));
+                    }
+                    if (upper.startsWith("AES")) {
+                        String jceAlg;
+                        if (upper.contains("GCM")) jceAlg = "AES/GCM/NoPadding";
+                        else if (upper.contains("CBC")) jceAlg = "AES/CBC/PKCS5Padding";
+                        else if (upper.contains("ECB")) jceAlg = "AES/ECB/PKCS5Padding";
+                        else throw new IllegalArgumentException("不支持的 AES 模式: " + alg);
+                        byte[] key = jsBytes(p.get("key"));
+                        if (key.length != 16 && key.length != 24 && key.length != 32) {
+                            throw new IllegalArgumentException("AES 密钥长度错误");
+                        }
+                        byte[] iv = jsBytes(p.get("iv"));
+                        Cipher cipher = Cipher.getInstance(jceAlg);
+                        if (jceAlg.contains("GCM")) {
+                            if (iv.length != 12) throw new IllegalArgumentException("AES-GCM IV 长度错误");
+                            cipher.init(cmode, new SecretKeySpec(key, "AES"),
+                                new GCMParameterSpec(intOf(p.get("tagLen"), 128), iv));
+                        } else if (jceAlg.contains("CBC")) {
+                            if (iv.length != 16) throw new IllegalArgumentException("AES-CBC IV 长度错误");
+                            cipher.init(cmode, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
+                        } else {
+                            cipher.init(cmode, new SecretKeySpec(key, "AES"));
+                        }
+                        return bytesToJs(cipher.doFinal(data));
+                    }
+                    throw new IllegalArgumentException("不支持的 Cipher 算法: " + alg);
+                }
+                case "httpBytes": {
+                    String url = str(p.get("url"));
+                    String lower = url.toLowerCase(Locale.ROOT);
+                    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                        throw new IllegalArgumentException("仅允许 http/https 网络请求");
+                    }
+                    String method = str(p.get("method"));
+                    if (method.isEmpty()) method = "GET";
+                    method = method.toUpperCase(Locale.ROOT);
+                    int timeout = Math.min(HikerHttp.MAX_TIMEOUT_MS, Math.max(1000, intOf(p.get("timeout"), 10000)));
+                    HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                    try {
+                        if (conn instanceof HttpsURLConnection) {
+                            ((HttpsURLConnection) conn).setSSLSocketFactory(HikerHttp.trustedSocketFactory());
+                        }
+                        conn.setRequestMethod(method);
+                        conn.setConnectTimeout(timeout);
+                        conn.setReadTimeout(timeout);
+                        conn.setInstanceFollowRedirects(true);
+                        if (p.get("headers") instanceof Map) {
+                            for (Map.Entry<?, ?> e : ((Map<?, ?>) p.get("headers")).entrySet()) {
+                                if (e.getKey() != null && e.getValue() != null) {
+                                    conn.setRequestProperty(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                                }
+                            }
+                        }
+                        byte[] reqBody = jsBytes(p.get("body"));
+                        if (reqBody.length > 0) {
+                            conn.setDoOutput(true);
+                            try (OutputStream os = conn.getOutputStream()) {
+                                os.write(reqBody);
+                            }
+                        }
+                        int status = conn.getResponseCode();
+                        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        if (is != null) {
+                            try (InputStream in = is) {
+                                byte[] buf = new byte[8192];
+                                int n, total = 0;
+                                while ((n = in.read(buf)) > 0) {
+                                    total += n;
+                                    if (total > HikerHttp.MAX_RESPONSE_BYTES) {
+                                        throw new IOException("response body exceeds limit");
+                                    }
+                                    bos.write(buf, 0, n);
+                                }
+                            }
+                        }
+                        Map<String, Object> out = new LinkedHashMap<String, Object>();
+                        out.put("status", Integer.valueOf(status));
+                        out.put("bodyHex", toHex(bos.toByteArray()));
+                        out.put("headers", conn.getHeaderFields());
+                        return out;
+                    } finally {
+                        conn.disconnect();
+                    }
+                }
                 case "randomBytes":
                     return bytesToJs(randomBytes(intOf(p.get("n"), 16)));
                 case "utf8Bytes":
@@ -156,6 +301,9 @@ public final class HikerJavaCompat {
                     if ("toBytes".equals(mode)) {
                         return bytesToJs(new java.math.BigInteger(str(p.get("a")), 16).toByteArray());
                     }
+                    if ("toDec".equals(mode)) {
+                        return new java.math.BigInteger(str(p.get("a")), 16).toString(10);
+                    }
                     if ("add".equals(mode) || "subtract".equals(mode) || "multiply".equals(mode)
                         || "mod".equals(mode) || "modPow".equals(mode)) {
                         java.math.BigInteger a = new java.math.BigInteger(str(p.get("a")), 16);
@@ -231,6 +379,17 @@ public final class HikerJavaCompat {
         }
         if (o instanceof String) return str(o).getBytes(StandardCharsets.UTF_8);
         return new byte[0];
+    }
+
+    private static String toHex(byte[] data) {
+        char[] hex = "0123456789abcdef".toCharArray();
+        char[] out = new char[data.length * 2];
+        for (int i = 0; i < data.length; i++) {
+            int u = data[i] & 0xff;
+            out[i * 2] = hex[u >> 4];
+            out[i * 2 + 1] = hex[u & 15];
+        }
+        return new String(out);
     }
 
     private static List<Integer> bytesToJs(byte[] data) {
