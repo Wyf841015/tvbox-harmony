@@ -602,4 +602,10 @@ REACH_SUMMARY ok=16 bad=1
 33 tasks in total: 18 executed, 15 up-to-date
 ```
 
-本轮 diff 为 4 个 ArkTS 文件、129 行新增 / 10 行删除。真机验收待设备接入（`hdc list targets` 当前返回 `[Empty]`）后执行。全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+本轮 diff 为 4 个 ArkTS 文件、129 行新增 / 10 行删除。
+
+#### D. 真机冒烟
+
+真机 `4DT0224C18033421` 接入后，`hdc install -r entry-default-signed.hap` 安装成功并启动 `com.wyf.tvbox`：配置恢复成功，`parseConfig: Hiker-only line key=hiker:068f845e7cc9da45 count=1`，首页加载 `hiker:068f845e7cc9da45`（河豚4K）与 mpv 子进程初始化正常，无崩溃。MINO 票根过期自动重试需用户在具体影片上复现 4805 场景后进一步确认（本次为自动化冒烟，未执行 UI 点播）。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
