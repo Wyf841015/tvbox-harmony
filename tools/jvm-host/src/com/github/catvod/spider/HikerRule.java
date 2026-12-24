@@ -1232,10 +1232,15 @@ public class HikerRule extends Spider {
     }
 
     private static String errorPlay(String msg) {
+        String text = msg == null ? "播放解析失败" : msg;
+        if (text.length() > 300) text = text.substring(0, 300);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
+        // 必须带 ok:false：JvmSpider.call 据此把真实解析错误抛给上层，
+        // 否则 playerContent 会把空 url 回退成原始 @lazyRule 交给播放器当本地文件打开。
+        out.put("ok", false);
         out.put("parse", 0);
         out.put("url", "");
-        out.put("error", msg == null ? "播放解析失败" : msg);
+        out.put("error", text);
         return GSON.toJson(out);
     }
 }

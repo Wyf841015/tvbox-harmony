@@ -36,6 +36,13 @@ function shortHash(s: string): string {
   return h.toString(16) + '_' + s.length.toString(16);
 }
 
+/** 海阔伪播放 ID：必须由 HikerRule 解析成直链，绝不能当文件/URL 交给播放器 */
+function isHikerRulePlayId(s: string): boolean {
+  return s.startsWith('@lazyRule=') || s.startsWith('@rule=') ||
+    s.startsWith('hiker://') || s.startsWith('.js:') || s.startsWith('js:') ||
+    s.startsWith('toast://') || s.startsWith('x5Rule://') || s.startsWith('webRule://');
+}
+
 /**
  * 全模块共享：同一 jar URL 的「下载→解压→dex2jar 转换」任务去重。
  * 12 并发扫描时大量 csp_ 源共享同一个顶层 spider jar，不去重会重复转换 12 次（内存爆）。
@@ -586,9 +593,16 @@ export class JvmSpider extends Spider {
   }
   async playerContent(flag: string, id: string): Promise<PlayInfo | null> {
     const r: string = await this.call('play', flag, id);
-    if (r.length === 0 || r.indexOf('"ok":false') >= 0) return super.playerContent(flag, id);
+    if (r.length === 0) throw new Error('播放解析返回空');
     try {
       const parsed: Record<string, Object> = JSON.parse(r) as Record<string, Object>;
+      // JVM 侧（尤其海阔 HikerRule）可能用 {"ok":false,"url":"","error":"..."} 表达解析失败，
+      // 必须把真实错误抛给上层，不能静默回退 super.playerContent 把原始 @lazyRule 交给播放器。
+      const errObj: Object | undefined = parsed['error'];
+      const errMsg: string = errObj !== undefined && errObj !== null ? String(errObj) : '';
+      if (errMsg.length > 0 && errMsg !== 'null') {
+        throw new Error(errMsg);
+      }
       // catvod 的 url 字段可能是字符串，也可能是 ["线路名","url",...] 数组（多清晰度）。
       // 之前 String(parsed['url']) 把数组强转成 "名,url,名,url" 拼接串，
       // 喂给 AVPlayer 就是非法 URL → 401 / mediaserver died。取第一条真实 url。
@@ -608,7 +622,13 @@ export class JvmSpider extends Spider {
           }
         }
       }
-      if (url.length === 0) return super.playerContent(flag, id);
+      if (url.length === 0) {
+        if (isHikerRulePlayId(id)) throw new Error('播放规则未解析出直链');
+        return super.playerContent(flag, id);
+      }
+      if (isHikerRulePlayId(url)) {
+        throw new Error('播放规则未解析出直链：' + url.substring(0, 80));
+      }
       const headers: Map<string, string> = new Map();
       const h = parsed['header'];
       if (h !== undefined && h !== null) {
@@ -630,7 +650,8 @@ export class JvmSpider extends Spider {
       if (this.jarPath.length > 0) registerProxyJar(this.siteKey, this.jarPath);
       const playableUrl: string = toLocalProxyUrl(url, this.siteKey);
       return { url: playableUrl, header: headers, parse: parse, jx: jx };
-    } catch (_e) {
+    } catch (e) {
+      if (isHikerRulePlayId(id)) throw new Error(formatError(e as Object));
       return super.playerContent(flag, id);
     }
   }

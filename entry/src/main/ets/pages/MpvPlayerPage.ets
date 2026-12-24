@@ -38,6 +38,7 @@ import { PageNav } from '../components/PageNav';
 import { BottomSheet } from '../components/BottomSheet';
 import { PlayerTrackOption, buildTrackLabel } from '../model/PlayerTrack';
 import { describeMpvError, isTransientMpvError } from '../utils/PlayerErrorUtil';
+import { readMpvEpisodesFile, MpvEpisodeLite } from '../utils/MpvLaunchPayload';
 import { MpvProgressControl, PlaybackProgressV2 } from '../components/PlayerProgressV2';
 import { PlaybackClock } from '../utils/PlaybackClock';
 import { loadDanmakuPrefs, DanmakuPrefs } from '../utils/PlayerPreferenceLoader';
@@ -85,6 +86,8 @@ interface MpvPlayerParams {
   pic?: string;
   resolved?: boolean;
   returnToApp?: boolean;
+  /** 超大 episodes 落盘路径（Want parcel 容量保护） */
+  episodesFile?: string;
   /** 默认播放速度，由系统播放器拉起 mpv 时透传 */
   speed?: number;
 }
@@ -664,7 +667,11 @@ struct MpvPlayerPage {
       this.resumeSec = p.resumeMs !== undefined ? p.resumeMs / 1000 : 0;
       this.hasResume = this.resumeSec > 0;
       this.resumeApplied = false;
-      this.episodes = p.episodes !== undefined ? p.episodes : [];
+      const fileEpisodes: MpvEpisodeLite[] | null = p.episodesFile !== undefined && p.episodesFile.length > 0
+        ? readMpvEpisodesFile(p.episodesFile) : null;
+      this.episodes = fileEpisodes !== null
+        ? fileEpisodes.map((e: MpvEpisodeLite): MpvEpisode => ({ name: e.name, url: e.url }))
+        : (p.episodes !== undefined ? p.episodes : []);
       this.episodeDS.setData(this.episodes);
       this.epIndex = p.epIndex !== undefined ? p.epIndex : 0;
       this.sourceKey = p.sourceKey !== undefined ? p.sourceKey : '';
@@ -745,6 +752,12 @@ struct MpvPlayerPage {
         }
       }
       if (seq !== this.playRequestSeq || this.disposed) { return; }
+      // 最终防线：解析后仍为海阔伪规则 ID 时不要交给 mpv 当文件名打开
+      if (playUrl.startsWith('@lazyRule=') || playUrl.startsWith('@rule=') ||
+          playUrl.startsWith('hiker://') || playUrl.startsWith('.js:') || playUrl.startsWith('js:')) {
+        this.showError('播放地址未解析成功，请重试或切换线路');
+        return;
+      }
       hilog.info(0x0001, 'MpvPlayerPage', 'mpv startup: parse=%{public}dms', Date.now() - parseStartAt);
       this.url = playUrl;
       this.headers = playHeaders;
@@ -889,6 +902,12 @@ struct MpvPlayerPage {
     // base64 网盘令牌或超长伪直链，必须在 mpv open 前换成真实 HTTP(S) 直链，
     // 否则 mpv 会当本地文件名打开并报 Filename too long。
     const seq: number = this.playRequestSeq;
+    if (url.startsWith('@lazyRule=') || url.startsWith('@rule=') ||
+        url.startsWith('hiker://') || url.startsWith('.js:') || url.startsWith('js:')) {
+      hilog.warn(0x0001, 'MpvPlayerPage', 'openMedia blocked unresolved hiker rule urlLen=%{public}d', url.length);
+      this.showError('播放地址未解析成功，请重试或切换线路');
+      return;
+    }
     let safeUrl: string = url;
     let safeHeaders: Map<string, string> = headers;
     let mediaUrl: string = url;

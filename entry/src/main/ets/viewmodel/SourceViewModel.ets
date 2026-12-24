@@ -543,6 +543,13 @@ export class SourceViewModel {
     const t0: number = Date.now();
     try {
       const info = await spider.playerContent(flag, id);
+      // 兜底防线：任何 spider 都不允许把未解析的海阔伪规则 ID 当成播放地址交给 mpv/AVPlayer，
+      // 否则播放器会报 Cannot open file '@lazyRule=...'，用户只看到「无法播放」而看不到真实原因。
+      if (info !== null && info.url.length > 0 && (info.url.startsWith('@lazyRule=') ||
+          info.url.startsWith('@rule=') || info.url.startsWith('hiker://') ||
+          info.url.startsWith('.js:') || info.url.startsWith('js:'))) {
+        throw new Error('播放规则未解析出直链（' + sourceKey + '），请重试或切换线路');
+      }
       // 统一播放地址规范化：部分源（如「快映|4K / 夸克原画」）返回 base64 JSON 网盘令牌而非直链，
       // 必须在离开 spider 层前换成真实 HTTP(S) 直链，否则 mpv 会把它当本地文件名报 Filename too long；
       // 同样拦截超过 MAX_PLAYBACK_URL_LEN 的伪直链，避免 AVPlayer / 本地代理 / 投屏被污染。
