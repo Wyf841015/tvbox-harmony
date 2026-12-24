@@ -321,12 +321,20 @@ public class HikerSession {
         if (extra instanceof Map) return (Map<String, Object>) extra;
         if (extra instanceof String) {
             String s = ((String) extra).trim();
-            if (s.startsWith("{")) {
+            if (s.startsWith("{") && s.endsWith("}")) {
+                String body = s.substring(1, s.length() - 1);
                 try {
                     Object parsed = LIST_GSON.fromJson(s, Object.class);
                     if (parsed instanceof Map) return (Map<String, Object>) parsed;
                 } catch (Exception ignored) {
                 }
+                // 兼容 normalizeItems 对 Map 做的 String.valueOf 结果：{k=v, cls=x}
+                Map<String, Object> fallback = new LinkedHashMap<String, Object>();
+                for (String pair : body.split(",")) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0) fallback.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
+                }
+                return fallback;
             }
         }
         return null;

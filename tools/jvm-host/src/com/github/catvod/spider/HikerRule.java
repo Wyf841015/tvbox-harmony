@@ -1,0 +1,699 @@
+package com.github.catvod.spider;
+
+import android.content.Context;
+import com.github.catvod.crawler.Spider;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import hiker.HikerApi;
+import hiker.HikerHttp;
+import hiker.HikerItem;
+import hiker.HikerProtocol;
+import hiker.HikerRuleParser;
+import hiker.HikerRuntime;
+import hiker.HikerSelector;
+import hiker.HikerSession;
+import hiker.HikerStore;
+import hiker.HikerUrl;
+import hiker.model.HikerRuleModel;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * C11/D1: 海阔视界规则 → TVBox/CatVod Spider 桥接。
+ *
+ * ArkTS 侧通过 `api = "csp_HikerRule"` 与 `ext = "hiker:v1;dir=<filesDir>;key=<key>"`
+ * 进入现有 `JvmSpider` 通道，最终由 `SpiderRunner.call("com.github.catvod.spider.HikerRule", ...)` 调度。
+ *
+ * 所有方法只产出合法 TVBox JSON，不向 SpiderRunner 抛异常（避免外层出现 "ok":false）。
+ * JS 执行严格走 HikerSandbox 白名单，规则内容来自独立 Hiker 目录，不触碰 config_json。
+ */
+public class HikerRule extends Spider {
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final int MAX_RULE_BYTES = 4 * 1024 * 1024;
+
+    private String ruleJson = "";
+    private HikerRuleModel model;
+    private String ruleKey = "";
+    private final HikerRuleParser.RuleLookup lookup = new HikerRuleParser.RuleLookup() {
+        @Override
+        public String findRuleJsonByTitle(String title) {
+            if (title == null || model == null || ruleJson.isEmpty()) return null;
+            String dn = model.getString("displayName", "");
+            if (title.equals(dn) || title.equals(model.getTitle())) return ruleJson;
+            return null;
+        }
+    };
+
+    public HikerRule() {
+    }
+
+    @Override
+    public void init(Context context) {
+        init(context, "");
+    }
+
+    @Override
+    public void init(Context context, String extend) {
+        HikerStore.install();
+        loadRule(context, extend);
+    }
+
+    @Override
+    public String getName() {
+        return model == null ? "HikerRule" : firstNonEmpty(model.getString("displayName", ""), model.getTitle(), "HikerRule");
+    }
+
+    private void loadRule(Context context, String extend) {
+        ruleJson = "";
+        model = null;
+        ruleKey = "";
+        String ext = extend == null ? "" : extend.trim();
+        if (ext.isEmpty()) return;
+        // 允许直接把规则 JSON 作为 ext（测试/调试用）
+        if (ext.startsWith("{")) {
+            setRuleJson(ext);
+            return;
+        }
+        String dir = "";
+        String key = "";
+        for (String part : ext.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            String k = part.substring(0, eq).trim();
+            String v = part.substring(eq + 1).trim();
+            if ("dir".equals(k)) dir = v;
+            else if ("key".equals(k)) key = v;
+        }
+        if (dir.isEmpty() && context != null) {
+            try {
+                File f = context.getFilesDir();
+                if (f != null) dir = f.getAbsolutePath();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!dir.isEmpty()) {
+            String root = dir.endsWith("/hiker") ? dir : dir + "/hiker";
+            HikerStore.setRootDir(root);
+            if (!key.isEmpty()) {
+                ruleKey = key;
+                String fileName = key.replaceFirst("^hiker:", "") + ".json";
+                File ruleFile = new File(new File(root, "rules"), fileName);
+                String text = readRuleFile(ruleFile);
+                if (text != null) {
+                    setRuleJson(text);
+                    return;
+                }
+            }
+            // 兼容旧约定：dir 直接指向规则所在目录
+            if (!key.isEmpty()) {
+                String text = readRuleFile(new File(dir, key.replaceFirst("^hiker:", "") + ".json"));
+                if (text != null) {
+                    setRuleJson(text);
+                    return;
+                }
+            }
+        }
+        // 兜底：ext 本身就是规则文本
+        if (ext.startsWith("{")) setRuleJson(ext);
+    }
+
+    private static String readRuleFile(File file) {
+        if (file == null || !file.isFile()) return null;
+        try {
+            if (file.length() > MAX_RULE_BYTES) return null;
+            InputStream in = new FileInputStream(file);
+            try {
+                byte[] buf = new byte[(int) file.length()];
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) break;
+                    off += n;
+                }
+                return new String(buf, 0, off, StandardCharsets.UTF_8);
+            } finally {
+                in.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void setRuleJson(String json) {
+        try {
+            model = new HikerRuleModel(json);
+            ruleJson = model.rawJson;
+        } catch (Exception e) {
+            model = null;
+            ruleJson = "";
+        }
+    }
+
+    private String paramsJson() {
+        return model == null ? "" : model.getString("params", "");
+    }
+
+    // ---------- home / category ----------
+
+    @Override
+    public String homeContent(boolean filter) {
+        if (model == null) return emptyHome();
+        try {
+            String[][] classes = classEntries();
+            String classUrl = classes.length > 0 ? classes[0][1] : "";
+            String url = HikerSelector.parsePageClassUrl(model.getUrl(), 1, classUrl, "", "", "", "");
+            runPreRule(url, "preHome");
+            List<HikerItem> items = runListRule(model.getFindRule(), url, "home", 1, "", "", classUrl, paramsJson());
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("class", classList(classes));
+            out.put("filters", new LinkedHashMap<String, Object>());
+            out.put("list", toVodList(items));
+            return GSON.toJson(out);
+        } catch (Exception e) {
+            return emptyHome();
+        }
+    }
+
+    @Override
+    public String homeVideoContent() {
+        return homeContent(false);
+    }
+
+    @Override
+    public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) {
+        int page = parseInt(pg, 1);
+        if (model == null) return emptyList(page);
+        try {
+            String[][] classes = classEntries();
+            String className = "";
+            String classUrl = "";
+            int idx = indexOfColumn(classes[1], tid == null ? "" : tid);
+            if (idx >= 0) {
+                classUrl = classes[1][idx];
+                className = classes[0][idx];
+            } else {
+                className = tid == null ? "" : tid;
+                classUrl = classes[1].length > 0 ? classes[1][Math.max(0, idx)] : className;
+            }
+            HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
+            String extClassUrl = firstNonEmpty(ext.get("cateId"));
+            if (!extClassUrl.isEmpty()) classUrl = extClassUrl;
+            String extClassName = firstNonEmpty(ext.get("className"), ext.get("cateName"));
+            if (!extClassName.isEmpty()) className = extClassName;
+            String yearUrl = firstNonEmpty(ext.get("year"), ext.get("fyyear"), ext.get("fyyear_url"));
+            String areaUrl = firstNonEmpty(ext.get("area"), ext.get("fyarea"), ext.get("fyarea_url"));
+            String sortUrl = firstNonEmpty(ext.get("by"), ext.get("sort"), ext.get("fysort"), ext.get("fysort_url"));
+
+            String url = HikerSelector.parsePageClassUrl(model.getUrl(), page, classUrl, yearUrl, areaUrl, sortUrl, "");
+            runPreRule(url, "preHome");
+            List<HikerItem> items = runListRule(model.getFindRule(), url, "home", page, "", className, classUrl, paramsJson());
+            return listJson(items, page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    // ---------- search ----------
+
+    @Override
+    public String searchContent(String key, boolean quick) {
+        return searchContent(key, quick, "1");
+    }
+
+    @Override
+    public String searchContent(String key, boolean quick, String pg) {
+        int page = parseInt(pg, 1);
+        if (model == null) return emptyList(page);
+        try {
+            String searchUrl = model.getSearchUrl();
+            String findRule = model.getSearchFind();
+            if (searchUrl.isEmpty() || findRule.isEmpty()) return emptyList(page);
+            String kw = key == null ? "" : key;
+            String encoded = searchUrl.trim().toLowerCase(Locale.ROOT).startsWith("hiker://")
+                ? kw : urlEncode(kw);
+            String url = searchUrl;
+            if (url.contains("**")) url = url.replace("**", encoded);
+            else if (url.contains("%%")) url = url.replace("%%", encoded);
+            url = HikerSelector.parsePageClassUrl(url, page, "", "", "", "", "");
+            runPreRule(url, "preEngine");
+            List<HikerItem> items = runListRule(findRule, url, "search", page, kw, "", "", paramsJson());
+            return listJson(items, page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    // ---------- detail ----------
+
+    @Override
+    public String detailContent(List<String> ids) {
+        if (model == null || ids == null || ids.isEmpty()) return emptyDetail();
+        try {
+            String raw = ids.get(0) == null ? "" : ids.get(0).trim();
+            if (raw.isEmpty()) return emptyDetail();
+            HikerUrl.RuleSplit split = HikerUrl.split(raw);
+            String base = HikerUrl.clearTag(split.url);
+            String paramsJson = paramsOfUrl(base);
+            List<HikerItem> items = new ArrayList<HikerItem>();
+            boolean handled = false;
+            String targetUrl = base;
+
+            if (!split.rule.isEmpty()) {
+                String rule = split.rule.trim();
+                if (rule.startsWith("js:")) {
+                    items = runJsRule(rule.substring(3), base, "home", 1, "", "", "", paramsJson);
+                    handled = true;
+                } else if (rule.startsWith("hiker://page/")) {
+                    items = runPageRule(rule, base, paramsJson);
+                    handled = true;
+                } else {
+                    items = runDetailRule(rule, base, paramsJson);
+                    handled = true;
+                }
+            } else if (!split.lazyRule.isEmpty()) {
+                String resolved = HikerRuleParser.resolveLazyRule(split.lazyRule, base, ruleJson, paramsJson);
+                if (resolved != null && !resolved.isEmpty() && !resolved.startsWith("error:")) {
+                    String clean = HikerUrl.clearTag(resolved);
+                    if (clean.startsWith("hiker://page/")) {
+                        items = runPageRule(clean, base, paramsJson);
+                        handled = true;
+                    } else if (HikerProtocol.HTTP.equals(HikerProtocol.classify(clean))
+                        && !HikerUrl.isVideoOrMusic(clean)
+                        && !firstNonEmpty(model.getDetailFindRule(), model.getSdetailFindRule()).isEmpty()) {
+                        targetUrl = clean;
+                        items = runDetailRule(firstNonEmpty(model.getDetailFindRule(), model.getSdetailFindRule()),
+                            targetUrl, paramsJson);
+                        handled = true;
+                    }
+                }
+            }
+            if (!handled) {
+                String rule = firstNonEmpty(model.getDetailFindRule(), model.getSdetailFindRule());
+                if (!rule.isEmpty() && !targetUrl.isEmpty()
+                    && (HikerProtocol.HTTP.equals(HikerProtocol.classify(targetUrl))
+                        || HikerProtocol.FILES.equals(HikerProtocol.classify(targetUrl)))) {
+                    items = runDetailRule(rule, targetUrl, paramsJson);
+                }
+            }
+            Map<String, Object> vod = toDetailVod(items, base, raw);
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            List<Map<String, Object>> one = new ArrayList<Map<String, Object>>();
+            one.add(vod);
+            out.put("list", one);
+            return GSON.toJson(out);
+        } catch (Exception e) {
+            return emptyDetail();
+        }
+    }
+
+    // ---------- player ----------
+
+    @Override
+    public String playerContent(String flag, String id, List<String> vipFlags) {
+        if (id == null || id.trim().isEmpty()) return errorPlay("播放地址为空");
+        try {
+            String raw = id.trim();
+            HikerUrl.RuleSplit split = HikerUrl.split(raw);
+            String base = HikerUrl.clearTag(split.url);
+            String paramsJson = paramsOfUrl(base);
+            String resolved = raw;
+            if (!split.lazyRule.isEmpty()) {
+                resolved = HikerRuleParser.resolveLazyRule(split.lazyRule, base, ruleJson, paramsJson);
+                if (resolved == null || resolved.trim().isEmpty()) return errorPlay("播放解析返回空");
+                if (resolved.startsWith("error:")) return errorPlay(resolved);
+                resolved = resolved.trim();
+            } else if (!split.rule.isEmpty()) {
+                // 播放链路里出现 @rule= 时不该二次跳详情，尝试按 lazyRule 语义执行
+                String r = split.rule.trim();
+                if (r.startsWith(".js:")) r = r.substring(4);
+                else if (r.startsWith("js:")) r = r.substring(3);
+                else return errorPlay("不支持的播放规则: " + r);
+                resolved = HikerRuleParser.resolveLazyRule(r, base, ruleJson, paramsJson);
+                if (resolved == null || resolved.trim().isEmpty()) return errorPlay("播放解析返回空");
+                resolved = resolved.trim();
+            }
+            return playJson(resolved);
+        } catch (Exception e) {
+            return errorPlay("播放解析失败: " + e.getMessage());
+        }
+    }
+
+    /** 把 lazyRule 的最终结果（直链 / ;{headers} / toast:// / JSON 多线路）转为 playerContent JSON */
+    private String playJson(String resolved) {
+        String s = resolved.trim();
+        if (s.startsWith("toast://")) return errorPlay(HikerProtocol.payload(s));
+        if (s.startsWith("{")) {
+            try {
+                Map<?, ?> obj = GSON.fromJson(s, Map.class);
+                Object urls = obj == null ? null : obj.get("urls");
+                if (urls instanceof List && !((List<?>) urls).isEmpty()) {
+                    s = String.valueOf(((List<?>) urls).get(0));
+                    Object headers = obj.get("headers");
+                    if (headers instanceof List && !((List<?>) headers).isEmpty()) {
+                        Object h0 = ((List<?>) headers).get(0);
+                        if (h0 instanceof Map) {
+                            Map<String, Object> out = new LinkedHashMap<String, Object>();
+                            out.put("parse", 0);
+                            out.put("url", HikerUrl.clearTag(HikerHttp.parseUrl(s).url));
+                            out.put("header", h0);
+                            return GSON.toJson(out);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        HikerHttp.UrlSpec spec = HikerHttp.parseUrl(s);
+        String url = HikerUrl.clearTag(spec.url);
+        if (url.startsWith("video://")) url = url.substring("video://".length());
+        if (url.startsWith("x5Play://")) url = url.substring("x5Play://".length());
+        if (url.isEmpty() || url.startsWith("hiker://empty")) return errorPlay("播放解析失败：未获取到直链");
+        if (url.startsWith("toast://")) return errorPlay(HikerProtocol.payload(url));
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("parse", 0);
+        out.put("url", url);
+        out.put("header", spec.headers);
+        return GSON.toJson(out);
+    }
+
+    // ---------- 规则执行辅助 ----------
+
+    private void runPreRule(String url, String type) {
+        try {
+            String pre = model.getPreRule();
+            if (pre == null || pre.trim().isEmpty()) return;
+            HikerRuleParser.runPreRule(ruleJson, url, type, paramsJson());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private List<HikerItem> runListRule(String ruleStr, String url, String type, int page, String keyword,
+                                        String className, String classUrl, String paramsJson) {
+        String rule = ruleStr == null ? "" : ruleStr.trim();
+        if (rule.isEmpty()) return new ArrayList<HikerItem>();
+        if (rule.startsWith("js:")) {
+            return runJsRule(rule.substring(3), url, type, page, keyword, className, classUrl, paramsJson);
+        }
+        String html = fetchPageHtml(url);
+        if ("search".equals(type)) {
+            return HikerRuleParser.parseSearch(rule, html, url, ruleJson, page, keyword, paramsJson);
+        }
+        return HikerRuleParser.parseList(rule, html, url, ruleJson, type, page, keyword,
+            className, classUrl, paramsJson, model.getColType(), false);
+    }
+
+    private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
+                                      String className, String classUrl, String paramsJson) {
+        String html = fetchPageHtml(url);
+        HikerRuntime rt = HikerRuleParser.runtime(ruleJson, url, type, String.valueOf(page), keyword,
+            className, classUrl, paramsJson, null);
+        rt.setRuleLookup(lookup);
+        rt.setResCode(html);
+        HikerSession session = rt.runScript(js);
+        if (session.hasError()) throw new IllegalStateException(session.getError());
+        List<Map<String, Object>> raw = new ArrayList<Map<String, Object>>();
+        List<Map<String, Object>> pre = HikerSession.normalizeItems(session.getPreResult(), "search".equals(type));
+        if (pre != null) raw.addAll(pre);
+        raw.addAll("search".equals(type) ? session.getSearchResults() : session.getHomeResults());
+        List<HikerItem> out = new ArrayList<HikerItem>();
+        for (Map<String, Object> m : raw) out.add(HikerItem.fromMap(m));
+        return out;
+    }
+
+    private List<HikerItem> runDetailRule(String rule, String url, String paramsJson) {
+        if (rule == null || rule.trim().isEmpty()) return new ArrayList<HikerItem>();
+        String r = rule.trim();
+        if (r.startsWith("js:")) {
+            return runJsRule(r.substring(3), url, "home", 1, "", "", "", paramsJson);
+        }
+        String html = fetchPageHtml(url);
+        return HikerRuleParser.parseDetail(r, html, url, ruleJson, paramsJson, model.getDetailColType());
+    }
+
+    private List<HikerItem> runPageRule(String pageUrl, String fallbackUrl, String paramsJson) {
+        HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, pageUrl, lookup);
+        String url = pr.url == null || pr.url.isEmpty() ? fallbackUrl : pr.url;
+        String rule = pr.rule == null ? "" : pr.rule.trim();
+        if (rule.startsWith("js:")) {
+            return runJsRule(rule.substring(3), url, "home", 1, "", "", "", paramsJson);
+        }
+        if (rule.isEmpty()) return new ArrayList<HikerItem>();
+        String html = fetchPageHtml(url);
+        return HikerRuleParser.parseDetail(rule, html, url, ruleJson, paramsJson,
+            pr.colType.isEmpty() ? model.getDetailColType() : pr.colType);
+    }
+
+    private static String fetchPageHtml(String url) {
+        if (url == null || url.trim().isEmpty()) return "";
+        String u = url.trim();
+        String c = HikerProtocol.classify(u);
+        if (!HikerProtocol.HTTP.equals(c) && !HikerProtocol.FILES.equals(c) && !HikerProtocol.ASSETS.equals(c)) {
+            return "";
+        }
+        try {
+            String html = HikerHttp.fetch(u, null);
+            return html == null ? "" : html;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // ---------- TVBox JSON 映射 ----------
+
+    private String[][] classEntries() {
+        String[] names = splitClasses(getString("class_name"));
+        String[] urls = splitClasses(getString("class_url"));
+        int n = Math.max(names.length, urls.length);
+        String[][] out = new String[n][2];
+        for (int i = 0; i < n; i++) {
+            out[i][0] = i < names.length ? names[i] : (i < urls.length ? urls[i] : String.valueOf(i + 1));
+            out[i][1] = i < urls.length ? urls[i] : out[i][0];
+        }
+        return out;
+    }
+
+    private static String[] splitClasses(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return new String[0];
+        String[] parts = raw.split("&", -1);
+        List<String> out = new ArrayList<String>();
+        for (String p : parts) {
+            String t = p.trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    private static List<Map<String, Object>> classList(String[][] classes) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (String[] c : classes) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("type_id", c[1]);
+            m.put("type_name", c[0]);
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static List<Map<String, Object>> toVodList(List<HikerItem> items) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (items == null) return out;
+        for (HikerItem it : items) {
+            if (it == null) continue;
+            String id = it.url == null ? "" : it.url.trim();
+            if (id.isEmpty()) continue;
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("vod_id", id);
+            m.put("vod_name", it.title == null ? "" : it.title);
+            m.put("vod_pic", "*".equals(it.pic) ? "" : (it.pic == null ? "" : it.pic));
+            m.put("vod_remarks", it.desc == null ? "" : it.desc);
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** 把海阔详情页的多组件列表映射为单条 TVBox detail VOD（含线路与集数） */
+    private Map<String, Object> toDetailVod(List<HikerItem> items, String baseId, String rawId) {
+        String name = "";
+        String pic = "";
+        String content = "";
+        String remarks = "";
+        List<HikerItem> playCandidates = new ArrayList<HikerItem>();
+        for (HikerItem it : items) {
+            if (it == null) continue;
+            String ct = lower(it.colType);
+            if (name.isEmpty() && ct.startsWith("movie_") && !it.title.isEmpty()) {
+                name = it.title;
+                pic = "*".equals(it.pic) ? "" : it.pic;
+                remarks = it.desc;
+                content = it.content.isEmpty() ? it.desc : it.content;
+            }
+            String u = it.url == null ? "" : it.url.trim();
+            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
+                || ct.equals("pic_1_full")) continue;
+            if (u.contains("@lazyRule=") || u.contains("@rule=")
+                || HikerUrl.isVideoOrMusic(u)
+                || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
+                playCandidates.add(it);
+            }
+        }
+        if (name.isEmpty()) {
+            for (HikerItem it : items) {
+                if (it != null && !it.title.isEmpty()) {
+                    name = it.title;
+                    pic = "*".equals(it.pic) ? "" : it.pic;
+                    remarks = it.desc;
+                    content = it.content.isEmpty() ? it.desc : it.content;
+                    break;
+                }
+            }
+        }
+        if (name.isEmpty() && model != null) name = getName();
+
+        // 同一 extra.cls 的连续条目通常是当前线路的选集列表；优先取数量最多的一组
+        Map<String, List<HikerItem>> byCls = new LinkedHashMap<String, List<HikerItem>>();
+        for (HikerItem it : playCandidates) {
+            String cls = HikerSession.itemCls(it.toMap());
+            if (cls.isEmpty()) continue;
+            List<HikerItem> g = byCls.get(cls);
+            if (g == null) {
+                g = new ArrayList<HikerItem>();
+                byCls.put(cls, g);
+            }
+            g.add(it);
+        }
+        List<HikerItem> chosen = null;
+        int best = 1;
+        for (List<HikerItem> g : byCls.values()) {
+            if (g.size() >= best) {
+                chosen = g;
+                best = g.size();
+            }
+        }
+        if (chosen == null) chosen = playCandidates;
+
+        StringBuilder playFrom = new StringBuilder();
+        StringBuilder playUrl = new StringBuilder();
+        int count = 0;
+        for (HikerItem it : chosen) {
+            String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
+            if (u.isEmpty()) continue;
+            String title = it.title == null ? "" : it.title.replace("$", " ").replace("#", " ");
+            if (title.isEmpty()) title = "第" + (count + 1) + "集";
+            if (count > 0) playUrl.append('#');
+            playUrl.append(title).append('$').append(u);
+            count++;
+        }
+        // 无选集但详情 id 本身可播时提供单集，避免 TVBox 详情页空播放
+        if (count == 0 && isPlayable(baseId)) {
+            playUrl.append("播放$").append(rawId);
+            count = 1;
+        }
+        if (count > 0) playFrom.append("默认");
+
+        Map<String, Object> vod = new LinkedHashMap<String, Object>();
+        vod.put("vod_id", rawId);
+        vod.put("vod_name", name);
+        vod.put("vod_pic", pic);
+        vod.put("vod_content", content);
+        vod.put("vod_remarks", remarks);
+        vod.put("vod_play_from", playFrom.toString());
+        vod.put("vod_play_url", playUrl.toString());
+        return vod;
+    }
+
+    // ---------- helpers ----------
+
+    private String getString(String key) {
+        return model == null ? "" : model.getString(key, "");
+    }
+
+    private static String paramsOfUrl(String url) {
+        Map<String, String> p = HikerApi.parseParams(url);
+        return p.isEmpty() ? "" : GSON.toJson(p);
+    }
+
+    private static boolean isPlayable(String url) {
+        if (url == null || url.isEmpty()) return false;
+        String c = HikerProtocol.classify(url);
+        return HikerProtocol.HTTP.equals(c) && HikerUrl.isVideoOrMusic(url);
+    }
+
+    private static String urlEncode(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    private static int parseInt(String s, int def) {
+        if (s == null) return def;
+        try {
+            int v = Integer.parseInt(s.trim());
+            return v > 0 ? v : def;
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private static int indexOfColumn(String[] arr, String value) {
+        if (arr == null || value == null) return -1;
+        for (int i = 0; i < arr.length; i++) {
+            if (value.equals(arr[i])) return i;
+        }
+        return -1;
+    }
+
+    private static String firstNonEmpty(String... vals) {
+        for (String v : vals) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    private static String lower(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT);
+    }
+
+    private static String emptyHome() {
+        return "{\"class\":[],\"filters\":{},\"list\":[]}";
+    }
+
+    private static String emptyList(int page) {
+        return "{\"page\":" + page + ",\"pagecount\":0,\"limit\":20,\"total\":0,\"list\":[]}";
+    }
+
+    private static String listJson(List<HikerItem> items, int page) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        List<Map<String, Object>> list = toVodList(items);
+        out.put("page", page);
+        out.put("pagecount", list.isEmpty() ? 0 : 9999);
+        out.put("limit", 20);
+        out.put("total", list.size());
+        out.put("list", list);
+        return GSON.toJson(out);
+    }
+
+    private static String emptyDetail() {
+        return "{\"list\":[]}";
+    }
+
+    private static String errorPlay(String msg) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("parse", 0);
+        out.put("url", "");
+        out.put("error", msg == null ? "播放解析失败" : msg);
+        return GSON.toJson(out);
+    }
+}

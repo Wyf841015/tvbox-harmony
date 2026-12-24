@@ -349,6 +349,7 @@ public class HikerRuntime {
     private String classUrl = "";
     private String paramsJson = "";
     private String input = null;
+    private String resCode = null;
     private String callbackKey = UUID.randomUUID().toString();
     private String ticket = UUID.randomUUID().toString();
     private int timeoutMs = HikerSandbox.DEFAULT_TIMEOUT_MS;
@@ -408,6 +409,12 @@ public class HikerRuntime {
         return this;
     }
 
+    /** C11: 只设置 getResCode() 返回值（页面 HTML），不注入 input 变量（与海阔 parseHome 一致） */
+    public HikerRuntime setResCode(String resCode) {
+        this.resCode = resCode;
+        return this;
+    }
+
     public HikerRuntime setCallbackKey(String callbackKey) {
         if (callbackKey != null && !callbackKey.isEmpty()) this.callbackKey = callbackKey;
         return this;
@@ -431,7 +438,8 @@ public class HikerRuntime {
         HikerStore.install();
         session = new HikerSession();
         api = new HikerApi(session, ruleJson, ruleLookup);
-        if (input != null) session.putResCode(callbackKey, input);
+        if (resCode != null) session.putResCode(callbackKey, resCode);
+        else if (input != null) session.putResCode(callbackKey, input);
         final String script = buildScript(js);
         try {
             HikerSandbox.runInContext((cx, global) -> {
@@ -450,7 +458,8 @@ public class HikerRuntime {
         HikerStore.install();
         session = new HikerSession();
         api = new HikerApi(session, ruleJson, ruleLookup);
-        if (input != null) session.putResCode(callbackKey, input);
+        if (resCode != null) session.putResCode(callbackKey, resCode);
+        else if (input != null) session.putResCode(callbackKey, input);
         final String script = buildScript(js);
         final String[] holder = new String[1];
         try {
