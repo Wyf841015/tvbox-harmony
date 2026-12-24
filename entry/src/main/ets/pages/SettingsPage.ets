@@ -46,7 +46,7 @@ import { deviceScanCapacity, engineWeightForApi, weightedSortKeys, WeightedSlotP
 import { setDetectMode, resetHostBreakers, policySummary } from '../utils/SourceNetPolicy';
 import {
   ConfigLine, LineScanRecord, loadConfigLines, saveConfigLines, defaultLineName, createConfigLine,
-  detectConfigLineKind, getActiveHikerKey, getActiveLineKind, lineKindLabel, setActiveLine,
+  detectConfigLineKind, normalizeConfigAddress, getActiveHikerKey, getActiveLineKind, lineKindLabel, setActiveLine,
   LINE_KIND_AUTO, LINE_KIND_CATVOD, LINE_KIND_HIKER, LINE_KIND_TVBOX,
   loadLineScanRecords, getLineScanRecord, putLineScanRecord, deleteLineScanRecord,
   loadSiteCooldowns, saveSiteCooldowns, formatScanTime, formatScanAge
@@ -1103,7 +1103,7 @@ struct SettingsPage {
   }
 
   private getConfigUrlLines(): string[] {
-    const parts: string[] = this.inputConfigUrl.split('\n');
+    const parts: string[] = normalizeConfigAddress(this.inputConfigUrl).split('\n');
     const urls: string[] = [];
     for (const p of parts) {
       const t: string = p.trim();
@@ -1704,7 +1704,7 @@ struct SettingsPage {
 
   /** 输入即时校验：返回提示文字；空串表示看起来正常 */
   private validateConfigInput(raw: string): string {
-    const parts: string[] = raw.split('\n').map((s: string): string => s.trim()).filter((s: string): boolean => s.length > 0);
+    const parts: string[] = normalizeConfigAddress(raw).split('\n').map((s: string): string => s.trim()).filter((s: string): boolean => s.length > 0);
     if (parts.length === 0) return '';
     if (parts.length > 10) return '最多 10 条地址，当前 ' + parts.length + ' 条';
     for (let i = 0; i < parts.length; i++) {
@@ -1800,7 +1800,10 @@ struct SettingsPage {
     const tPageStart: number = Date.now();
     this.scanGeneration++; // 换配置：让正在跑的旧扫描 worker 退出，不写回覆盖新配置
     if (this.scanTimerId >= 0) { clearTimeout(this.scanTimerId); this.scanTimerId = -1; }
-    const raw: string = (explicitUrl !== undefined ? explicitUrl : this.inputConfigUrl);
+    const rawInput: string = (explicitUrl !== undefined ? explicitUrl : this.inputConfigUrl);
+    const raw: string = normalizeConfigAddress(rawInput);
+    // 两行式云口令（第二行「小程序：xxx」）自动去掉说明行，输入框与解析记录只保留第一行
+    if (explicitUrl === undefined && raw !== rawInput) this.inputConfigUrl = raw;
     // 按换行拆分为多个配置地址
     const rawParts: string[] = raw.split('\n');
     const urls: string[] = [];
@@ -2256,16 +2259,17 @@ struct SettingsPage {
 
   /** 统一解析海阔输入：云口令 / base64 口令 / rule.json / 已导入的 hiker:<key> */
   private async importHikerInput(text: string): Promise<HikerImportResult> {
-    if (/^云[56]oooole\//i.test(text)) return await importHikerCloudCode(text);
-    if (/^hiker:[0-9a-f]{16}$/i.test(text)) {
+    const input: string = normalizeConfigAddress(text);
+    if (/^云[56]oooole\//i.test(input)) return await importHikerCloudCode(input);
+    if (/^hiker:[0-9a-f]{16}$/i.test(input)) {
       const found: HikerIndexEntry | undefined = loadHikerIndex().find(
-        (e: HikerIndexEntry): boolean => e.key === text.toLowerCase());
+        (e: HikerIndexEntry): boolean => e.key === input.toLowerCase());
       if (found === undefined) {
         return { ok: false, imported: [], skipped: 0, error: '未找到该海阔规则，请先导入云口令或 rule.json' };
       }
       return { ok: true, imported: [found.name], keys: [found.key], skipped: 0, error: '' };
     }
-    return importHikerRuleText(text);
+    return importHikerRuleText(input);
   }
 
   /** 激活独立海阔线路：仅呈现该规则源，不与 TVBox / 猫源混合 */

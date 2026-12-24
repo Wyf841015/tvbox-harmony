@@ -114,9 +114,43 @@ export function defaultLineName(url: string): string {
   return last.length > 0 ? last : (parts.length >= 2 ? parts[parts.length - 2] : '未命名线路');
 }
 
+/** 说明性标题行：小程序：xxx、名称：xxx 等（分享文本整段粘贴时常跟在口令下一行） */
+function isConfigCaptionLine(line: string): boolean {
+  return /^(小程序|名称|备注|说明|标题|包名|来源|分组|频道)\s*[:：]/i.test(line);
+}
+
+/** 粗判是否像一条真实配置地址/口令，用于区分说明文字 */
+function looksLikeConfigAddress(line: string): boolean {
+  return line.startsWith('{') || line.startsWith('[')
+    || line.indexOf('://') >= 0 || /^云[56]oooole\//i.test(line)
+    || line.indexOf('￥') >= 0 || /^hiker:/i.test(line);
+}
+
+/**
+ * 规范化用户粘贴的配置地址：剔除「小程序：xxx」等说明行。
+ * 海阔两行式口令（第一行云口令、第二行小程序名称）只保留第一行做解析与记录。
+ * 多行 TVBox / 猫源配置地址不受影响。
+ */
+export function normalizeConfigAddress(raw: string): string {
+  const src: string = raw === undefined || raw === null ? '' : raw;
+  const lines: string[] = src.split(/\r?\n/).map((s: string): string => s.trim())
+    .filter((s: string): boolean => s.length > 0);
+  if (lines.length === 0) return '';
+  const first: string = lines[0];
+  const firstIsHiker: boolean = detectConfigLineKind(first) === LINE_KIND_HIKER;
+  const kept: string[] = [first];
+  for (let i = 1; i < lines.length; i++) {
+    const t: string = lines[i];
+    if (isConfigCaptionLine(t)) continue;
+    if (firstIsHiker && !looksLikeConfigAddress(t)) continue;
+    kept.push(t);
+  }
+  return kept.join('\n');
+}
+
 /** 构造一条线路：显式类型优先，否则按地址形态推断 */
 export function createConfigLine(url: string, customName?: string, kind?: string): ConfigLine {
-  const u: string = url.trim();
+  const u: string = normalizeConfigAddress(url);
   const nm: string = customName !== undefined ? customName.trim() : '';
   let k: string = kind !== undefined ? kind.trim() : '';
   if (k === LINE_KIND_AUTO || (k !== LINE_KIND_CATVOD && k !== LINE_KIND_HIKER)) {

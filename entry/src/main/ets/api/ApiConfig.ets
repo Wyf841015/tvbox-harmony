@@ -34,7 +34,7 @@ import { KeyedMutex } from '../utils/KeyedMutex';
 import { DataCache } from '../utils/DataCache';
 import { isHikerApi, isHikerRulesEnabledSync, loadHikerSourceBeans } from '../utils/HikerRuleStore';
 import {
-  detectConfigLineKind, getActiveHikerKey, getActiveLineKind, LINE_KIND_CATVOD,
+  detectConfigLineKind, normalizeConfigAddress, getActiveHikerKey, getActiveLineKind, LINE_KIND_CATVOD,
   LINE_KIND_HIKER, LINE_KIND_TVBOX, loadConfigLines, setActiveLine
 } from '../utils/ConfigLineStore';
 
@@ -624,7 +624,7 @@ export class ApiConfig {
     const tLoadStart: number = Date.now();
     try {
       let jsonStr = '';
-      const url = configUrlStr.trim();
+      const url = normalizeConfigAddress(configUrlStr);
       await this.prepareRuntimeForConfig(url);
 
       if (url.startsWith('{') || url.startsWith('[')) {

@@ -20,6 +20,7 @@ import zlib from '@ohos.zlib';
 import http from '@ohos.net.http';
 import { common } from '@kit.AbilityKit';
 import { PreferencesUtil, getInjectedContext } from './PreferencesUtil';
+import { normalizeConfigAddress } from './ConfigLineStore';
 import { emptySource, SourceBean } from '../model/SourceBean';
 
 /** 默认关闭：未显式开启前，所有既有行为与 0.10.1 完全一致 */
@@ -414,12 +415,13 @@ async function fetchHikerUrlPayload(url: string): Promise<string> {
 /** 云口令一键导入：云6oooole/xxxxxx/<id> 或手册 §08 各类 ￥xxx￥ 口令 */
 export async function importHikerCloudCode(code: string): Promise<HikerImportResult> {
   try {
-    const id: string = parseHikerCloudCode(code);
+    const clean: string = normalizeConfigAddress(code);
+    const id: string = parseHikerCloudCode(clean);
     let payload: string = '';
     if (id.length > 0) {
       payload = await fetchHikerCloudPayload(id);
     } else {
-      const proto: HikerImportProtocol = detectHikerImportProtocol(code);
+      const proto: HikerImportProtocol = detectHikerImportProtocol(clean);
       if (proto.kind === '@import=js:') {
         return { ok: false, imported: [], skipped: 0, error: '@import=js: 需经沙箱执行；已拒绝在宿主直接执行任意 JS' };
       }
