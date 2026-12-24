@@ -750,3 +750,25 @@ PlayChainGapProbe json+x5Play / json+headers / json+hikerFiles / json+concat / j
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
 
 补充防线：`playJson()` / `playConcat()` 新增 `isHtmlPageUrl()`，对规则播放函数常见的 `.html/.htm/.shtml` 播放页回落显式返回 `播放解析结果是网页而非视频直链`，不再把网页地址交给播放器；`PlayChainGapProbe` 两条 HTML 用例均正确拒绝。
+
+
+### §8.23 独播库（`psbc8xpsd8hotyck`）`hiker://empty?s=` 详情入口修复
+
+云口令 `psbc8xpsd8hotyck` 解码后规则标题「独播库」，列表项详情入口为 `hiker://empty?s=%2Fvoddetail%2F152693`（参数 `s` 由 `detail_find_rule` 的 JS 通过 `getParam('s')` 读取，`detail_find_rule` 为 `js:function dbkU(s){...}`）。
+
+复现：`DbkProbe` 执行 `homeContent(true)` 返回 `classes=4 / list=48`，但 `detailContent(["hiker://empty?s=%2Fvoddetail%2F152693"])` 返回 `__hiker_error="detail items empty:  / "`，即「获取不到详情」。根因是 `HikerRule.detailContent()` 的兜底分支仅允许 `targetUrl` 协议为 HTTP 或 FILES 才执行 `detail_find_rule`，把 `hiker://empty` 这类带查询参数的 JS 详情入口直接跳过。
+
+修复：`detailContent()` 兜底分支增加 `(HikerProtocol.EMPTY.equals(proto) && jsDetail)` 条件，仅对 `js:` / `.js:` 详情规则放行 `hiker://empty`；`runJsRule()` 中 `fetchPageHtml()` 对非 HTTP 直接返回空串，不产生无效网络请求，且 `MY_URL` 正确设为 `hiker://empty?s=...`，`getParam('s')` 与 `decodeURIComponent()` 可正常取值。同时在 `stripHtmlTitle()` 增加成对引号剥离，兼容上游把片名做成 JSON 字符串字面量的情况。
+
+回归：
+
+```text
+DbkProbe          HOME classes=4 list=48；DETAIL err=none；VOD name=像风一样自由 from=默认；EPISODES=1
+                  PLAY={"parse":0,"url":"https://vid.dbokutv.com/.../chunklist.m3u8","header":{}}
+PlayChainProbe    PROBE_SUMMARY pass=19 fail=0
+PlayChainGapProbe JSON 组合 6 项全转为可播地址；HTML 回落 2 项正确拒绝
+FrhEpisodeProbe   EPISODES=12 / 第01集…第12集 / EPISODE_HTML=false
+9 套离线单测      ALL PASS；RhinoProbe 正常
+```
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。

@@ -1145,6 +1145,14 @@ public class HikerRule extends Spider {
             .replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&#39;", "'")
             .replaceAll("\\s+", " ").trim();
+        // 部分上游把片名做成 JSON 字符串字面量（如 "像风一样自由"），成对引号应剥离
+        if (s.length() >= 2) {
+            char a = s.charAt(0);
+            char b = s.charAt(s.length() - 1);
+            if ((a == '"' && b == '"') || (a == '\'' && b == '\'') || (a == '“' && b == '”')) {
+                s = s.substring(1, s.length() - 1).trim();
+            }
+        }
         return s;
     }
 
@@ -1245,10 +1253,16 @@ public class HikerRule extends Spider {
             }
             if (!handled) {
                 String rule = firstNonEmpty(model.getDetailFindRule(), model.getSdetailFindRule());
-                if (!rule.isEmpty() && !targetUrl.isEmpty()
-                    && (HikerProtocol.HTTP.equals(HikerProtocol.classify(targetUrl))
-                        || HikerProtocol.FILES.equals(HikerProtocol.classify(targetUrl)))) {
-                    items = runDetailRule(rule, targetUrl, paramsJson);
+                if (!rule.isEmpty() && !targetUrl.isEmpty()) {
+                    String proto = HikerProtocol.classify(targetUrl);
+                    boolean jsDetail = rule.startsWith("js:") || rule.startsWith(".js:");
+                    // 小程序式规则常把详情入口写成 hiker://empty?s=<id>（参数由 JS 规则用 getParam 读取），
+                    // 这类 URL 不是 HTTP 直链，但 js: 详情规则仍应以 MY_URL=targetUrl 执行。
+                    if (HikerProtocol.HTTP.equals(proto)
+                        || HikerProtocol.FILES.equals(proto)
+                        || (HikerProtocol.EMPTY.equals(proto) && jsDetail)) {
+                        items = runDetailRule(rule, targetUrl, paramsJson);
+                    }
                 }
             }
             Map<String, Object> vod = toDetailVod(items, base, raw);
