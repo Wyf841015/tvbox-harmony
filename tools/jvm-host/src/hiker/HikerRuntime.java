@@ -440,6 +440,23 @@ public class HikerRuntime {
 
     private static volatile String pluginCache;
 
+    static {
+        // 手册 §14/§15：URL path/query 与 header 值中的 .js: 在沙箱内按 input 求值
+        HikerHttp.setJsEval(new HikerHttp.JsEval() {
+            @Override
+            public String eval(String js, String input) {
+                try {
+                    return new HikerRuntime()
+                        .setType("eval")
+                        .setInput(input == null ? "" : input)
+                        .evalJs(js);
+                } catch (Exception ignored) {
+                    return null;
+                }
+            }
+        });
+    }
+
     private String ruleJson = "{}";
     private String url = "";
     private String type = "home";

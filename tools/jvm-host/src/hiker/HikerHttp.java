@@ -5,25 +5,35 @@ import com.google.gson.GsonBuilder;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * C4: Hiker 网络 API 的纯 JVM 实现（JDK HttpURLConnection）。
@@ -51,10 +61,62 @@ public final class HikerHttp {
 
     private static volatile ResourceReader resourceReader;
 
+    /** 手册 §01.8/§01.9：链接参数与 header 值的 `.js:` 求值钩子（由 HikerRuntime 注入沙箱执行器） */
+    public interface JsEval {
+        String eval(String js, String input);
+    }
+
+    private static volatile JsEval jsEval;
+    private static final Map<String, String> DNS_MAP = new ConcurrentHashMap<String, String>();
+
     private HikerHttp() {}
 
     public static void setResourceReader(ResourceReader reader) {
         resourceReader = reader;
+    }
+
+    public static void setJsEval(JsEval eval) {
+        jsEval = eval;
+    }
+
+    /** 手册 §06：registerDNS({'a.com': '1.1.1.1 2.2.2.2'})，支持 .domain 后缀半匹配 */
+    public static void registerDns(Map<String, String> rules) {
+        if (rules == null) return;
+        for (Map.Entry<String, String> e : rules.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) continue;
+            String k = e.getKey().trim().toLowerCase(Locale.ROOT);
+            String v = e.getValue().trim();
+            if (!k.isEmpty() && !v.isEmpty()) DNS_MAP.put(k, v);
+        }
+    }
+
+    public static String registeredDns(String host) {
+        if (host == null) return "";
+        String h = host.toLowerCase(Locale.ROOT);
+        String exact = DNS_MAP.get(h);
+        if (exact != null) return exact;
+        for (Map.Entry<String, String> e : DNS_MAP.entrySet()) {
+            String k = e.getKey();
+            if (k.startsWith(".") && (h.equals(k.substring(1)) || h.endsWith(k))) return e.getValue();
+        }
+        return "";
+    }
+
+    /** 检测 IP 可达性（手册 §06.7 ipping / findReachableIP） */
+    public static boolean ipReachable(String ip, int timeoutMs) {
+        if (ip == null || ip.trim().isEmpty()) return false;
+        int t = timeoutMs > 0 ? Math.min(timeoutMs, 10000) : 3000;
+        try {
+            java.net.Socket s = new java.net.Socket();
+            try {
+                s.connect(new InetSocketAddress(ip.trim(), 80), t);
+                return true;
+            } finally {
+                try { s.close(); } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static String fetch(String url, Map<String, Object> options) {
@@ -160,6 +222,7 @@ public final class HikerHttp {
         boolean withStatusCode = boolOpt(op, "withStatusCode", false);
         boolean redirect = boolOpt(op, "redirect", true);
         boolean toHex = boolOpt(op, "toHex", false);
+        boolean rejectCoding = boolOpt(op, "rejectCoding", false);
         int timeout = intOpt(op, "timeout", DEFAULT_TIMEOUT_MS);
         if (timeout <= 0) timeout = DEFAULT_TIMEOUT_MS;
         if (timeout > MAX_TIMEOUT_MS) timeout = MAX_TIMEOUT_MS;
@@ -184,10 +247,22 @@ public final class HikerHttp {
         }
 
         UrlSpec spec = parseUrl(raw);
+        String targetUrl = spec.url;
         Map<String, String> headers = new LinkedHashMap<String, String>();
         headers.putAll(spec.headers);
         Map<String, String> optHeaders = headersOpt(op);
         if (optHeaders != null) headers.putAll(optHeaders);
+
+        // 手册 §76：Cookie 值设为 #noCookie# 时禁止携带任何 Cookie
+        boolean noCookie = false;
+        Iterator<Map.Entry<String, String>> hit = headers.entrySet().iterator();
+        while (hit.hasNext()) {
+            Map.Entry<String, String> he = hit.next();
+            if ("#noCookie#".equals(he.getValue())) {
+                if ("cookie".equalsIgnoreCase(he.getKey())) noCookie = true;
+                hit.remove();
+            }
+        }
 
         String method = optStr(op, "method");
         if (method == null || method.isEmpty()) method = spec.method;
@@ -209,7 +284,8 @@ public final class HikerHttp {
                 String t = bodyText.trim();
                 if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
                     jsonBody = true;
-                } else if (t.contains("=") && !"GET".equals(method) && !"HEAD".equals(method)) {
+                } else if (t.contains("=") && !"GET".equals(method) && !"HEAD".equals(method)
+                    && !rejectCoding) {
                     bodyText = encodeForm(bodyText, charset == null ? "UTF-8" : charset);
                 }
             } else if (bodyObj instanceof Map) {
@@ -227,10 +303,25 @@ public final class HikerHttp {
         }
         if ("POST".equals(method) && bodyText == null) bodyText = "";
 
+        // 手册 §01.7：POST 请求可通过 URL 中的 JsonBody=... 直接传 JSON 参数
+        if ("POST".equals(method) && targetUrl.contains("JsonBody=")) {
+            int jb = targetUrl.indexOf("JsonBody=");
+            String rest = targetUrl.substring(jb + "JsonBody=".length());
+            int amp = rest.indexOf('&');
+            String jsonPart = amp >= 0 ? rest.substring(0, amp) : rest;
+            String tail = amp >= 0 ? rest.substring(amp + 1) : "";
+            String prefix = targetUrl.substring(0, jb);
+            if (prefix.endsWith("?")) prefix = prefix.substring(0, prefix.length() - 1);
+            else if (prefix.endsWith("&")) prefix = prefix.substring(0, prefix.length() - 1);
+            targetUrl = tail.isEmpty() ? prefix : prefix + "?" + tail;
+            bodyText = decodeConflict(jsonPart);
+            jsonBody = true;
+        }
+
         if (defaultMobileUa && !hasHeader(headers, "user-agent")) {
             headers.put("User-Agent", HikerRuntime.MOBILE_UA);
         }
-        String cookie = HikerCookieJar.get().getCookieHeader(spec.url);
+        String cookie = noCookie ? null : HikerCookieJar.get().getCookieHeader(targetUrl);
         if (cookie != null && !hasHeader(headers, "cookie")) {
             headers.put("Cookie", cookie);
         }
@@ -240,6 +331,28 @@ public final class HikerHttp {
             headers.put("Content-Type", "application/x-www-form-urlencoded");
         }
 
+        // 手册 §06.5/§06.6：dns 选项与 registerDNS 自定义 DNS（DoH 或 IP 列表）
+        String originalHost = "";
+        int originalPort = -1;
+        try {
+            URL ou = new URL(targetUrl);
+            originalHost = ou.getHost();
+            originalPort = ou.getPort();
+        } catch (Exception ignored) {
+        }
+        String dnsSpec = optStr(op, "dns");
+        if ((dnsSpec == null || dnsSpec.trim().isEmpty()) && !originalHost.isEmpty()) {
+            dnsSpec = registeredDns(originalHost);
+        }
+        String resolvedIp = null;
+        if (dnsSpec != null && !dnsSpec.trim().isEmpty() && !originalHost.isEmpty()) {
+            resolvedIp = resolveDns(dnsSpec.trim(), originalHost, timeout);
+        }
+        if (resolvedIp != null && !resolvedIp.isEmpty() && !originalHost.equalsIgnoreCase(resolvedIp)) {
+            headers.put("Host", originalHost + (originalPort > 0 ? ":" + originalPort : ""));
+            targetUrl = replaceHost(targetUrl, originalHost, resolvedIp);
+        }
+
         HttpURLConnection conn = null;
         String error = null;
         int status = 0;
@@ -247,8 +360,18 @@ public final class HikerHttp {
         Map<String, List<String>> respHeaders = null;
         String result = null;
         try {
-            URL u = new URL(spec.url);
+            URL u = new URL(targetUrl);
             conn = (HttpURLConnection) u.openConnection();
+            if (resolvedIp != null && !originalHost.isEmpty() && conn instanceof HttpsURLConnection) {
+                int port = u.getPort() > 0 ? u.getPort() : 443;
+                HttpsURLConnection hu = (HttpsURLConnection) conn;
+                hu.setSSLSocketFactory(new HostOverrideSocketFactory(originalHost, resolvedIp, port, timeout));
+                final String allowedHost = originalHost;
+                final String allowedIp = resolvedIp;
+                hu.setHostnameVerifier((hostname, session) ->
+                    hostname != null && (hostname.equalsIgnoreCase(allowedHost)
+                        || hostname.equalsIgnoreCase(allowedIp)));
+            }
             conn.setInstanceFollowRedirects(redirect);
             conn.setConnectTimeout(timeout);
             conn.setReadTimeout(timeout);
@@ -329,12 +452,33 @@ public final class HikerHttp {
         public Map<String, String> headers = new LinkedHashMap<String, String>();
     }
 
-    /** 解析 `url;method;charset;{Key@Value&&...}` 增强格式 */
+    /** 解析 `url;method;charset;{Key@Value&&...}` 增强格式；支持 URL 及参数 `.js:` 处理 */
     public static UrlSpec parseUrl(String raw) {
         UrlSpec spec = new UrlSpec();
         if (raw == null) return spec;
         String[] parts = raw.split(";", -1);
-        spec.url = decodeConflict(parts[0]).trim();
+        String head = decodeConflict(parts[0]).trim();
+        int lazyIdx = head.indexOf("@lazyRule=");
+        if (lazyIdx < 0) lazyIdx = head.indexOf("@rule=");
+        int cut = lazyIdx >= 0 ? lazyIdx : head.length();
+        String main = head.substring(0, cut);
+        String suffix = head.substring(cut);
+        int q = main.indexOf('?');
+        String path = q >= 0 ? main.substring(0, q) : main;
+        String query = q >= 0 ? main.substring(q + 1) : "";
+        path = evalSuffix(path);
+        if (!query.isEmpty()) {
+            StringBuilder qb = new StringBuilder();
+            for (String pair : query.split("&", -1)) {
+                if (qb.length() > 0) qb.append('&');
+                int eq = pair.indexOf('=');
+                if (eq >= 0) qb.append(pair.substring(0, eq)).append('=')
+                    .append(evalSuffix(pair.substring(eq + 1)));
+                else qb.append(evalSuffix(pair));
+            }
+            query = qb.toString();
+        }
+        spec.url = (path + (q >= 0 ? "?" + query : "") + suffix).trim();
         for (int i = 1; i < parts.length; i++) {
             String seg = parts[i];
             if (seg.isEmpty()) continue;
@@ -368,8 +512,127 @@ public final class HikerHttp {
             String k = pair.substring(0, at).trim();
             String v = pair.substring(at + 1);
             if ("getTimeStamp()".equals(v)) v = String.valueOf(System.currentTimeMillis());
+            else v = evalSuffix(v);
             out.put(k, v);
         }
+    }
+
+    /** 手册 §01.8/§01.9：value.js:JS 代码处理，input 为 .js: 前的原值 */
+    private static String evalSuffix(String raw) {
+        if (raw == null) return "";
+        JsEval ev = jsEval;
+        if (ev == null) return raw;
+        int idx = raw.indexOf(".js:");
+        if (idx < 0) return raw;
+        String input = raw.substring(0, idx);
+        String js = raw.substring(idx + 4);
+        try {
+            String out = ev.eval(js, input);
+            if (out != null && !out.startsWith("error:")) return out;
+        } catch (Exception ignored) {
+        }
+        return raw;
+    }
+
+    /** 把 DNS 结果（DoH 地址或空格分隔 IP 列表）解析为可连接的 IP */
+    private static String resolveDns(String spec, String host, int timeout) {
+        if (spec.startsWith("http://") || spec.startsWith("https://")) {
+            try {
+                String doh = spec + (spec.contains("?") ? "&" : "?") + "name=" + host + "&type=A";
+                String json = fetch0(doh, Collections.<String, Object>emptyMap(), false);
+                if (json == null || json.isEmpty()) return null;
+                Map<?, ?> m = GSON.fromJson(json, Map.class);
+                Object answers = m == null ? null : m.get("Answer");
+                if (!(answers instanceof List)) return null;
+                for (Object a : (List<?>) answers) {
+                    if (!(a instanceof Map)) continue;
+                    Object data = ((Map<?, ?>) a).get("data");
+                    if (data != null && data.toString().matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
+                        return data.toString();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return null;
+        }
+        String[] ips = spec.split("\\s+");
+        String first = null;
+        for (String ip : ips) {
+            if (!ip.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) continue;
+            if (first == null) first = ip;
+            if (ipReachable(ip, Math.min(timeout, 2000))) return ip;
+        }
+        return first;
+    }
+
+    private static String replaceHost(String url, String oldHost, String ip) {
+        try {
+            URL u = new URL(url);
+            StringBuilder sb = new StringBuilder();
+            sb.append(u.getProtocol()).append("://").append(ip);
+            if (u.getPort() > 0) sb.append(':').append(u.getPort());
+            sb.append(u.getFile());
+            if (u.getRef() != null) sb.append('#').append(u.getRef());
+            return sb.toString();
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
+    /** DNS 覆盖时保留原 SNI 主机名，仅把 TCP 连接指向解析出的 IP */
+    private static final class HostOverrideSocketFactory extends SSLSocketFactory {
+        private final SSLSocketFactory base;
+        private final String host;
+        private final String ip;
+        private final int port;
+        private final int timeout;
+
+        HostOverrideSocketFactory(String host, String ip, int port, int timeout) {
+            this.base = (SSLSocketFactory) HttpsURLConnection.getDefaultSSLSocketFactory();
+            this.host = host;
+            this.ip = ip;
+            this.port = port;
+            this.timeout = timeout;
+        }
+
+        @Override
+        public Socket createSocket() throws IOException {
+            java.net.Socket plain = new java.net.Socket();
+            plain.connect(new InetSocketAddress(ip, port), timeout);
+            return base.createSocket(plain, host, port, true);
+        }
+
+        @Override
+        public Socket createSocket(String h, int p) throws IOException {
+            return createSocket();
+        }
+
+        @Override
+        public Socket createSocket(String h, int p, java.net.InetAddress localHost, int localPort) throws IOException {
+            return createSocket();
+        }
+
+        @Override
+        public Socket createSocket(java.net.InetAddress h, int p) throws IOException {
+            return createSocket();
+        }
+
+        @Override
+        public Socket createSocket(java.net.InetAddress h, int p, java.net.InetAddress localHost, int localPort)
+            throws IOException {
+            return createSocket();
+        }
+
+        @Override
+        public Socket createSocket(Socket s, String h, int p, boolean autoClose) throws IOException {
+            return base.createSocket(s, host, port, autoClose);
+        }
+
+        @Override
+        public String[] getDefaultCipherSuites() { return base.getDefaultCipherSuites(); }
+
+        @Override
+        public String[] getSupportedCipherSuites() { return base.getSupportedCipherSuites(); }
     }
 
     @SuppressWarnings("unchecked")
