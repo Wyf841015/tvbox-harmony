@@ -1285,7 +1285,11 @@ struct HomePage {
   }
 
   goSearchByName(name: string): void {
-    router.pushUrl({ url: 'pages/SearchPage', params: { keyword: name } });
+    this.animateFilter(false);
+    router.pushUrl({
+      url: 'pages/SearchPage',
+      params: { keyword: name, autoSearch: true }
+    }).catch((): void => {});
   }
 
   goDetail(item: VodItem) {

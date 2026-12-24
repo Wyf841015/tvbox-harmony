@@ -63,6 +63,8 @@ struct SearchPage {
     getRightSafeAreaVp(ctx).then((v: number): void => { this.rightSafe = v + DS.cornerInset(this.bp); });
   };
   private searchGen: number = 0;
+  /** 路由带入 keyword 时只自动发起一次跨源搜索，避免 aboutToAppear / onPageShow 重复触发 */
+  private autoSearchHandled: boolean = false;
   /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
   private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
@@ -85,17 +87,26 @@ struct SearchPage {
     this.initSafeArea();
     this.loadSearchHistory();
     this.loadHotWords();
-    // 从首页推荐（豆瓣条目）跳转过来时带 keyword，直接发起跨源搜索
+    // 从首页推荐（豆瓣条目）跳转过来时带 keyword，直接进入跨源搜索，无需再点一次搜索
+    this.consumeRouteKeyword();
+  }
+
+  /** 路由参数在 aboutToAppear 或 onPageShow 才就绪，两处兜底消费一次 */
+  private consumeRouteKeyword(): void {
+    if (this.autoSearchHandled) return;
     try {
       const params: Record<string, Object> | null = router.getParams() as Record<string, Object> | null;
-      if (params !== null && params !== undefined) {
-        const kw: string = String(params['keyword'] ?? '').trim();
-        if (kw.length > 0) {
-          this.keyword = kw;
-          setTimeout((): void => { this.doSearch(); }, 0);
-        }
-      }
+      if (params === null || params === undefined) return;
+      const kw: string = String(params['keyword'] ?? '').trim();
+      if (kw.length === 0) return;
+      this.autoSearchHandled = true;
+      this.keyword = kw;
+      this.doSearch();
     } catch (_e) {}
+  }
+
+  onPageShow(): void {
+    this.consumeRouteKeyword();
   }
 
   private async loadHotWords(): Promise<void> {
