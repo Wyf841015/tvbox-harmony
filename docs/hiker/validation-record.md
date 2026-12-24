@@ -317,3 +317,46 @@ REACH_SUMMARY ok=16 bad=1
 - `build-host.sh`、`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon` 均 BUILD SUCCESSFUL；
 - 离线 10 套测试全通过；`RuleTest.checkNoOkFalse("js play toast", ...)` 仍为 §8.8 记录的已知过期断言；
 - 真机回归待用户在确认后安装最新 HAP 执行，重点确认 `mpv parse result` 为真实直接可播地址。
+
+### 8.10 按官方手册全链路补齐解析能力与全功能验证（本地提交 `45bb0f8` → `9a3b706`）
+
+**用户要求**：「按照手册全链路补齐解析能力，验证实现手册明确的全部功能」。
+
+以 `https://github.com/TTimika/hiker-handbook` 的 `SKILL.md`、`references/01`–`11` 及 `assets/raw/help_*.json` 为基准逐项核对并补齐，所有改动小步本地提交、不推送、不打 tag、不建 Release、不改版本号、不越过 D3 安全沙箱边界。
+
+#### A. 本地提交清单
+
+| 提交 | 补齐内容 |
+| --- | --- |
+| `45bb0f8` | 链接增强与自定义 DNS：参数/header `.js:` 求值、POST `JsonBody`、`;POST;GBK;{...}`、`？？/＆＆/；；` 冲突解码、`#noCookie#`、`dns` 与 `registerDNS` 半匹配/DoH/IP 列表、HTTPS SNI Host 覆盖 |
+| `d7f2081` | 86 条 JS API 外观与手册变量注入：`HANDBOOK_EXT` + `HikerHandbook` + `HikerApi` 分发，进程级搜索模式与倒序模式，`requireCache` 改为全局脚本执行 |
+| `d2d2a8d` | 47 条链接路由分类、动作/嗅探路由不可播防线、17 类导入协议、`hkshell` COPY 安全白名单、合集包 `.hk合集.zip/.hkpkg` |
+| `d7c36bd` | 首页/二级/嵌套统一第 6 段 `col_type`、`searchFind ==>` / `@rule=*` 继承首页二级规则、`class_url` 独立分类地址、数字 tid 兼容、`hiker_col_type/hiker_extra` 保留、`@headers=/@js=` 图片解析 |
+| `5bba6b3` | 网页桥 `fy_bridge_app/fba` 33 项方法与全局 `requestAsync/request00/getHeaderUrl/getRequestHeaders`、请求 header 记录与 `url;{Authorization@...}` 回传、`parseDomForArray` 去内部标记 |
+| `063a903` | 开放接口 `buildWebDav`（PROPFIND/GET/PUT/DELETE/MKCOL，原生受限 Socket）与 `getEpubChapters/getEpubContent/getEpubMetadata`；`initChaquopy`（Python）按 D3 明确拒绝 |
+| `9a3b706` | `danmu#` 前缀与 `intent#js#` 子页面标识（path/name 匹配）及 `input` 注入 |
+
+#### B. 手册覆盖矩阵与探针结果
+
+| 手册范围 | 实现/验证方式 | 结果 |
+| --- | --- | --- |
+| 首页/搜索/分类/二级/深层嵌套/`@rule=`/`@lazyRule=`/`选择器.js:` | `HandbookFullChainProbe` 全链路离线规则 | 26/26 PASS |
+| 选择器语法、替换词、分页、POST、`JsonBody`、URL/header `.js:`、自定义 DNS | `SelectorTest` + `HttpEnhanceProbe` | 全通过 |
+| `col_type` 53 项显示样式与 `extra` 语义 | `HikerHandbook.COL_TYPES`、`hiker_col_type`/`hiker_extra` 透传 | 全通过 |
+| `#xxx#` 页面标识 24 项（`#concat#` 保留为分段分隔符） | `HandbookFullChainProbe` | PASS |
+| 47 条链接路由与播放防线 | `HikerProtocol.classify/isActionRoute/isSniffRoute` | PASS |
+| 86 条 JS API 与变量注入 | `HandbookApiProbe`（149 符号 + 21 行为） | 21/21 PASS |
+| 网页桥 `fy_bridge_app/fba` 32+ 项 | `WebBridgeProbe`（本地 HTTP 服务验证请求头回传） | 4/4 PASS |
+| 17 类导入协议、小程序包/合集包/订阅 | `HikerImportProtocol` / `IMPORT_PROTOCOLS`、安全 `COPY` | 已落地 |
+| `intent#js#`、`danmu#` 特殊子页面 | `SpecialPageProbe` | 2/2 PASS |
+| 开放接口：WebDAV / EPUB / Python 拒绝 | `OpenApiProbe`（本地 WebDAV 服务 + 合成 EPUB） | 3/3 PASS |
+| 视频地址解析链 | `PlayChainProbe` | 19/19 PASS |
+
+离线单元测试 9 套全通过：`CompatTest(13)`、`CryptoTest`、`HttpTest`、`ModuleTest`、`ParserTest`、`RuntimeTest`、`SecurityTest(7)`、`SelectorTest`、`StoreTest`。`SecurityTest` 确认全局 `java.*` 不可见、`loadJavaClass/findJavaClass` 严格拒绝，D3 沙箱无回退。
+
+#### C. 编译与安全边界
+
+- `tools/jvm-host/build-host.sh` 编译通过；
+- `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 37 s 858 ms`（含 SignHap，签名 HAP）；
+- 明确拒绝/降级边界：`initChaquopy`（Python 依赖 Chaquopy APK，禁止进程与动态加载）直接报错；`fy_bridge_app` 的 UI/系统类方法（弹窗、新页面、第三方 App 唤起、导入口令等）在 JVM 规则沙箱内安全降级；投屏 `/playUrl`–`/playMe` 属宿主 HTTP 服务、广告订阅与 `extra.delegateOnlySearch` 属宿主 ArkTS 规则合并层，不在 JVM 规则引擎内；
+- 真机回归待设备连接后由用户确认执行，`hdc list targets` 仍为空；此前自动点击回归脚本被安全策略拦截，未做等价重试。
