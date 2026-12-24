@@ -25,3 +25,6 @@ scripts/dexvm-poc/fixtures/jars/
 
 # JVM 内嵌运行时资产（jre / jvm-host）已随仓库提交，保证克隆后可直接编译运行。
 # 若体积策略调整需要剔除，见 tools/jvm-host/README 的重新拉取说明。
+
+# JVM 宿主离线测试编译产物
+/tools/jvm-host/test/*.class
