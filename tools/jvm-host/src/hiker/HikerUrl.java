@@ -13,8 +13,11 @@ public final class HikerUrl {
         "#noRecordHistory#", "#noHistory#", "#noLoading#", "#isMusic=true#",
         "#ignoreMusic=true#", "#autoPage#", "#pre#", "#noPre#", "#fullTheme#",
         "#readTheme#", "#gameTheme#", "#noRefresh#", "#background#", "#autoCache#",
-        "#cacheOnly#", "#ignoreM3U8#"
+        "#cacheOnly#", "#ignoreM3U8#", "#originalSize#", "#memoryPage#", "#concat#",
+        "#fastPlayMode#", "#checkMetadata=false#", "#noCookie#"
     };
+    private static final java.util.regex.Pattern THREADS_TAG =
+        java.util.regex.Pattern.compile("#threads=\\d+#");
 
     private static final String[] VIDEO_EXTS = {
         ".mp4", ".m3u8", ".flv", ".avi", ".3gp", "mpeg", ".wmv", ".mov", "rmvb", ".dat", ".mkv",
@@ -29,9 +32,12 @@ public final class HikerUrl {
         if (url == null || url.isEmpty()) return url;
         if (url.startsWith("x5Play://")) url = url.substring("x5Play://".length());
         for (String tag : TAGS) {
-            int i = url.indexOf(tag);
-            if (i >= 0) url = url.substring(0, i) + url.substring(i + tag.length());
+            int i;
+            while ((i = url.indexOf(tag)) >= 0) {
+                url = url.substring(0, i) + url.substring(i + tag.length());
+            }
         }
+        url = THREADS_TAG.matcher(url).replaceAll("");
         return url;
     }
 

@@ -264,6 +264,26 @@ public class HikerApi {
                 return HikerCrypto.rc4Encode(asString(arg(a, 0)), asString(arg(a, 1)), asString(arg(a, 2)));
             case "rc4Decode":
                 return HikerCrypto.rc4Decode(asString(arg(a, 0)), asString(arg(a, 1)), asString(arg(a, 2)));
+            // 手册 §07 网页桥与 §06 常用辅助：在规则 JS 环境内直接提供等价能力
+            case "parseLazyRule": {
+                String raw = asString(arg(a, 0));
+                if (raw == null || raw.isEmpty()) return "";
+                HikerUrl.RuleSplit sp = HikerUrl.split(raw);
+                String base = HikerUrl.clearTag(sp.url);
+                String lazy = sp.lazyRule.isEmpty() ? sp.rule : sp.lazyRule;
+                String resolved = HikerRuleParser.resolveLazyRule(lazy, base, ruleJson, paramsJson());
+                return resolved == null ? "" : resolved;
+            }
+            case "listMyVarKeys":
+                return HikerSession.listProcessVarKeys(ruleTitle(arg(a, 0)));
+            case "isVideoOrMusic":
+                return HikerUrl.isVideoOrMusic(asString(arg(a, 0))) ? "true" : "false";
+            case "getUa":
+                return HikerRuntime.MOBILE_UA;
+            case "clearM3u8Ad":
+                return doClearM3u8Ad(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "fixM3u8":
+                return doFixM3u8(arg(a, 0), arg(a, 1));
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;
@@ -411,6 +431,83 @@ public class HikerApi {
         String value = getStringOrNull(v);
         if (key == null || value == null) throw new IllegalArgumentException("参数类型只能是字符串");
         HikerStore.setItem(ruleTitle(ruleKey), key, value);
+    }
+
+    /** 规则 JSON 中的全局 params 字段（与 HikerRuleParser.PageResult.paramsJson 对齐） */
+    private String paramsJson() {
+        try {
+            JsonObject o = GSON.fromJson(ruleJson, JsonObject.class);
+            if (o != null && o.has("params")) {
+                return o.get("params").isJsonPrimitive()
+                    ? o.get("params").getAsString() : o.get("params").toString();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    /**
+     * 手册 §73：移除 M3U8 中 #EXT-X-DISCONTINUITY 包裹的疑似广告片段。
+     * 入参可为 m3u8 文本或 http(s) 地址；返回修正为绝对 URI 的清理后文本，
+     * 由调用方决定缓存落盘或交给播放器，不把伪地址直接传给 mpv。
+     */
+    private Object doClearM3u8Ad(Object src, Object options, Object rulesObj) {
+        String url = "";
+        String text = asString(src);
+        if (text == null || text.isEmpty()) return "";
+        if (!text.trim().startsWith("#EXTM3U")) {
+            url = HikerUrl.clearTag(text.trim());
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return "";
+            text = HikerHttp.fetch(url, asOptions(options));
+            if (text == null || text.isEmpty()) return "";
+        }
+        String[] lines = text.split("\\r?\\n", -1);
+        StringBuilder sb = new StringBuilder(text.length());
+        int discont = 0;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            String trimmed = line.trim();
+            if (trimmed.startsWith("#EXT-X-DISCONTINUITY")) {
+                discont++;
+                // 两个 DISCONTINUITY 标记之间的片段为广告段，直接丢弃
+                continue;
+            }
+            if (discont % 2 == 1) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(line);
+        }
+        return doFixM3u8(url, sb.toString());
+    }
+
+    /** 手册 §51：把 M3U8 文本中的相对 URI 按 base 补全为绝对路径 */
+    private static String doFixM3u8(Object baseObj, Object textObj) {
+        String text = asString(textObj);
+        if (text == null || text.isEmpty()) return "";
+        String base = asString(baseObj);
+        if (base == null || base.trim().isEmpty()) return text;
+        String[] lines = text.split("\\r?\\n", -1);
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (!line.trim().startsWith("#") && !line.trim().isEmpty()) {
+                String u = line.trim();
+                if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("data:")) {
+                    line = HikerSelector.joinUrl(base, u);
+                }
+            } else if (line.indexOf("URI=\"") >= 0) {
+                int s = line.indexOf("URI=\"") + 5;
+                int e = line.indexOf('"', s);
+                if (e > s) {
+                    String u = line.substring(s, e);
+                    if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("data:")) {
+                        line = line.substring(0, s) + HikerSelector.joinUrl(base, u) + line.substring(e);
+                    }
+                }
+            }
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(line);
+        }
+        return sb.toString();
     }
 
     private static String getStringOrNull(Object o) {

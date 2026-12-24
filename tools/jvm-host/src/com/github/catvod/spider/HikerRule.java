@@ -767,6 +767,7 @@ public class HikerRule extends Spider {
         if (id == null || id.trim().isEmpty()) return errorPlay("播放地址为空");
         try {
             String raw = id.trim();
+            raw = HikerUrl.clearTag(raw);
             // 详情选集写入 vod_play_url 时，裸 # 会与 TVBox 分集分隔符冲突，统一编码为 %23，此处按需还原
             if (raw.startsWith("@lazyRule=") || raw.startsWith(".js:") || raw.startsWith("js:")) {
                 raw = raw.replace("%23", "#");
@@ -798,7 +799,11 @@ public class HikerRule extends Spider {
 
     /** 把 lazyRule 的最终结果（直链 / ;{headers} / toast:// / JSON 多线路）转为 playerContent JSON */
     private String playJson(String resolved) {
-        String s = resolved.trim();
+        String s = HikerUrl.clearTag(resolved.trim());
+        // 网页嗅探类路由需要 WebView，播放器无法直接打开，明确报错而不是把伪地址交给 mpv
+        if (s.startsWith("webRule://") || s.startsWith("x5Rule://") || s.startsWith("javascript:")) {
+            return errorPlay("当前不支持网页嗅探播放：" + s.substring(0, Math.min(40, s.length())));
+        }
         if (s.startsWith("toast://")) return errorPlay(HikerProtocol.payload(s));
         if (s.startsWith("{")) {
             try {

@@ -75,6 +75,18 @@ public class HikerSession {
         return PROCESS_VARS.size();
     }
 
+    /** 列出当前规则的进程级变量名（去掉 ruleTitle@ 前缀），对齐手册 listMyVarKeys */
+    public static String listProcessVarKeys(String ruleTitle) {
+        String prefix = (ruleTitle == null ? "" : ruleTitle) + "@";
+        List<String> keys = new ArrayList<String>();
+        synchronized (PROCESS_VARS) {
+            for (String k : PROCESS_VARS.keySet()) {
+                if (k.startsWith(prefix)) keys.add(k.substring(prefix.length()));
+            }
+        }
+        return LIST_GSON.toJson(keys);
+    }
+
     public boolean isRefreshRequested() {
         return refreshRequested;
     }

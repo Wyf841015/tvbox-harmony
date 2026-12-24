@@ -239,6 +239,10 @@ public final class HikerRuleParser {
         if (rule.startsWith(".js:")) rule = rule.substring(4);
         else if (rule.startsWith("js:")) rule = rule.substring(3);
         else {
+            // 手册约定：@lazyRule 的选择器规则里 && 写作中文 ＆＆＆＆，; 写作中文 ；；
+            rule = rule.replace("＆＆＆＆", "&&").replace("＆＆", "&&")
+                .replace("；；", ";").replace("；", ";");
+            rule = HikerUrl.clearTag(rule);
             String html = HikerHttp.fetch(realUrl, null);
             if (html == null || html.isEmpty()) return "";
             Document doc = Jsoup.parse(html);
