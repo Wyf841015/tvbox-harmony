@@ -4,7 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,13 +15,18 @@ import java.net.Socket;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -34,6 +40,7 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManagerFactory;
 
 /**
  * C4: Hiker 网络 API 的纯 JVM 实现（JDK HttpURLConnection）。
@@ -71,7 +78,127 @@ public final class HikerHttp {
     private static final Map<String, Map<String, String>> REQUEST_HEADERS =
         new ConcurrentHashMap<String, Map<String, String>>();
 
+    private static volatile SSLSocketFactory trustedSocketFactory;
+    private static final String[] BUILTIN_CA_PEMS = {
+        "oiste-wisekey-root.pem",
+        "turing-sign-ca2.pem"
+    };
+    private static final int MAX_EXTRA_CAS = 32;
+
     private HikerHttp() {}
+
+    /**
+     * 合并 JVM 默认信任库与随宿主分发的自定义 CA（certs/*.pem），构造严格校验证书的 SSLSocketFactory。
+     * 不信任所有证书、不做空 X509TrustManager；新增 CA 只需放入 resfile/jvm-host/certs/。
+     */
+    public static synchronized SSLSocketFactory trustedSocketFactory() {
+        if (trustedSocketFactory != null) return trustedSocketFactory;
+        SSLSocketFactory fallback = (SSLSocketFactory) HttpsURLConnection.getDefaultSSLSocketFactory();
+        try {
+            String password = "changeit";
+            KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+            File defaultCacerts = new File(System.getProperty("java.home", ""), "lib/security/cacerts");
+            if (defaultCacerts.isFile()) {
+                InputStream in = new FileInputStream(defaultCacerts);
+                try {
+                    ks.load(in, password.toCharArray());
+                } finally {
+                    in.close();
+                }
+            } else {
+                ks.load(null, password.toCharArray());
+            }
+            int added = loadExtraCas(ks);
+            if (added > 0) {
+                TrustManagerFactory tmf = TrustManagerFactory.getInstance(
+                    TrustManagerFactory.getDefaultAlgorithm());
+                tmf.init(ks);
+                SSLContext ctx = SSLContext.getInstance("TLS");
+                ctx.init(null, tmf.getTrustManagers(), null);
+                trustedSocketFactory = ctx.getSocketFactory();
+                HttpsURLConnection.setDefaultSSLSocketFactory(trustedSocketFactory);
+            } else {
+                trustedSocketFactory = fallback;
+            }
+        } catch (Exception e) {
+            trustedSocketFactory = fallback;
+        }
+        return trustedSocketFactory;
+    }
+
+    private static int loadExtraCas(KeyStore ks) {
+        CertificateFactory cf;
+        try {
+            cf = CertificateFactory.getInstance("X.509");
+        } catch (Exception e) {
+            return 0;
+        }
+        Set<String> aliases = new LinkedHashSet<String>();
+        for (String pem : BUILTIN_CA_PEMS) aliases.add(pem);
+        List<File> dirs = certDirs();
+        for (File dir : dirs) {
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (n.endsWith(".pem") || n.endsWith(".crt") || n.endsWith(".cer")) {
+                    aliases.add(f.getName());
+                    if (aliases.size() >= MAX_EXTRA_CAS) break;
+                }
+            }
+            if (aliases.size() >= MAX_EXTRA_CAS) break;
+        }
+        int added = 0;
+        for (String name : aliases) {
+            InputStream in = null;
+            try {
+                in = openCertStream(name, dirs);
+                if (in == null) continue;
+                Certificate cert = cf.generateCertificate(in);
+                String alias = "hiker-ca-" + name.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (ks.getCertificateAlias(cert) == null) {
+                    ks.setCertificateEntry(alias, cert);
+                    added++;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (in != null) {
+                    try { in.close(); } catch (Exception ignored) {}
+                }
+            }
+        }
+        return added;
+    }
+
+    private static List<File> certDirs() {
+        List<File> out = new ArrayList<File>();
+        String prop = System.getProperty("hiker.certs.dir");
+        if (prop != null && !prop.trim().isEmpty()) out.add(new File(prop.trim()));
+        try {
+            URL loc = HikerHttp.class.getProtectionDomain().getCodeSource().getLocation();
+            if (loc != null && "file".equalsIgnoreCase(loc.getProtocol())) {
+                File src = new File(loc.toURI());
+                File base = src.isFile() ? src.getParentFile() : src;
+                if (base != null) out.add(new File(base, "certs"));
+            }
+        } catch (Exception ignored) {
+        }
+        out.add(new File("certs"));
+        return out;
+    }
+
+    private static InputStream openCertStream(String name, List<File> dirs) {
+        for (File dir : dirs) {
+            File f = new File(dir, name);
+            if (f.isFile()) {
+                try {
+                    return new FileInputStream(f);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return HikerHttp.class.getResourceAsStream("/certs/" + name);
+    }
 
     public static void setResourceReader(ResourceReader reader) {
         resourceReader = reader;
@@ -392,15 +519,19 @@ public final class HikerHttp {
         try {
             URL u = new URL(targetUrl);
             conn = (HttpURLConnection) u.openConnection();
-            if (resolvedIp != null && !originalHost.isEmpty() && conn instanceof HttpsURLConnection) {
-                int port = u.getPort() > 0 ? u.getPort() : 443;
+            if (conn instanceof HttpsURLConnection) {
                 HttpsURLConnection hu = (HttpsURLConnection) conn;
-                hu.setSSLSocketFactory(new HostOverrideSocketFactory(originalHost, resolvedIp, port, timeout));
-                final String allowedHost = originalHost;
-                final String allowedIp = resolvedIp;
-                hu.setHostnameVerifier((hostname, session) ->
-                    hostname != null && (hostname.equalsIgnoreCase(allowedHost)
-                        || hostname.equalsIgnoreCase(allowedIp)));
+                if (resolvedIp != null && !originalHost.isEmpty()) {
+                    int port = u.getPort() > 0 ? u.getPort() : 443;
+                    hu.setSSLSocketFactory(new HostOverrideSocketFactory(originalHost, resolvedIp, port, timeout));
+                    final String allowedHost = originalHost;
+                    final String allowedIp = resolvedIp;
+                    hu.setHostnameVerifier((hostname, session) ->
+                        hostname != null && (hostname.equalsIgnoreCase(allowedHost)
+                            || hostname.equalsIgnoreCase(allowedIp)));
+                } else {
+                    hu.setSSLSocketFactory(trustedSocketFactory());
+                }
             }
             conn.setInstanceFollowRedirects(redirect);
             conn.setConnectTimeout(timeout);
@@ -619,7 +750,7 @@ public final class HikerHttp {
         private final int timeout;
 
         HostOverrideSocketFactory(String host, String ip, int port, int timeout) {
-            this.base = (SSLSocketFactory) HttpsURLConnection.getDefaultSSLSocketFactory();
+            this.base = trustedSocketFactory();
             this.host = host;
             this.ip = ip;
             this.port = port;
