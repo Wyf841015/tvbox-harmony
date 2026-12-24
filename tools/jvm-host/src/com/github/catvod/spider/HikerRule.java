@@ -378,6 +378,24 @@ public class HikerRule extends Spider {
                 // 结果存入 HikerSession.PROCESS_VARS，供随后的 find_rule 读取。
                 String resolved = HikerRuleParser.resolveLazyRule(split.lazyRule, base, ruleJson, paramsJson());
                 if (resolved == null || resolved.startsWith("error:")) return emptyList(page);
+            } else if (!split.rule.isEmpty()) {
+                // 小程序式导航 `$('hiker://empty#page=fypage#').rule(fn, arg)` 生成的 @rule=
+                // 直接调用规则子页面并 setResult(频道列表)，应作为该分类页内容渲染。
+                String navJs = split.rule.trim();
+                if (navJs.startsWith(".js:")) navJs = navJs.substring(4);
+                else if (navJs.startsWith("js:")) navJs = navJs.substring(3);
+                HikerRuntime rt = HikerRuleParser.runtime(ruleJson, base, "home", String.valueOf(page),
+                    "", cleanNavTitle(nav.title), "", paramsJson(), null);
+                rt.setRuleLookup(lookup);
+                HikerSession session = rt.runScript(navJs);
+                if (session.hasError()) return emptyList(page);
+                List<Map<String, Object>> raw = new ArrayList<Map<String, Object>>();
+                List<Map<String, Object>> pre = HikerSession.normalizeItems(session.getPreResult(), false);
+                if (pre != null) raw.addAll(pre);
+                raw.addAll(session.getHomeResults());
+                List<HikerItem> out = new ArrayList<HikerItem>();
+                for (Map<String, Object> m : raw) out.add(HikerItem.fromMap(m));
+                return listJson(filterContentItems(out), page);
             } else if (base.startsWith("hiker://page/")) {
                 List<HikerItem> pageItems = runPageRule(base, "", paramsJson());
                 return listJson(filterContentItems(pageItems), page);
@@ -643,7 +661,7 @@ public class HikerRule extends Spider {
     /** 通用无意义导航标题判定（繁简与装饰符号兼容） */
     private static boolean isMeaninglessNavTitle(String t) {
         if (t == null || t.isEmpty() || MEANINGLESS_NAV_TITLES.contains(t)) return true;
-        return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多).*");
+        return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多|我的|个人中心|個人中心).*");
     }
 
     /** 通用非内容项判定：排除搜索入口、纯状态控制动作与无图片的无意义功能行 */

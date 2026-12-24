@@ -795,7 +795,9 @@ public class HikerRuntime {
         sb.append(HikerJs.jsVar("MY_URL", url));
         sb.append(HikerJs.jsVar("MY_HOME", homeOf(url)));
         sb.append(HikerJs.jsVar("MY_TYPE", type));
-        sb.append(HikerJs.jsVar("MY_PAGE", page));
+        // 海阔规则中 MY_PAGE 常以 `MY_PAGE === 1` 严格判断首页/第 1 页，必须注入数字而非字符串
+        String pageNum = page == null ? "" : page.trim();
+        sb.append("var MY_PAGE = ").append(pageNum.matches("\\d+") ? pageNum : HikerJs.jsString(page)).append(";\n");
         sb.append(HikerJs.jsVar("MY_KEYWORD", keyword));
         sb.append(HikerJs.jsVar("MY_CLASS_NAME", className));
         sb.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
