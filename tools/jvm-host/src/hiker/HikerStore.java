@@ -1,0 +1,382 @@
+package hiker;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * C7: Hiker 存储与虚拟文件。
+ *
+ * 目录布局（rootDir 由宿主设置为 filesDir/hiker）：
+ * - rootDir/files/                hiker://files/ 根（公开文件，规则间共享）
+ * - rootDir/private/&lt;ruleKey&gt;/    规则私有文件（saveFile/readFile/deleteFile 相对名）
+ * - rootDir/storage/&lt;ruleKey&gt;.json 规则持久化存储（getItem/setItem/clearItem）
+ *
+ * 安全：所有路径 canonicalize 后必须仍在各自根目录内，拒绝绝对路径与 .. 穿越。
+ */
+public final class HikerStore {
+    public static final int MAX_RESOURCE_BYTES = HikerHttp.MAX_RESPONSE_BYTES;
+
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final Object ITEM_LOCK = new Object();
+    private static final String[] BLOCKED_SUFFIX = {".zip", ".db", ".apk", ".mp4", ".png", ".jpg"};
+
+    private static volatile String rootDir = defaultRootDir();
+
+    private HikerStore() {}
+
+    private static String defaultRootDir() {
+        String tmp = System.getProperty("java.io.tmpdir");
+        if (tmp == null || tmp.isEmpty()) tmp = ".";
+        return new File(tmp, "tvbox-hiker").getAbsolutePath();
+    }
+
+    /** 宿主启动时设置为 context.getFilesDir()/hiker */
+    public static void setRootDir(String dir) {
+        if (dir == null || dir.trim().isEmpty()) return;
+        rootDir = new File(dir.trim()).getAbsolutePath();
+    }
+
+    public static String getRootDir() {
+        return rootDir;
+    }
+
+    public static File getFilesDir() {
+        return new File(rootDir, "files");
+    }
+
+    /** 注入 hiker://files/ 与 file:// 读取钩子（HikerHttp.fetch 使用） */
+    public static void install() {
+        HikerHttp.setResourceReader(new HikerHttp.ResourceReader() {
+            @Override
+            public String read(String url, boolean toHex) throws Exception {
+                return readResource(url, toHex);
+            }
+        });
+    }
+
+    // ---------- path safety ----------
+
+    private static File resolveUnder(File base, String rel) {
+        if (rel == null) return null;
+        String r = rel.trim().replace('\\', '/');
+        if (r.isEmpty()) return null;
+        if (r.startsWith("/")) return null;
+        if (r.length() > 1 && r.charAt(1) == ':') return null;
+        try {
+            File baseCanon = base.getCanonicalFile();
+            String prefix = baseCanon.getPath();
+            if (!prefix.endsWith(File.separator)) prefix += File.separator;
+            File target = new File(baseCanon, r);
+            String targetCanon = target.getCanonicalPath();
+            if (!targetCanon.startsWith(prefix)) return null;
+            return new File(targetCanon);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 解析 hiker://files/xxx、file://&lt;rootDir/files 内绝对路径&gt; 或相对路径到公开文件根 */
+    public static File resolvePublic(String pathOrUri) {
+        if (pathOrUri == null) return null;
+        String p = pathOrUri.trim();
+        if (p.isEmpty()) return null;
+        if (p.startsWith("hiker://files/")) {
+            return resolveUnder(getFilesDir(), p.substring("hiker://files/".length()));
+        }
+        if ("hiker://files".equals(p)) return null;
+        if (p.startsWith("file://")) {
+            String abs = p.substring("file://".length());
+            if (abs.isEmpty()) return null;
+            try {
+                File base = getFilesDir().getCanonicalFile();
+                String prefix = base.getPath();
+                if (!prefix.endsWith(File.separator)) prefix += File.separator;
+                String target = new File(abs).getCanonicalPath();
+                if (!target.startsWith(prefix)) return null;
+                return new File(target);
+            } catch (IOException e) {
+                return null;
+            }
+        }
+        if (p.contains("://")) return null;
+        return resolveUnder(getFilesDir(), p);
+    }
+
+    private static File privateDir(String ruleTitle) {
+        return new File(new File(rootDir, "private"), safeName(ruleTitle));
+    }
+
+    private static File resolvePrivate(String ruleTitle, String name) {
+        if (ruleTitle == null || ruleTitle.isEmpty() || name == null) return null;
+        String n = name.trim().replace('\\', '/');
+        int idx = n.lastIndexOf('/');
+        if (idx >= 0) n = n.substring(idx + 1);
+        if (n.isEmpty() || ".".equals(n) || "..".equals(n)) return null;
+        return resolveUnder(privateDir(ruleTitle), n);
+    }
+
+    /** 规则标题转安全目录/文件名（保留可读前缀 + 哈希避免冲突） */
+    public static String safeName(String s) {
+        String raw = s == null ? "" : s;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < raw.length() && sb.length() < 40; i++) {
+            char c = raw.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '.' || c == '_' || c == '-';
+            sb.append(ok ? c : '_');
+        }
+        String base = sb.length() == 0 ? "default" : sb.toString();
+        return base + "_" + sha256(raw).substring(0, 12);
+    }
+
+    private static boolean isBlocked(String path) {
+        if (path == null) return true;
+        String lower = path.toLowerCase(Locale.ROOT).replace('\\', '/');
+        for (String s : BLOCKED_SUFFIX) {
+            if (lower.endsWith(s)) return true;
+        }
+        return lower.contains("/backup/");
+    }
+
+    // ---------- file APIs ----------
+
+    public static boolean fileExist(String path, String ruleTitle) {
+        if (path == null) return false;
+        String p = path.trim();
+        if (p.isEmpty() || "undefined".equalsIgnoreCase(p)) return false;
+        boolean hasSep = p.indexOf('/') >= 0 || p.indexOf('\\') >= 0;
+        if (hasSep || p.startsWith("hiker://") || p.startsWith("file://")) {
+            File f = resolvePublic(p);
+            return f != null && f.exists();
+        }
+        if (ruleTitle != null && !ruleTitle.isEmpty()) {
+            File f = resolvePrivate(ruleTitle, p);
+            return f != null && f.exists();
+        }
+        return false;
+    }
+
+    public static String readFile(String path, String ruleTitle) {
+        if (path == null) return "";
+        String p = path.trim();
+        if (p.isEmpty() || "undefined".equalsIgnoreCase(p)) return "";
+        boolean hasSep = p.indexOf('/') >= 0 || p.indexOf('\\') >= 0;
+        File target = (hasSep || p.startsWith("hiker://") || p.startsWith("file://"))
+            ? resolvePublic(p) : resolvePrivate(ruleTitle, p);
+        if (target == null || !target.isFile()) return "";
+        if (isBlocked(target.getPath())) return "";
+        try {
+            return readText(target);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    public static void writeFile(String path, String content) {
+        File target = resolvePublic(path);
+        if (target == null || isBlocked(target.getPath())) return;
+        writeText(target, content == null ? "" : content);
+    }
+
+    public static void saveFile(String path, String content, String ruleTitle) {
+        if (path == null) return;
+        String p = path.trim();
+        if (p.isEmpty()) return;
+        File target;
+        if (p.startsWith("hiker://files/")) {
+            target = resolvePublic(p);
+        } else {
+            target = resolvePrivate(ruleTitle, p);
+        }
+        if (target == null || isBlocked(target.getPath())) return;
+        writeText(target, content == null ? "" : content);
+    }
+
+    public static void deleteFile(String path, String ruleTitle) {
+        if (path == null) return;
+        String p = path.trim();
+        if (p.isEmpty()) return;
+        boolean hasSep = p.indexOf('/') >= 0 || p.indexOf('\\') >= 0;
+        if (hasSep || p.startsWith("hiker://") || p.startsWith("file://")) {
+            File f = resolvePublic(p);
+            if (f != null && f.isFile()) f.delete();
+        }
+        File pf = resolvePrivate(ruleTitle, p);
+        if (pf != null && pf.isFile()) pf.delete();
+    }
+
+    public static String getPath(String path) {
+        File f = resolvePublic(path);
+        if (f == null) return "";
+        // 统一为 / 分隔，便于在 JS 字符串/URL 中使用（Android 上本来就是 /）
+        return "file://" + f.getPath().replace('\\', '/');
+    }
+
+    /** HikerHttp ResourceReader：读取 hiker://files/ 或 file://（限 files 根） */
+    public static String readResource(String url, boolean toHex) throws IOException {
+        File f = resolvePublic(url);
+        if (f == null) throw new IOException("路径不允许或越界: " + url);
+        if (!f.isFile()) throw new IOException("文件不存在: " + url);
+        if (f.length() > MAX_RESOURCE_BYTES) throw new IOException("文件过大: " + f.length());
+        byte[] data = readBytes(f);
+        return toHex ? hex(data) : new String(data, StandardCharsets.UTF_8);
+    }
+
+    // ---------- persistent item storage (per rule) ----------
+
+    private static File itemFile(String ruleTitle) {
+        return new File(new File(rootDir, "storage"), safeName(ruleTitle) + ".json");
+    }
+
+    private static Map<String, String> loadItems(String ruleTitle) {
+        Map<String, String> map = new LinkedHashMap<String, String>();
+        File f = itemFile(ruleTitle);
+        if (!f.isFile()) return map;
+        try {
+            String s = readText(f);
+            JsonElement el = JsonParser.parseString(s);
+            if (el != null && el.isJsonObject()) {
+                JsonObject o = el.getAsJsonObject();
+                for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+                    JsonElement v = e.getValue();
+                    if (v == null || v.isJsonNull()) map.put(e.getKey(), "");
+                    else if (v.isJsonPrimitive()) map.put(e.getKey(), v.getAsString());
+                    else map.put(e.getKey(), v.toString());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
+    }
+
+    private static void saveItems(String ruleTitle, Map<String, String> map) {
+        File f = itemFile(ruleTitle);
+        try {
+            writeTextAtomic(f, GSON.toJson(map));
+        } catch (IOException ignored) {
+        }
+    }
+
+    public static String getItem(String ruleTitle, String key, String defaultValue) {
+        String def = defaultValue == null ? "" : defaultValue;
+        if (ruleTitle == null || ruleTitle.isEmpty() || key == null || key.isEmpty()) return def;
+        synchronized (ITEM_LOCK) {
+            Map<String, String> map = loadItems(ruleTitle);
+            if (map.containsKey(key)) {
+                String v = map.get(key);
+                return v == null ? "" : v;
+            }
+            return def;
+        }
+    }
+
+    public static void setItem(String ruleTitle, String key, String value) {
+        if (ruleTitle == null || ruleTitle.isEmpty() || key == null || key.isEmpty()) return;
+        synchronized (ITEM_LOCK) {
+            Map<String, String> map = loadItems(ruleTitle);
+            map.put(key, value == null ? "" : value);
+            saveItems(ruleTitle, map);
+        }
+    }
+
+    public static void clearItem(String ruleTitle, String key) {
+        if (ruleTitle == null || ruleTitle.isEmpty() || key == null || key.isEmpty()) return;
+        synchronized (ITEM_LOCK) {
+            Map<String, String> map = loadItems(ruleTitle);
+            if (!map.containsKey(key)) return;
+            map.remove(key);
+            saveItems(ruleTitle, map);
+        }
+    }
+
+    /** 清空某规则的全部持久化数据（重置/删除规则时调用） */
+    public static void clearAllItems(String ruleTitle) {
+        if (ruleTitle == null || ruleTitle.isEmpty()) return;
+        synchronized (ITEM_LOCK) {
+            File f = itemFile(ruleTitle);
+            if (f.isFile()) f.delete();
+        }
+    }
+
+    // ---------- io helpers ----------
+
+    private static String readText(File f) throws IOException {
+        byte[] data = readBytes(f);
+        return new String(data, StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readBytes(File f) throws IOException {
+        if (f.length() > MAX_RESOURCE_BYTES) throw new IOException("文件过大: " + f.length());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                if (out.size() > MAX_RESOURCE_BYTES) throw new IOException("文件过大");
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static void writeText(File f, String content) {
+        try {
+            writeTextAtomic(f, content);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void writeTextAtomic(File f, String content) throws IOException {
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("无法创建目录: " + dir);
+        }
+        File tmp = new File(dir, f.getName() + ".tmp");
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
+            w.write(content == null ? "" : content);
+        }
+        try {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static String hex(byte[] data) {
+        StringBuilder sb = new StringBuilder(data.length * 2);
+        for (byte b : data) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
+    private static String sha256(String s) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return hex(md.digest((s == null ? "" : s).getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return "000000000000";
+        }
+    }
+}

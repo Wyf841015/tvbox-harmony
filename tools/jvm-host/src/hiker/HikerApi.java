@@ -1,5 +1,7 @@
 package hiker;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.Undefined;
@@ -16,6 +18,7 @@ import java.util.Map;
  * 由 HikerRuntime 通过单个 JS 函数 `__hiker(name, args...)` 调用，不暴露任何 Java 对象。
  */
 public class HikerApi {
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private final HikerSession session;
 
     public HikerApi(HikerSession session) {
@@ -92,10 +95,120 @@ public class HikerApi {
                 return HikerHttp.getCookie(asString(arg(a, 0)));
             case "batchFetch":
                 return doBatchFetch(arg(a, 0), arg(a, 1));
+            // ---- C7: 存储与虚拟文件 ----
+            case "getVar":
+                return doGetVar(arg(a, 0), arg(a, 1));
+            case "putVar":
+                doPutVar(arg(a, 0), arg(a, 1));
+                return null;
+            case "clearVar":
+                session.removeVar(asString(arg(a, 0)));
+                return null;
+            case "getMyVar":
+                return doGetMyVar(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "putMyVar":
+                doPutMyVar(arg(a, 0), arg(a, 1), arg(a, 2));
+                return null;
+            case "clearMyVar":
+                doClearMyVar(arg(a, 0), arg(a, 1));
+                return null;
+            case "getItem":
+                return doGetItem(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "setItem":
+                doSetItem(arg(a, 0), arg(a, 1), arg(a, 2));
+                return null;
+            case "clearItem":
+                HikerStore.clearItem(ruleTitle(arg(a, 1)), getStringOrNull(arg(a, 0)));
+                return null;
+            case "fileExist":
+                return HikerStore.fileExist(asString(arg(a, 0)), ruleTitle(arg(a, 1))) ? "true" : "false";
+            case "readFile":
+                return strOrNull(HikerStore.readFile(asString(arg(a, 0)), ruleTitle(arg(a, 1))));
+            case "writeFile":
+                HikerStore.writeFile(asString(arg(a, 0)), asString(arg(a, 1)));
+                return null;
+            case "saveFile":
+                HikerStore.saveFile(asString(arg(a, 0)), asString(arg(a, 1)), ruleTitle(arg(a, 2)));
+                return null;
+            case "deleteFile":
+                HikerStore.deleteFile(asString(arg(a, 0)), ruleTitle(arg(a, 1)));
+                return null;
+            case "getPath":
+                return strOrNull(HikerStore.getPath(asString(arg(a, 0))));
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;
         }
+    }
+
+    // ---------- C7 helpers ----------
+
+    private Object doGetVar(Object o, Object def) {
+        String defaultVal = "";
+        if (def != null && !(def instanceof Undefined)) {
+            String d = asString(def);
+            if (d != null) defaultVal = d;
+        }
+        if (!(o instanceof String)) return defaultVal;
+        String v = session.getVar((String) o);
+        return v == null ? defaultVal : v;
+    }
+
+    private void doPutVar(Object o, Object o2) {
+        if (o2 != null && !(o2 instanceof Undefined) && o instanceof String) {
+            String v = (o2 instanceof String) ? (String) o2 : GSON.toJson(o2);
+            session.putVar((String) o, v);
+            return;
+        }
+        if (!(o instanceof Map)) return;
+        Map<?, ?> map = (Map<?, ?>) o;
+        Object k = map.get("key");
+        if (k == null) return;
+        Object v = map.get("value");
+        String val = v == null ? "" : (v instanceof String ? (String) v : GSON.toJson(v));
+        session.putVar(String.valueOf(k), val);
+    }
+
+    private Object doGetMyVar(Object o, Object def, Object ruleKey) {
+        if (!(o instanceof String)) return "";
+        String defaultVal = "";
+        if (def != null && !(def instanceof Undefined)) {
+            String d = asString(def);
+            if (d != null) defaultVal = d;
+        }
+        String v = session.getVar(ruleTitle(ruleKey) + "@" + o);
+        return v == null ? defaultVal : v;
+    }
+
+    private void doPutMyVar(Object o, Object o2, Object ruleKey) {
+        if (!(o instanceof String)) return;
+        if (o2 == null || o2 instanceof Undefined) return;
+        String v = (o2 instanceof String) ? (String) o2 : GSON.toJson(o2);
+        session.putVar(ruleTitle(ruleKey) + "@" + o, v);
+    }
+
+    private void doClearMyVar(Object o, Object ruleKey) {
+        if (!(o instanceof String)) return;
+        session.removeVar(ruleTitle(ruleKey) + "@" + o);
+    }
+
+    private Object doGetItem(Object k1, Object def, Object ruleKey) {
+        String key = getStringOrNull(k1);
+        String defaultValue = getStringOrNull(def);
+        if (defaultValue == null) defaultValue = "";
+        return strOrNull(HikerStore.getItem(ruleTitle(ruleKey), key, defaultValue));
+    }
+
+    private void doSetItem(Object k1, Object v, Object ruleKey) {
+        String key = getStringOrNull(k1);
+        String value = getStringOrNull(v);
+        if (key == null || value == null) throw new IllegalArgumentException("参数类型只能是字符串");
+        HikerStore.setItem(ruleTitle(ruleKey), key, value);
+    }
+
+    private static String getStringOrNull(Object o) {
+        if (o == null || o instanceof Undefined) return null;
+        return o instanceof String ? (String) o : null;
     }
 
     @SuppressWarnings("unchecked")

@@ -34,6 +34,21 @@ public class HikerSession {
     private final List<String> toasts = Collections.synchronizedList(new ArrayList<String>());
     private static final int MAX_LOGS = 10000;
 
+    /** C7: 会话级变量（getVar/putVar/clearVar 与规则级 getMyVar/putMyVar/clearMyVar） */
+    private final Map<String, String> vars = new ConcurrentHashMap<String, String>();
+
+    public String getVar(String name) {
+        return name == null ? null : vars.get(name);
+    }
+
+    public void putVar(String name, String value) {
+        if (name != null && value != null) vars.put(name, value);
+    }
+
+    public void removeVar(String name) {
+        if (name != null) vars.remove(name);
+    }
+
     public String getResCode(String callbackKey) {
         return callbackKey == null ? null : resCodes.get(callbackKey);
     }

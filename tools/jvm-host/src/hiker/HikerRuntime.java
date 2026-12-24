@@ -114,7 +114,64 @@ public class HikerRuntime {
         "  ruleKey = MY_RULE;\n" +
         "  return JSON.parse(__hiker('batchFetch', params, threadNum, ruleKey));\n" +
         "}\n" +
-        "var bf = batchFetch;\n";
+        "var bf = batchFetch;\n" +
+        // ---- C7: 存储与虚拟文件 ----
+        "function getVar(o, defaultVal) {\n" +
+        "  return __hiker('getVar', o, defaultVal);\n" +
+        "}\n" +
+        "function putVar(o, o2) {\n" +
+        "  __hiker('putVar', o, o2);\n" +
+        "}\n" +
+        "function clearVar(o) {\n" +
+        "  __hiker('clearVar', o);\n" +
+        "}\n" +
+        "function getMyVar(o, defaultVal, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  return __hiker('getMyVar', o, defaultVal, ruleTitleKey);\n" +
+        "}\n" +
+        "function putMyVar(o, o2, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('putMyVar', o, o2, ruleTitleKey);\n" +
+        "}\n" +
+        "function clearMyVar(o, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('clearMyVar', o, ruleTitleKey);\n" +
+        "}\n" +
+        "function getItem(key, def, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  return __hiker('getItem', key, def, ruleTitleKey);\n" +
+        "}\n" +
+        "function setItem(key, v, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('setItem', key, v, ruleTitleKey);\n" +
+        "}\n" +
+        "function clearItem(key, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('clearItem', key, ruleTitleKey);\n" +
+        "}\n" +
+        "function fileExist(path, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  return __hiker('fileExist', path, ruleTitleKey) + '' == 'true';\n" +
+        "}\n" +
+        "var exist = fileExist;\n" +
+        "function readFile(filePath, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  return __hiker('readFile', filePath, ruleTitleKey);\n" +
+        "}\n" +
+        "function writeFile(filePath, content) {\n" +
+        "  __hiker('writeFile', filePath, content);\n" +
+        "}\n" +
+        "function saveFile(filePath, content, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('saveFile', filePath, content, ruleTitleKey);\n" +
+        "}\n" +
+        "function deleteFile(filePath, ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  __hiker('deleteFile', filePath, ruleTitleKey);\n" +
+        "}\n" +
+        "function getPath(filePath) {\n" +
+        "  return __hiker('getPath', filePath);\n" +
+        "}\n";
 
     private String ruleJson = "{}";
     private String url = "";
@@ -197,6 +254,7 @@ public class HikerRuntime {
 
     /** 执行一段规则 JS（自动拼接全局变量与结果 API），返回本次会话状态 */
     public HikerSession runScript(String js) {
+        HikerStore.install();
         session = new HikerSession();
         api = new HikerApi(session);
         if (input != null) session.putResCode(callbackKey, input);
@@ -215,6 +273,7 @@ public class HikerRuntime {
 
     /** 执行 JS 并返回表达式结果字符串（供 .js: 选择器、@lazyRule、preRule 等使用） */
     public String evalJs(String js) {
+        HikerStore.install();
         session = new HikerSession();
         api = new HikerApi(session);
         if (input != null) session.putResCode(callbackKey, input);
