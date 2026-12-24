@@ -371,6 +371,9 @@ struct SettingsPage {
   @State liveHistoryList: string[] = [];
   @State historyList: string[] = [];
   @State configLines: ConfigLine[] = [];
+  /** 线路切换弹窗分区列表：由 configLines 同步，避免在 UI 更新函数中调用 class getter */
+  @State hikerLines: ConfigLine[] = [];
+  @State configLinesOnly: ConfigLine[] = [];
   @State lineRecordMap: Record<string, LineScanRecord> = {};
   @State lineNameMap: Record<string, string> = {};
   @State showEditLineDialog: boolean = false;
@@ -637,7 +640,7 @@ struct SettingsPage {
     // 结构化线路（名称/类型）为主数据源，首次读取自动迁移旧版 config_history；
     // 已导入的海阔规则合并为独立线路，与 TVBox/猫源地址在同一弹窗中分区展示
     const lines: ConfigLine[] = this.mergeHikerLines(loadConfigLines());
-    this.configLines = lines;
+    this.setConfigLines(lines);
     this.lineRecordMap = loadLineScanRecords();
     this.historyList = lines.map((l: ConfigLine): string => l.url);
     const names: Record<string, string> = {};
@@ -662,12 +665,11 @@ struct SettingsPage {
     return out;
   }
 
-  private get hikerLines(): ConfigLine[] {
-    return this.configLines.filter((l: ConfigLine): boolean => l.kind === LINE_KIND_HIKER);
-  }
-
-  private get configLinesOnly(): ConfigLine[] {
-    return this.configLines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
+  /** 统一更新线路列表并同步分区，确保 UI 观测到的派生数组始终有效 */
+  private setConfigLines(lines: ConfigLine[]): void {
+    this.configLines = lines;
+    this.hikerLines = lines.filter((l: ConfigLine): boolean => l.kind === LINE_KIND_HIKER);
+    this.configLinesOnly = lines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
   }
 
   private isLineActive(item: ConfigLine): boolean {
@@ -684,7 +686,7 @@ struct SettingsPage {
       const existing: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === u);
       out.push(existing !== undefined ? existing : createConfigLine(u));
     }
-    this.configLines = this.mergeHikerLines(out);
+    this.setConfigLines(this.mergeHikerLines(out));
     this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
     const names: Record<string, string> = {};
     for (const l of this.configLines) { names[l.url] = l.name; }
@@ -896,7 +898,7 @@ struct SettingsPage {
         out.push(line);
       }
     }
-    this.configLines = this.mergeHikerLines(out);
+    this.setConfigLines(this.mergeHikerLines(out));
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
     this.historyEditList = this.historyList.slice();
@@ -930,7 +932,7 @@ struct SettingsPage {
         this.activeLineKind = LINE_KIND_TVBOX;
       }
     }
-    this.configLines = this.configLines.filter((l: ConfigLine): boolean => l.url !== line);
+    this.setConfigLines(this.configLines.filter((l: ConfigLine): boolean => l.url !== line));
     await deleteLineScanRecord(line);
     this.refreshLineRecordMap();
     await saveConfigLines(this.configLines);
@@ -964,7 +966,7 @@ struct SettingsPage {
     const old: ConfigLine = out[idx];
     out[idx] = createConfigLine(old.url,
       this.editLineName.trim().length > 0 ? this.editLineName.trim() : defaultLineName(old.url), old.kind);
-    this.configLines = out;
+    this.setConfigLines(out);
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
     this.showEditLineDialog = false;
@@ -978,7 +980,7 @@ struct SettingsPage {
     const out: ConfigLine[] = this.configLines.filter((l: ConfigLine): boolean => l.url !== trimmed);
     const found: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === trimmed);
     out.unshift(found !== undefined ? found : createConfigLine(trimmed));
-    this.configLines = out;
+    this.setConfigLines(out);
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
     this.historyEditList = this.historyList.slice();
@@ -1837,7 +1839,7 @@ struct SettingsPage {
       }
       this.hikerEnabled = true;
       await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
-      this.configLines = this.mergeHikerLines(this.configLines);
+      this.setConfigLines(this.mergeHikerLines(this.configLines));
       await saveConfigLines(this.configLines);
       this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
       this.historyEditList = this.historyList.slice();
@@ -2319,7 +2321,7 @@ struct SettingsPage {
       if (r.ok) {
         this.hikerEnabled = true;
         await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
-        this.configLines = this.mergeHikerLines(this.configLines);
+        this.setConfigLines(this.mergeHikerLines(this.configLines));
         await saveConfigLines(this.configLines);
         this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
         this.historyEditList = this.historyList.slice();
