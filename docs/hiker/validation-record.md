@@ -529,3 +529,43 @@ REACH_SUMMARY ok=16 bad=1
 - 河豚 `HtPdDiag`：`_pd().categoryList('movie',1,{},'最新')` 由 0 条恢复为 21 条，`_catItems('movie',1)` 由 0 条恢复为 36 条。
 
 当前无真机连接（`hdc list targets` 返回 `[Empty]`），真机验收待设备接入后执行。全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### 8.16 聚合影视 MINO 播放解析失败排查（诊断字符串 `tok:tk:MFyDIAzYmgkdWSHUK fresh:同/无`）
+
+**用户反馈**：`有些源播放会显示解析播放地址失败：播放解析失败［诊断 MINO tok:tk:MFyDIAzYmgkdWSHUK fresh：同／无］，请换线路重试`。
+
+#### A. 诊断字符串来源与语义校正
+
+- App 与 JVM 宿主源码均无该文案；来自设备端云规则「聚合影视」`rule_juhe.json` 的 `dmhdata` 子页面 `yzPlayResolve()`：
+
+  ```js
+  var diag = ' [诊断 ' + String(source || '?') + ' tok:' + String(path || '').slice(0, 20) +
+      (freshTok && freshTok !== String(path || '')
+        ? ' fresh:' + freshTok.slice(0, 20) : ' fresh:同/无') + ']';
+  return 'toast://播放解析失败' + (err1 ? '(' + err1.slice(0, 60) + ')' : '') + diag + '，请换线路重试';
+  ```
+
+- `tok:` 是诊断标签，**不是重复 `tk:` 前缀**：`tk:MFyDIAzYmgkdWSHUK` 恰好 20 个字符，与 `slice(0,20)` 完全吻合；上游 MINO `/api/v1/video/detail` 返回的 token 本身即带单个 `tk:` 前缀（`HD$tk:iFQ-...`），剥离 `tk:` 反而导致 `票获取失败`；
+- `fresh:同/无` 表示刷新线路得到的 `freshTok` 与原 `path` 相同或未取到（MINO 详情对同一影片会返回稳定 token 字符串，因此「同」属正常现象；未能救回说明上游票根同样失效）。
+
+#### B. 端到端实测与根因
+
+在离线宿主上加载真实 `rule_juhe.json` 与解码后的 `Mino / mino / dmhdata` 模块，对接上游 `http://43.248.128.122:578` 实测：
+
+| 验证项 | 结果 |
+| --- | --- |
+| ECDH 握手 `/api/v1/security/init` | 成功，`sessionId / signHex / bodyHex` 正常（D3 受控兼容层 EC/ECDH/HKDF/HMAC/AES-GCM 全部可用） |
+| 当前有效 token `tk:iFQ-...` 调 `/api/v1/vod/ticket` | 成功，返回 `https://xg.minotv.cn/...m3u8#isVideo=true#` |
+| 报错 token `tk:MFyDIAzYmgkdWSHUK`（及去前缀形式）调 `/api/v1/vod/ticket` | **上游返回 `4805:票根已失效,请重新进入详情`** |
+| `yzPlayResolve('MINO','tk:MFyDIAzYmgkdWSHUK',1,'山海异兽录','2026','HD')` | 成功返回可播 m3u8（刷新线路救回） |
+| `yzPlayResolve('MINO','tk:MFyDIAzYmgkdWSHUK',1,'','','')` | 精确复现 `toast://播放解析失败 [诊断 MINO tok:tk:MFyDIAzYmgkdWSHUK fresh:同/无]，请换线路重试` |
+
+**根因结论**：并非 App/宿主兼容层缺陷，也不是 `tk:` 前缀重复。是**上游 MINO 票根过期（4805）**：详情/备用线路缓存中的旧 token 失效后，规则内 `yzPlayOne()` 通过 `safeGet` 吞掉了 `M.getErr()` 的 `4805` 原因（仅转成 `toast://MINO解析失败(...)` 后因不匹配 `^https?:` 被丢弃），导致 `err1` 为空、诊断信息误导；若此时刷新线路未拿到不同于旧 token 的有效票根（或片名为空导致跳过刷新），最终落到诊断 toast。
+
+#### C. 处理建议
+
+- 用户侧：重新进入详情/切换线路刷新票根即可恢复（实测新 token 可正常解析出 m3u8）；
+- 规则侧可选优化（云规则，不在本地代码内）：`yzPlayOne` 透出 `M.getErr()` 到 `err1`，并在 `4805` 时清理 `dx_backup_v4_` 缓存后重拉详情；
+- App 侧可选增强：对 `播放解析失败 [诊断` 类错误提供「重新加载详情」一键重试入口。本次仅完成定位，未改动业务代码。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
