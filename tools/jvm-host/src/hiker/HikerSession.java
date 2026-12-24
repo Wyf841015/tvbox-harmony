@@ -317,7 +317,7 @@ public class HikerSession {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> asExtraMap(Object extra) {
+    public static Map<String, Object> asExtraMap(Object extra) {
         if (extra instanceof Map) return (Map<String, Object>) extra;
         if (extra instanceof String) {
             String s = ((String) extra).trim();
@@ -328,16 +328,49 @@ public class HikerSession {
                     if (parsed instanceof Map) return (Map<String, Object>) parsed;
                 } catch (Exception ignored) {
                 }
-                // 兼容 normalizeItems 对 Map 做的 String.valueOf 结果：{k=v, cls=x}
-                Map<String, Object> fallback = new LinkedHashMap<String, Object>();
-                for (String pair : body.split(",")) {
-                    int eq = pair.indexOf('=');
-                    if (eq > 0) fallback.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
-                }
-                return fallback;
+                // 兼容 normalizeItems 对 Map 做的 String.valueOf 结果：{k=v, cls=x, nativeView={kind=..., item={...}}}
+                return parseMapString(body);
             }
         }
         return null;
+    }
+
+    /** 解析 Map.toString() 形式的嵌套键值，供 normalizeItems 后的 extra 提取元信息 */
+    private static Map<String, Object> parseMapString(String body) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i <= body.length(); i++) {
+            char c = i < body.length() ? body.charAt(i) : ',';
+            if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']') depth--;
+            if (depth == 0 && c == ',') {
+                String pair = body.substring(start, i).trim();
+                int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    String k = pair.substring(0, eq).trim();
+                    String v = pair.substring(eq + 1).trim();
+                    out.put(k, parseValueString(v));
+                }
+                start = i + 1;
+            }
+        }
+        return out;
+    }
+
+    private static Object parseValueString(String v) {
+        if (v.startsWith("{") && v.endsWith("}")) {
+            return parseMapString(v.substring(1, v.length() - 1));
+        }
+        if (v.startsWith("[") && v.endsWith("]")) {
+            String body = v.substring(1, v.length() - 1).trim();
+            List<Object> list = new ArrayList<Object>();
+            if (!body.isEmpty()) {
+                for (String part : body.split(",")) list.add(parseValueString(part.trim()));
+            }
+            return list;
+        }
+        return v;
     }
 
     public static String itemId(Map<String, Object> item) {

@@ -68,6 +68,13 @@ public class JuheProbe {
             JsonObject vod = GSON.fromJson(detail, JsonObject.class).getAsJsonArray("list").get(0).getAsJsonObject();
             String plays = vod.get("vod_play_url").getAsString();
             System.out.println("DETAIL name=" + vod.get("vod_name") + " playLen=" + plays.length());
+            String[] eps = plays.split("#");
+            System.out.println("DETAIL eps=" + eps.length);
+            for (int i = 0; i < Math.min(eps.length, 20); i++) {
+                String[] kv = eps[i].split("\\$", 2);
+                System.out.println("  EP " + i + " title=" + (kv.length > 0 ? kv[0] : "")
+                    + " url=" + brief(kv.length > 1 ? kv[1] : "", 90).replace("\n", " "));
+            }
             if (!plays.isEmpty()) {
                 String ep = plays.split("#")[0].split("\\$", 2)[1];
                 System.out.println("PLAY ep=" + brief(ep, 300));

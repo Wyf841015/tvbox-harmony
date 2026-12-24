@@ -531,7 +531,26 @@ public class HikerRule extends Spider {
         for (HikerItem it : items) {
             if (it == null) continue;
             String ct = lower(it.colType);
-            if (name.isEmpty() && ct.startsWith("movie_") && !it.title.isEmpty()) {
+            Map<String, Object> extra = HikerSession.asExtraMap(it.extra);
+            if (extra != null && extra.get("nativeView") != null) {
+                Map<String, Object> nv = HikerSession.asExtraMap(extra.get("nativeView"));
+                if (nv != null) {
+                    Map<String, Object> nvItem = HikerSession.asExtraMap(nv.get("item"));
+                    if (nvItem != null) {
+                        String kind = lower(String.valueOf(nv.get("kind")));
+                        if (kind.contains("header") || kind.contains("detail")) {
+                            if (name.isEmpty()) name = strOf(nvItem.get("title"));
+                            if (pic.isEmpty()) pic = firstNonEmpty(strOf(nvItem.get("cover")),
+                                strOf(nvItem.get("coverUrl")), strOf(nvItem.get("pic")));
+                            if (remarks.isEmpty()) remarks = firstNonEmpty(strOf(nvItem.get("meta")),
+                                strOf(nvItem.get("subTitle")));
+                        } else if (kind.contains("intro") || kind.contains("desc")) {
+                            if (content.isEmpty()) content = strOf(nvItem.get("text"));
+                        }
+                    }
+                }
+            }
+            if (name.isEmpty() && ct.startsWith("movie_") && !it.title.trim().isEmpty()) {
                 name = it.title;
                 pic = "*".equals(it.pic) ? "" : it.pic;
                 remarks = it.desc;
@@ -539,8 +558,7 @@ public class HikerRule extends Spider {
             }
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
-            if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
-                || ct.equals("pic_1_full")) continue;
+            if (isUiControlItem(ct, it.title, u)) continue;
             if (u.contains("@lazyRule=") || u.contains("@rule=")
                 || HikerUrl.isVideoOrMusic(u)
                 || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
@@ -549,13 +567,14 @@ public class HikerRule extends Spider {
         }
         if (name.isEmpty()) {
             for (HikerItem it : items) {
-                if (it != null && !it.title.isEmpty()) {
-                    name = it.title;
-                    pic = "*".equals(it.pic) ? "" : it.pic;
-                    remarks = it.desc;
-                    content = it.content.isEmpty() ? it.desc : it.content;
-                    break;
-                }
+                if (it == null || it.title == null || it.title.trim().isEmpty()) continue;
+                String ct = lower(it.colType);
+                if (isUiControlItem(ct, it.title, it.url)) continue;
+                name = it.title.trim();
+                pic = "*".equals(it.pic) ? "" : it.pic;
+                remarks = it.desc;
+                content = it.content.isEmpty() ? it.desc : it.content;
+                break;
             }
         }
         if (name.isEmpty() && model != null) name = getName();
@@ -621,6 +640,22 @@ public class HikerRule extends Spider {
     private static String paramsOfUrl(String url) {
         Map<String, String> p = HikerApi.parseParams(url);
         return p.isEmpty() ? "" : GSON.toJson(p);
+    }
+
+    /** 过滤详情页中的按钮/排序/收藏/原生视图等非播放组件，避免误当选集 */
+    private static boolean isUiControlItem(String ct, String title, String url) {
+        if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
+            || ct.equals("pic_1_full") || ct.equals("flex_button") || ct.equals("scroll_button")
+            || ct.equals("flex") || ct.equals("text_4") || ct.equals("text_center_1")) return true;
+        String t = title == null ? "" : title.trim();
+        if (t.matches(".*(收藏|正序|倒序|线路|切换|更多|选集|播放源|分享|下载|简介|展开|收起|返回|刷新).*")) return true;
+        String u = url == null ? "" : url;
+        return u.contains("yzFavToggle") || u.contains("deleteItemByCls")
+            || u.contains("addItemBefore(footerId") || u.contains("updateItem({extra:");
+    }
+
+    private static String strOf(Object o) {
+        return o == null ? "" : String.valueOf(o).trim();
     }
 
     private static boolean isPlayable(String url) {
