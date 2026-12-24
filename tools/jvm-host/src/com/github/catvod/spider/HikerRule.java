@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * C11/D1: 海阔视界规则 → TVBox/CatVod Spider 桥接。
@@ -40,6 +41,11 @@ import java.util.Map;
 public class HikerRule extends Spider {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_RULE_BYTES = 4 * 1024 * 1024;
+    /** 小程序式海阔规则无 class_name/class_url 时，从首页导航项合成的 TVBox 分类 tid 前缀 */
+    private static final String NAV_PREFIX = "hiker_nav:";
+    private static final int MAX_NAV_CLASSES = 24;
+    /** 导航动作缓存：key=规则标识，value=按合成 class 下标存放的 HikerItem */
+    private static final Map<String, List<HikerItem>> NAV_ACTIONS = new ConcurrentHashMap<String, List<HikerItem>>();
 
     private String ruleJson = "";
     private HikerRuleModel model;
@@ -174,6 +180,16 @@ public class HikerRule extends Spider {
             String url = HikerSelector.parsePageClassUrl(model.getUrl(), 1, classUrl, "", "", "", "");
             runPreRule(url, "preHome");
             List<HikerItem> items = runListRule(model.getFindRule(), url, "home", 1, "", "", classUrl, paramsJson());
+            // 小程序式规则（class_name/class_url 均为空）通常把导航/频道放在首页列表里，
+            // 这里提取为 TVBox 分类供顶部分类栏切换，并从视频列表中移除以避免误点进详情页。
+            if (classes.length == 0) {
+                List<HikerItem> navItems = extractNavItems(items);
+                if (!navItems.isEmpty()) {
+                    NAV_ACTIONS.put(navActionKey(), navItems);
+                    classes = navClasses(navItems);
+                    items = removeNavItems(items, navItems);
+                }
+            }
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             out.put("class", classList(classes));
             out.put("filters", new LinkedHashMap<String, Object>());
@@ -193,6 +209,9 @@ public class HikerRule extends Spider {
     public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) {
         int page = parseInt(pg, 1);
         if (model == null) return emptyList(page);
+        if (tid != null && tid.startsWith(NAV_PREFIX)) {
+            return navCategoryContent(tid, page);
+        }
         try {
             String[][] classes = classEntries();
             String className = "";
@@ -221,6 +240,121 @@ public class HikerRule extends Spider {
         } catch (Exception e) {
             return emptyList(page);
         }
+    }
+
+    /** 执行小程序式规则的首页导航分类动作，再按最新规则状态渲染列表 */
+    private String navCategoryContent(String tid, int page) {
+        if (model == null) return emptyList(page);
+        int idx = -1;
+        try {
+            idx = Integer.parseInt(tid.substring(NAV_PREFIX.length()).trim());
+        } catch (NumberFormatException ignored) {
+        }
+        String key = navActionKey();
+        List<HikerItem> navs = NAV_ACTIONS.get(key);
+        if (navs == null || idx < 0 || idx >= navs.size()) {
+            homeContent(false);
+            navs = NAV_ACTIONS.get(key);
+        }
+        if (navs == null || idx < 0 || idx >= navs.size()) return emptyList(page);
+        HikerItem nav = navs.get(idx);
+        String action = nav.url == null ? "" : nav.url.trim();
+        try {
+            HikerUrl.RuleSplit split = HikerUrl.split(action);
+            String base = HikerUrl.clearTag(split.url);
+            if (!split.lazyRule.isEmpty()) {
+                // 海阔导航动作通常写 putMyVar("dx_navtitle", ...) + refreshPage()，
+                // 结果存入 HikerSession.PROCESS_VARS，供随后的 find_rule 读取。
+                String resolved = HikerRuleParser.resolveLazyRule(split.lazyRule, base, ruleJson, paramsJson());
+                if (resolved == null || resolved.startsWith("error:")) return emptyList(page);
+            } else if (base.startsWith("hiker://page/")) {
+                List<HikerItem> pageItems = runPageRule(base, "", paramsJson());
+                return listJson(filterContentItems(pageItems), page);
+            } else if (base.startsWith("hiker://empty") || base.isEmpty()) {
+                // 纯占位导航，保持当前状态渲染
+            } else {
+                return emptyList(page);
+            }
+            String url = HikerSelector.parsePageClassUrl(model.getUrl(), page, "", "", "", "", "");
+            runPreRule(url, "preHome");
+            List<HikerItem> items = runListRule(model.getFindRule(), url, "home", page, "",
+                cleanNavTitle(nav.title), "", paramsJson());
+            return listJson(filterContentItems(items), page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    private String navActionKey() {
+        return ruleKey.isEmpty() ? "json@" + Integer.toHexString(ruleJson.hashCode()) : ruleKey;
+    }
+
+    /** 从首页列表中识别导航/频道按钮（icon_* / scroll_button / flex_button） */
+    private static List<HikerItem> extractNavItems(List<HikerItem> items) {
+        List<HikerItem> out = new ArrayList<HikerItem>();
+        if (items == null) return out;
+        for (HikerItem it : items) {
+            if (out.size() >= MAX_NAV_CLASSES) break;
+            if (it == null || it.title == null) continue;
+            String ct = lower(it.colType);
+            boolean navType = ct.startsWith("icon_") || "scroll_button".equals(ct)
+                || "flex_button".equals(ct);
+            if (!navType) continue;
+            if (cleanNavTitle(it.title).isEmpty()) continue;
+            String u = it.url == null ? "" : it.url.trim();
+            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            if (!u.contains("@lazyRule=") && !u.contains("@rule=") && !u.startsWith("hiker://page/")) continue;
+            // 搜索子页面在 TVBox 模型下无法提供输入交互，改用 App 全局搜索（已走 searchContent）
+            if (u.startsWith("hiker://page/Search")) continue;
+            out.add(it);
+        }
+        return out;
+    }
+
+    private static String[][] navClasses(List<HikerItem> navItems) {
+        String[][] out = new String[navItems.size()][2];
+        for (int i = 0; i < navItems.size(); i++) {
+            out[i][0] = cleanNavTitle(navItems.get(i).title);
+            out[i][1] = NAV_PREFIX + i;
+        }
+        return out;
+    }
+
+    /** 导航项已映射为顶部分类栏，其余 icon_ 与 scroll_button 按钮及 hiker://empty 占位不再作为视频卡片 */
+    private static List<HikerItem> removeNavItems(List<HikerItem> items, List<HikerItem> navItems) {
+        List<HikerItem> out = new ArrayList<HikerItem>();
+        for (HikerItem it : items) {
+            if (it == null || navItems.contains(it)) continue;
+            String ct = lower(it.colType);
+            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")) continue;
+            String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
+            if (u.isEmpty() || "hiker://empty".equals(u)) continue;
+            out.add(it);
+        }
+        return out;
+    }
+
+    /** 海阔页面列表包含按钮/筛选行/占位文本等非视频组件，分类页只保留可播放内容 */
+    private static List<HikerItem> filterContentItems(List<HikerItem> items) {
+        List<HikerItem> out = new ArrayList<HikerItem>();
+        if (items == null) return out;
+        for (HikerItem it : items) {
+            if (it == null) continue;
+            String ct = lower(it.colType);
+            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
+                || ct.equals("flex") || ct.startsWith("text_") || ct.startsWith("blank")
+                || ct.equals("rich_text") || ct.equals("pic_1_full")) continue;
+            String u = it.url == null ? "" : it.url.trim();
+            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            out.add(it);
+        }
+        return out;
+    }
+
+    private static String cleanNavTitle(String raw) {
+        if (raw == null) return "";
+        String s = raw.replace("““””", "").replaceAll("<[^>]+>", "").trim();
+        return firstLine(s);
     }
 
     // ---------- search ----------
