@@ -360,3 +360,33 @@ REACH_SUMMARY ok=16 bad=1
 - `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 37 s 858 ms`（含 SignHap，签名 HAP）；
 - 明确拒绝/降级边界：`initChaquopy`（Python 依赖 Chaquopy APK，禁止进程与动态加载）直接报错；`fy_bridge_app` 的 UI/系统类方法（弹窗、新页面、第三方 App 唤起、导入口令等）在 JVM 规则沙箱内安全降级；投屏 `/playUrl`–`/playMe` 属宿主 HTTP 服务、广告订阅与 `extra.delegateOnlySearch` 属宿主 ArkTS 规则合并层，不在 JVM 规则引擎内；
 - 真机回归待设备连接后由用户确认执行，`hdc list targets` 仍为空；此前自动点击回归脚本被安全策略拦截，未做等价重试。
+
+### 8.11 275听书分类根因定位与两行式云口令兼容（本地提交 `966254d`、`2c97144`）
+
+**用户问题**：云口令 `云6oooole/xxxxxx/gqowij9a8csg2ifg` / `小程序：275听书` 解析不出分类，需判断是解析能力问题还是源本身无分类；并要求配置地址兼容这种两行式口令，自动去掉第二行，只保留第一行做解析记录。
+
+#### A. 结论：源本身有分类，属宿主解析能力问题
+
+解码该云口令对应的规则 JSON（`title=275听书`、`author=宇宙`、`class_name=""`、`class_url=""`，小程序式规则），其子页面 `ts275view` / `ts275data` 明确包含：
+
+- 首页 5 个频道入口 `ICONS = ['分类', '热门', '评书', '榜单', '我的']`（`col_type: icon_5`）；
+- `FQ.cats()` 返回 15 个真实分类（热门提取、悬疑、盗墓、玄幻、都市、历史、评书、相声、儿童、恐怖、言情、军事、修仙、科幻、官场），`FQ.sources()` 返回 7 个听书源，`FQ.pingshuCats()` 返回评书/相声/戏曲等栏目；
+- 频道页 `channel(d, name)` 通过 `scroll_button` 渲染分类按钮，并调用 `FQ.category(cur, page)` 请求上游站点获取书籍列表；首页调用 `FQ.category('recommend', page)`。
+
+#### B. 两处宿主根因与修复（`966254d`）
+
+1. **`MY_PAGE` 注入为字符串**：`HikerRuntime` 原以 `HikerJs.jsVar("MY_PAGE", page)` 生成 `var MY_PAGE = "1";`，而规则以 `MY_PAGE === 1` 严格判断首页/第 1 页，恒为 `false`，导致 `home(d)` 整个第一页（导航+分类入口）被跳过、`FQ.category('recommend', "1")` 返回空。修复为纯数字时注入数字字面量。
+2. **导航 `@rule=` 动作未执行**：`HikerRule.navCategoryContent` 原先只处理 `@lazyRule=` 与 `hiker://page/`，而规则 `subRule` 使用 `$('hiker://empty#page=fypage#').rule(fn, arg)` 生成 `@rule=js:(...)` 导航动作，点击分类频道不会执行 `channel` 子页面。修复为执行 `@rule=` JS 并直接以 `setResult` 列表渲染该频道页。
+3. 通用无意义导航标题补「我的/个人中心」，避免个人中心冒充 TVBox 分类。
+
+修复后 `Ts275Probe` `pass=11 fail=0`：首页解析出 `分类 / 热门 / 评书 / 榜单` 4 个真实频道分类，4 个频道分类动作均可执行；规则内 15 类 / 7 源与 `MY_PAGE === 1` 均验证通过。离线环境无外网时 `FQ.category()` 书籍列表为空属上游网络依赖，真机联网后应返回真实书籍。
+
+#### C. 两行式口令兼容（`2c97144`）
+
+`ConfigLineStore.normalizeConfigAddress` 剔除 `小程序：xxx` / `名称：xxx` 等说明行；当首行为海阔口令且后续行不像地址时一并丢弃，多行 TVBox/猫源地址不受影响。接入 `SettingsPage`（输入校验、多行拆分、海阔导入、`_loadConfigInner` 并回写输入框）、`HikerRuleStore.importHikerCloudCode` 与 `ApiConfig.loadConfig` 兜底。用户粘贴 `云6oooole/xxxxxx/gqowij9a8csg2ifg\n小程序：275听书` 后，输入框、解析记录与线路历史只保留第一行。`normalizeConfigAddress` 7 组用例 `7/7 PASS`。
+
+#### D. 回归验证
+
+- `tools/jvm-host/build-host.sh` 0 error；10 套离线测试 ALL PASS；8 组定向探针全通过（`HandbookFullChainProbe 26/26`、`HandbookApiProbe 21/21`、`PlayChainProbe 19/19`、`WebBridgeProbe 4/4`、`OpenApiProbe 3/3`、`SpecialPageProbe 2/2`、`HttpEnhanceProbe`、`Ts275Probe 11/11`）；
+- `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 51 s 951 ms`（含 SignHap）；
+- 真机回归仍待设备连接后由用户确认执行，不推送、不打 tag、不改版本号。
