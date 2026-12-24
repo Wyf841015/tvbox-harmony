@@ -291,7 +291,58 @@ public class HikerRuntime {
         "function showSelectOptions(o) { __hiker('showSelectOptions', o); }\n" +
         "function getAppVersion() { return __hiker('getAppVersion'); }\n" +
         "function openWeb(u) { __hiker('openWeb', u); }\n" +
-        "function copy(t) { __hiker('copy', t); }\n";
+        "function copy(t) { __hiker('copy', t); }\n" +
+        // 手册 §04/§06 常用别名与增强（与海阔小程序 JS 环境对齐）
+        "var parseDom = pd;\n" +
+        "var parseDomForHtml = pdfh;\n" +
+        "var parseDomForArray = pdfa;\n" +
+        "function __withPcUa(options) {\n" +
+        "  var o = {};\n" +
+        "  if (options && typeof options === 'object') { for (var k in options) o[k] = options[k]; }\n" +
+        "  if (!o.headers) o.headers = {};\n" +
+        "  if (!o.headers['User-Agent'] && !o.headers['user-agent']) o.headers['User-Agent'] = PC_UA;\n" +
+        "  return o;\n" +
+        "}\n" +
+        "function fetchPC(url, options, ruleKey) { return fetch(url, __withPcUa(options), ruleKey); }\n" +
+        "function postPC(url, options, ruleKey) { return post(url, __withPcUa(options), ruleKey); }\n" +
+        "function buildUrl(base, params) {\n" +
+        "  var b = String(base == null ? '' : base);\n" +
+        "  if (!params || typeof params !== 'object') return b;\n" +
+        "  var q = [];\n" +
+        "  for (var k in params) {\n" +
+        "    if (params[k] === undefined || params[k] === null) continue;\n" +
+        "    q.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])));\n" +
+        "  }\n" +
+        "  if (!q.length) return b;\n" +
+        "  return b + (b.indexOf('?') < 0 ? '?' : '&') + q.join('&');\n" +
+        "}\n" +
+        "function listMyVarKeys(ruleTitleKey) {\n" +
+        "  ruleTitleKey = MY_RULE;\n" +
+        "  var s = __hiker('listMyVarKeys', ruleTitleKey);\n" +
+        "  return s ? JSON.parse(s) : [];\n" +
+        "}\n" +
+        "function parseLazyRule(url) { return __hiker('parseLazyRule', url); }\n" +
+        "function isVideoOrMusic(url) { return __hiker('isVideoOrMusic', url) + '' == 'true'; }\n" +
+        "function getUa() { return __hiker('getUa'); }\n" +
+        "function clearM3u8Ad(url, options, rules) { return __hiker('clearM3u8Ad', url, options, rules); }\n" +
+        "function fixM3u8(url, text) { return __hiker('fixM3u8', url, text); }\n" +
+        // 手册 §56/§57：同步沙箱内以串行确定性执行替代多线程，语义兼容单任务/进度监听与 break
+        "function batchExecute(tasks, listener, successCount) {\n" +
+        "  var arr = Array.isArray(tasks) ? tasks : [];\n" +
+        "  var ok = 0, limit = successCount > 0 ? successCount : arr.length;\n" +
+        "  for (var i = 0; i < arr.length && ok < limit; i++) {\n" +
+        "    var t = arr[i], ret, err = '';\n" +
+        "    try { ret = typeof t.func === 'function' ? t.func(t.param, t.id) : undefined; ok++; }\n" +
+        "    catch (e) { err = String(e && e.message ? e.message : e); }\n" +
+        "    if (listener && typeof listener.func === 'function') {\n" +
+        "      var br = listener.func(listener.param, t.id, err, ret);\n" +
+        "      if (br === 'break') break;\n" +
+        "    }\n" +
+        "  }\n" +
+        "  return ok;\n" +
+        "}\n" +
+        "var be = batchExecute;\n" +
+        "function syncExecute(task) { return batchExecute([task], null, 1); }\n";
 
     /** C9: $.require / $.exports / storage0（在 Hikerurl.js 插件之后注入） */
     private static final String PLUGIN_EXT =
@@ -357,7 +408,35 @@ public class HikerRuntime {
         "  setPublicItem: function(k, v) { setPublicItem(k, JSON.stringify(v)); },\n" +
         "  getPublicItem: function(k, def) { return __s0Get(getPublicItem(k, __S0_MISS), def); },\n" +
         "  clearPublicItem: function(k) { clearPublicItem(k); }\n" +
-        "};\n";
+        "};\n" +
+        "storage0.clearVar = function(k) { clearVar(k); };\n" +
+        "storage0.hasVar = function(k) { return getVar(k, __S0_MISS) !== __S0_MISS; };\n" +
+        "storage0.clearMyVar = function(k, r) { clearMyVar(k, r); };\n" +
+        "storage0.hasMyVar = function(k, r) { return getMyVar(k, __S0_MISS, r) !== __S0_MISS; };\n" +
+        "var globalMap0 = storage0;\n" +
+        // 手册 §07 fy_bridge_app / fba 网页桥在规则 JS 环境内的等价外观（UI 类能力安全降级）
+        "var __fba = {\n" +
+        "  parseLazyRule: function(u) { return parseLazyRule(u); },\n" +
+        "  parseLazyRuleAsync: function(u, cb) { var r = parseLazyRule(u); if (typeof cb === 'function') cb(r); else if (typeof cb === 'string') __globalEval(cb); },\n" +
+        "  getUa: function() { return getUa(); },\n" +
+        "  isVideoOrMusic: function(u) { return isVideoOrMusic(u); },\n" +
+        "  clearM3u8Ad: function(u) { return clearM3u8Ad(u, {}, null); },\n" +
+        "  getVar: function(k) { return getVar(k); },\n" +
+        "  putVar: function(k, v) { putVar(k, v); },\n" +
+        "  clearVar: function(k) { clearVar(k); },\n" +
+        "  getCookie: function(u) { return getCookie(u || MY_URL); },\n" +
+        "  request: function(u, o) { return request(u, o); },\n" +
+        "  requestAsync: function(u, o, k, cb) { var r = request(u, o); if (typeof cb === 'function') cb(typeof k === 'string' ? k : u, r); },\n" +
+        "  writeFile: function(p, c) { writeFile(p, c); },\n" +
+        "  parseDomForHtml: function(h, r) { return pdfh(h, r); },\n" +
+        "  parseDomForArray: function(h, r) { return JSON.stringify(pdfa(h, r)); },\n" +
+        "  refreshPage: function() { refreshPage(); },\n" +
+        "  playVideo: function(u) { setResult([{title: '', url: u, col_type: 'video'}]); },\n" +
+        "  setAppBarColor: function() {}, setWebTitle: function(t) { setPageTitle(t); }, setWebUa: function() {},\n" +
+        "  showPic: function() {}, importRule: function() {}, saveImage: function() {}, openThirdApp: function() {},\n" +
+        "  getInternalJs: function() { return ''; }, open: function() {}, newPage: function() {}\n" +
+        "};\n" +
+        "var fy_bridge_app = __fba, fba = __fba;\n";
 
     private static volatile String pluginCache;
 

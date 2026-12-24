@@ -72,15 +72,19 @@ public class HikerSandbox {
     public static Object runInContext(EvalBody body, int timeoutMs) {
         final Context cx = FACTORY.enter();
         final Thread owner = Thread.currentThread();
+        final Long prevInstructions = INSTRUCTIONS.get();
+        final boolean nested = prevInstructions != null;
         final AtomicInteger timedOut = new AtomicInteger(0);
         Thread watchdog = null;
         try {
             cx.setOptimizationLevel(-1);
             cx.setLanguageVersion(200);
-            cx.setClassShutter(new WhitelistShutter());
+            // 嵌套 eval（如 parseLazyRule 内部再起 HikerRuntime）沿用外层沙箱配置，
+            // 否则 Rhino 会抛 "Cannot overwrite existing ClassShutter object"
+            if (!nested) cx.setClassShutter(new WhitelistShutter());
             cx.setGenerateObserverCount(true);
             cx.setInstructionObserverThreshold(10000);
-            INSTRUCTIONS.set(Long.valueOf(0L));
+            if (!nested) INSTRUCTIONS.set(Long.valueOf(0L));
             ScriptableObject global = null;
             Object builtin = cx.initStandardObjects();
             if (builtin instanceof ScriptableObject) global = (ScriptableObject) builtin;
@@ -91,16 +95,18 @@ public class HikerSandbox {
                 safeDelete(global, "javax");
             }
             final int t = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
-            watchdog = new Thread(() -> {
-                try {
-                    Thread.sleep(t);
-                    timedOut.set(1);
-                    owner.interrupt();
-                } catch (InterruptedException ignored) {
-                }
-            }, "hiker-rhino-watchdog");
-            watchdog.setDaemon(true);
-            watchdog.start();
+            if (!nested) {
+                watchdog = new Thread(() -> {
+                    try {
+                        Thread.sleep(t);
+                        timedOut.set(1);
+                        owner.interrupt();
+                    } catch (InterruptedException ignored) {
+                    }
+                }, "hiker-rhino-watchdog");
+                watchdog.setDaemon(true);
+                watchdog.start();
+            }
             Object result;
             try {
                 result = body.run(cx, global);
@@ -117,11 +123,14 @@ public class HikerSandbox {
                 if (timedOut.get() != 0) throw new IllegalStateException("hiker script timeout " + t + "ms");
                 throw new IllegalStateException("hiker script error: " + e.getMessage(), e);
             }
-            if (timedOut.get() != 0) throw new IllegalStateException("hiker script timeout " + t + "ms");
+            if (!nested && timedOut.get() != 0) throw new IllegalStateException("hiker script timeout " + t + "ms");
             return result;
         } finally {
             if (watchdog != null) watchdog.interrupt();
-            Thread.interrupted(); // 清掉中断标记，避免污染调用线程
+            if (!nested) {
+                INSTRUCTIONS.remove();
+                Thread.interrupted(); // 清掉中断标记，避免污染调用线程
+            }
             Context.exit();
         }
     }
