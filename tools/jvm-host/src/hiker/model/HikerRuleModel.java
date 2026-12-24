@@ -99,10 +99,20 @@ public class HikerRuleModel {
         return out.toArray(new String[0]);
     }
 
-    /** pages JSON 数组：小程序子页面定义（path/rule/name/type 等） */
+    /** pages JSON 数组：小程序子页面定义（path/rule/name/type 等）；兼容 pages 为 JSON 字符串的样本 */
     public List<HikerPage> getPages() {
         List<HikerPage> pages = new ArrayList<HikerPage>();
         JsonArray arr = getArray("pages");
+        if (arr == null) {
+            String raw = getString("pages", "");
+            if (raw != null && !raw.trim().isEmpty()) {
+                try {
+                    JsonElement el = JsonParser.parseString(raw);
+                    if (el != null && el.isJsonArray()) arr = el.getAsJsonArray();
+                } catch (Exception ignored) {
+                }
+            }
+        }
         if (arr == null) return pages;
         for (int i = 0; i < arr.size(); i++) {
             JsonElement el = arr.get(i);
