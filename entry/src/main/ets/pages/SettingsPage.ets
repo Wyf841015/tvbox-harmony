@@ -63,8 +63,8 @@ import { isPythonNativeStarted, pythonModeLabel } from '../api/PythonRuntime';
 import { APP_ICONS, applyAppIcon, getIconById, isAlternateIconSupported, DEFAULT_ICON_ID, IconItem } from '../utils/AppIconManager';
 import { resetAppDataSelective } from '../utils/AppReset';
 import {
-  HIKER_FEATURE_KEY, HikerImportResult, HikerIndexEntry, HikerBatchImportResult, deleteHikerRule,
-  isHikerRulesEnabledSync, importHikerCloudCode, importHikerRuleText, loadHikerIndex,
+  HikerImportResult, HikerIndexEntry, HikerBatchImportResult, deleteHikerRule,
+  importHikerCloudCode, importHikerRuleText, loadHikerIndex,
   extractHikerCloudCodes, batchImportHikerCloudCodes
 } from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
@@ -266,12 +266,7 @@ struct SettingsPage {
   @State showMirrorDialog: boolean = false;
   @State ghProxyTesting: boolean = false;
   @State ghProxyTestProgress: string = '';
-  // 海阔规则（实验性，feature flag 默认关闭）
-  @State hikerEnabled: boolean = false;
-  @State showHikerDialog: boolean = false;
-  @State hikerImportInput: string = '';
-  @State hikerImportResult: string = '';
-  @State hikerImporting: boolean = false;
+  // 海阔规则已正式支持：统一从「配置地址」导入与批量导入
   @State hikerRuleCount: number = 0;
   /** 配置地址弹窗中用户显式选择的源类型（自动识别 / TVBox / 猫源 / 海阔） */
   @State inputConfigKind: string = LINE_KIND_AUTO;
@@ -626,7 +621,6 @@ struct SettingsPage {
       }
       await this.loadHistory();
       await this.loadLiveHistory();
-      this.hikerEnabled = await PreferencesUtil.getBool(HIKER_FEATURE_KEY, false);
       this.activeLineKind = getActiveLineKind();
       this.activeHikerKey = getActiveHikerKey();
       // 海阔独立线路重启后仍生效：配置地址显示当前激活的规则 key，而非底层订阅 URL
@@ -1850,8 +1844,6 @@ struct SettingsPage {
         promptAction.showToast({ message: '海阔规则导入失败：' + hr.error } as ToastOptions);
         return;
       }
-      this.hikerEnabled = true;
-      await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
       this.setConfigLines(this.mergeHikerLines(this.configLines));
       await saveConfigLines(this.configLines);
       this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
@@ -2284,10 +2276,6 @@ struct SettingsPage {
 
   /** 激活独立海阔线路：仅呈现该规则源，不与 TVBox / 猫源混合 */
   private async activateHikerLine(key: string): Promise<void> {
-    if (!isHikerRulesEnabledSync()) {
-      this.hikerEnabled = true;
-      await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
-    }
     this.loading = true;
     this.showRuntimeDialog = true;
     this.waitingText = '正在切换海阔独立线路…';
@@ -2318,44 +2306,6 @@ struct SettingsPage {
       this.loading = false;
       this.stopLoadTicker();
       this.showRuntimeDialog = false;
-    }
-  }
-
-  /** 导入海阔规则：云口令 云6oooole/xxxxxx/<id>，或 base64 / rule.json 文本 */
-  private async doImportHiker(): Promise<void> {
-    const text: string = this.hikerImportInput.trim();
-    if (text.length === 0) {
-      this.hikerImportResult = '请输入云口令或规则 JSON / base64 文本';
-      return;
-    }
-    this.hikerImporting = true;
-    this.hikerImportResult = '导入中…';
-    try {
-      const r: HikerImportResult = await this.importHikerInput(text);
-      if (r.ok) {
-        this.hikerEnabled = true;
-        await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
-        this.setConfigLines(this.mergeHikerLines(this.configLines));
-        await saveConfigLines(this.configLines);
-        this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
-        this.historyEditList = this.historyList.slice();
-        this.hikerImportInput = '';
-        const key: string = r.keys !== undefined && r.keys.length > 0 ? r.keys[0] : '';
-        if (key.length > 0) {
-          await this.activateHikerLine(key);
-          this.hikerImportResult = '已导入 ' + r.imported.join('、')
-            + (r.skipped > 0 ? '（跳过 ' + r.skipped + '）' : '')
-            + '；已作为独立海阔线路激活，可在「线路切换」中切回其他线路';
-        } else {
-          this.hikerImportResult = '已导入 ' + r.imported.join('、') + '，请在「线路切换」中选择海阔线路';
-        }
-      } else {
-        this.hikerImportResult = '导入失败：' + r.error;
-      }
-    } catch (e) {
-      this.hikerImportResult = '导入失败：' + (e instanceof Error ? e.message : String(e));
-    } finally {
-      this.hikerImporting = false;
     }
   }
 
@@ -4663,18 +4613,6 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                  this.GroupTitle('海阔规则（实验性）')
-                Column() {
-                  this.SettingToggleRow({ label: '启用海阔规则', subtitle: '默认关闭；导入后在「线路切换」中作为独立海阔线路，激活时仅呈现该规则源，不影响现有订阅', isOn: this.hikerEnabled,
-                    onChange: (v: boolean): void => { this.hikerEnabled = v; PreferencesUtil.putBool(HIKER_FEATURE_KEY, v).catch((): void => {}); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '导入海阔规则', subtitle: '支持云口令 云6oooole/xxxxxx/<id>、base64 口令或 rule.json；导入后自动激活为独立线路', value: this.hikerRuleCount + ' 条', isPill: false,
-                    action: (): void => { this.hikerImportResult = ''; this.showHikerDialog = true; } })
-                }
-                .backgroundColor(Palette.surface(this.isDark))
-                .borderRadius(16)
-                .margin({ left: 20, right: 20, bottom: 18 })
-
                 } else if (this.settingsTab === 1) {
                   this.GroupTitle('播放器')
                 Column() {
@@ -5226,58 +5164,6 @@ struct SettingsPage {
                     }
                     .width('100%')
                     .margin({ top: 20 })
-              }
-              .width('100%')
-            }
-          }
-
-          // ========== 海阔规则导入对话框 ==========
-          if (this.showHikerDialog) {
-            BottomSheet({
-              show: true,
-              title: '导入海阔规则',
-              sheetHeight: 0,
-              onClose: () => { this.showHikerDialog = false; }
-            }) {
-              Column() {
-                Text('粘贴云口令（云6oooole/xxxxxx/<id>）、base64://@名称@内容 或 rule.json 原文。规则仅保存在独立目录，不修改 TVBox 配置。')
-                  .fontSize(DS.smallFont(this.bp))
-                  .fontColor(Palette.textSecondary(this.isDark))
-                  .width('100%')
-                  .margin({ bottom: 10 })
-
-                TextArea({ text: this.hikerImportInput, placeholder: '云6oooole/xxxxxx/xxxxxxxx 或 rule.json' })
-                  .width('100%')
-                  .height(130)
-                  .fontSize(14)
-                  .fontColor(Palette.textPrimary(this.isDark))
-                  .backgroundColor($r('app.color.comp_background_chip'))
-                  .borderRadius(8)
-                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                  .copyOption(CopyOptions.LocalDevice)
-                  .onChange((val: string): void => { this.hikerImportInput = val; })
-
-                if (this.hikerImportResult.length > 0) {
-                  Text(this.hikerImportResult)
-                    .fontSize(DS.smallFont(this.bp))
-                    .fontColor(Palette.textSecondary(this.isDark))
-                    .width('100%')
-                    .margin({ top: 10 })
-                }
-
-                Row() {
-                  Button('关闭')
-                    .btnSecondarySettings(this.bp, this.isDark)
-                    .layoutWeight(1)
-                    .onClick(() => { this.showHikerDialog = false; })
-                  Button(this.hikerImporting ? '导入中…' : '导入')
-                    .btnSecondarySettings(this.bp, this.isDark)
-                    .layoutWeight(1)
-                    .margin({ left: 12 })
-                    .onClick(() => { if (!this.hikerImporting) this.doImportHiker().catch((): void => {}); })
-                }
-                .width('100%')
-                .margin({ top: 16 })
               }
               .width('100%')
             }

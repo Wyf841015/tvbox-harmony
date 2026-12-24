@@ -4,7 +4,8 @@
  * 硬隔离：
  * - 规则落在 filesDir/hiker/rules/<key>.json，索引 filesDir/hiker/index.json；
  * - 不写 config_json，不改现有 TVBox 订阅、备份格式与 csp_* 分发顺序；
- * - feature flag `hiker_rules_enabled` 默认关闭，关闭时源列表不含任何 Hiker 源。
+ * - 海阔规则已正式支持，默认启用，无实验性开关；规则独立存放，不写 config_json；
+ * - 配置地址弹窗提供云口令导入与批量导入，导入后作为独立海阔线路切换。
  *
  * 支持导入形态：
  * - 云口令：云6oooole/xxxxxx/<id>（GET pasteme.tyrantg.com + Referer，解 ￥home_rule_v2￥ / base64://@name@payload）
@@ -23,7 +24,7 @@ import { PreferencesUtil, getInjectedContext } from './PreferencesUtil';
 import { normalizeConfigAddress } from './ConfigLineStore';
 import { emptySource, SourceBean } from '../model/SourceBean';
 
-/** 默认关闭：未显式开启前，所有既有行为与 0.10.1 完全一致 */
+/** 兼容性保留：海阔规则已默认启用，不再依赖 feature flag */
 export const HIKER_FEATURE_KEY: string = 'hiker_rules_enabled';
 
 /** 只认 csp_HikerRule，避免误伤其他 csp_* 源 */
@@ -150,16 +151,18 @@ export function hikerRuleKey(content: string): string {
   return 'hiker:' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
 
+/** 海阔规则已正式支持：始终启用（保留旧接口兼容调用方） */
 export function isHikerRulesEnabledSync(): boolean {
-  return PreferencesUtil.getBoolSync(HIKER_FEATURE_KEY, false);
+  return true;
 }
 
 export async function isHikerRulesEnabled(): Promise<boolean> {
-  return await PreferencesUtil.getBool(HIKER_FEATURE_KEY, false);
+  return true;
 }
 
-export async function setHikerRulesEnabled(enabled: boolean): Promise<void> {
-  await PreferencesUtil.putBool(HIKER_FEATURE_KEY, enabled);
+/** 兼容旧调用：海阔规则默认启用，开关写入不再生效 */
+export async function setHikerRulesEnabled(_enabled: boolean): Promise<void> {
+  await PreferencesUtil.delete(HIKER_FEATURE_KEY);
 }
 
 /** 供 HikerRule.java 使用的 ext 信封：hiker:v1;dir=<filesDir>;key=<key> */
@@ -854,7 +857,6 @@ export function readHikerRuleJson(key: string): string {
 
 /** B5：把本地 Hiker 规则映射成内存 SourceBean（绝不写回 config_json） */
 export function loadHikerSourceBeans(): SourceBean[] {
-  if (!isHikerRulesEnabledSync()) return [];
   const out: SourceBean[] = [];
   for (const entry of loadHikerIndex()) {
     if (!entry.enabled) continue;

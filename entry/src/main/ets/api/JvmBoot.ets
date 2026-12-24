@@ -180,7 +180,7 @@ function buildJvmEnv(ctx: common.UIAbilityContext): JvmEnv {
   const jars: string = host + '/lib/lmw-classes.jar:' + host + '/lib/json.jar:' +
     host + '/lib/gson.jar:' + host + '/lib/okhttp.jar:' + host + '/lib/okio.jar:' +
     host + '/lib/kotlin-stdlib.jar:' +
-    // Hiker 规则运行时（Rhino + jsoup），仅在 feature flag 打开时由 Java 侧调用
+    // Hiker 规则运行时（Rhino + jsoup），由 Java 侧 HikerRule 调用
     host + '/lib/rhino-1.7.13.jar:' + host + '/lib/jsoup-1.9.2.jar:' +
     // dex2jar 工具链（站点 jar 运行时动态转换：classes.dex → class jar）
     host + '/lib/dex-translator-v2.4.jar:' + host + '/lib/dex-reader-v2.4.jar:' +
@@ -511,7 +511,7 @@ async function bootJvmAutoDetect(ctx: common.UIAbilityContext): Promise<void> {
       const jars: string = host + '/lib/lmw-classes.jar:' + host + '/lib/json.jar:' +
         host + '/lib/gson.jar:' + host + '/lib/okhttp.jar:' + host + '/lib/okio.jar:' +
         host + '/lib/kotlin-stdlib.jar:' +
-        // Hiker 规则运行时（Rhino + jsoup），仅在 feature flag 打开时由 Java 侧调用
+        // Hiker 规则运行时（Rhino + jsoup），由 Java 侧 HikerRule 调用
         host + '/lib/rhino-1.7.13.jar:' + host + '/lib/jsoup-1.9.2.jar:' +
         // dex2jar 工具链（站点 jar 运行时动态转换：classes.dex → class jar）
         host + '/lib/dex-translator-v2.4.jar:' + host + '/lib/dex-reader-v2.4.jar:' +
