@@ -4,6 +4,9 @@ import android.content.Context;
 import com.github.catvod.crawler.Spider;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import hiker.HikerApi;
 import hiker.HikerHttp;
 import hiker.HikerItem;
@@ -19,14 +22,18 @@ import hiker.model.HikerRuleModel;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -44,8 +51,91 @@ public class HikerRule extends Spider {
     /** 小程序式海阔规则无 class_name/class_url 时，从首页导航项合成的 TVBox 分类 tid 前缀 */
     private static final String NAV_PREFIX = "hiker_nav:";
     private static final int MAX_NAV_CLASSES = 24;
+    /** 小程序式海阔规则无 class_name/class_url 时，规则自身真实分类筛选的 tid 前缀 */
+    private static final String CATE_PREFIX = "hiker_cate:";
+    private static final String FILTER_KEY_CHANNEL = "channel";
+    private static final String FILTER_KEY_CLASS = "class";
+    private static final String FILTER_KEY_AREA = "area";
+    private static final String FILTER_KEY_LANG = "lang";
+    private static final String FILTER_KEY_YEAR = "year";
+    private static final String FILTER_KEY_SORT = "sort";
+    /** 规则自身真实分类筛选缓存：key=规则标识，value=解析出的分区与筛选组 */
+    private static final Map<String, HikerCategorySchema> CATEGORY_SCHEMAS =
+        new ConcurrentHashMap<String, HikerCategorySchema>();
+    /** 无内容价值的导航项标题，不作为 TVBox 分类 */
+    private static final Set<String> MEANINGLESS_NAV_TITLES = new HashSet<String>(Arrays.asList(
+        "收藏", "我的收藏", "搜索", "历史", "播放记录", "观看记录", "下载", "我的下载", "设置", "关于", "反馈"
+    ));
     /** 导航动作缓存：key=规则标识，value=按合成 class 下标存放的 HikerItem */
     private static final Map<String, List<HikerItem>> NAV_ACTIONS = new ConcurrentHashMap<String, List<HikerItem>>();
+
+    /** 一个 TVBox 筛选组 {key,name,init,value:[{n,v}]} */
+    private static final class HikerFilterGroup {
+        final String key;
+        final String name;
+        final String init;
+        final List<String[]> options; // [value, label]
+
+        HikerFilterGroup(String key, String name, String init, List<String[]> options) {
+            this.key = key;
+            this.name = name;
+            this.init = init;
+            this.options = options;
+        }
+
+        Map<String, Object> toJson() {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("key", key);
+            m.put("name", name);
+            m.put("init", init);
+            List<Map<String, Object>> vals = new ArrayList<Map<String, Object>>();
+            for (String[] o : options) {
+                Map<String, Object> v = new LinkedHashMap<String, Object>();
+                v.put("n", o[1]);
+                v.put("v", o[0]);
+                vals.add(v);
+            }
+            m.put("value", vals);
+            return m;
+        }
+    }
+
+    /** 从规则自身子页面解析出的真实分类分区与筛选配置 */
+    private static final class HikerCategorySchema {
+        final List<String[]> zones = new ArrayList<String[]>(); // [type_id, type_name]
+        final List<HikerFilterGroup> groups = new ArrayList<HikerFilterGroup>();
+        String defaultChannel = "电影";
+
+        boolean available() {
+            return !zones.isEmpty();
+        }
+
+        boolean hasZone(String id) {
+            for (String[] z : zones) {
+                if (z[0].equals(id)) return true;
+            }
+            return false;
+        }
+
+        String[][] classes() {
+            String[][] out = new String[zones.size()][2];
+            for (int i = 0; i < zones.size(); i++) {
+                out[i][0] = zones.get(i)[1];
+                out[i][1] = CATE_PREFIX + zones.get(i)[0];
+            }
+            return out;
+        }
+
+        Map<String, Object> filters() {
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            for (String[] z : zones) {
+                List<Map<String, Object>> fs = new ArrayList<Map<String, Object>>();
+                for (HikerFilterGroup g : groups) fs.add(g.toJson());
+                out.put(CATE_PREFIX + z[0], fs);
+            }
+            return out;
+        }
+    }
 
     private String ruleJson = "";
     private HikerRuleModel model;
@@ -180,19 +270,26 @@ public class HikerRule extends Spider {
             String url = HikerSelector.parsePageClassUrl(model.getUrl(), 1, classUrl, "", "", "", "");
             runPreRule(url, "preHome");
             List<HikerItem> items = runListRule(model.getFindRule(), url, "home", 1, "", "", classUrl, paramsJson());
-            // 小程序式规则（class_name/class_url 均为空）通常把导航/频道放在首页列表里，
-            // 这里提取为 TVBox 分类供顶部分类栏切换，并从视频列表中移除以避免误点进详情页。
-            if (classes.length == 0) {
-                List<HikerItem> navItems = extractNavItems(items);
-                if (!navItems.isEmpty()) {
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            List<HikerItem> navItems = extractNavItems(items);
+            HikerCategorySchema schema = categorySchema();
+            if (schema.available()) {
+                // 小程序式规则优先使用规则自身真实分类筛选（平台/类型/分类/地区/语言/年份/排序），
+                // 首页导航按钮（含收藏、搜索等无内容项）不再冒充 TVBox 分类。
+                classes = schema.classes();
+                items = removeNavItems(items, navItems);
+                out.put("class", classList(classes));
+                out.put("filters", schema.filters());
+            } else {
+                // 兜底：无结构化筛选配置时，从首页导航项合成可切换分类
+                if (classes.length == 0 && !navItems.isEmpty()) {
                     NAV_ACTIONS.put(navActionKey(), navItems);
                     classes = navClasses(navItems);
                     items = removeNavItems(items, navItems);
                 }
+                out.put("class", classList(classes));
+                out.put("filters", new LinkedHashMap<String, Object>());
             }
-            Map<String, Object> out = new LinkedHashMap<String, Object>();
-            out.put("class", classList(classes));
-            out.put("filters", new LinkedHashMap<String, Object>());
             out.put("list", toVodList(items));
             return GSON.toJson(out);
         } catch (Exception e) {
@@ -209,6 +306,9 @@ public class HikerRule extends Spider {
     public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) {
         int page = parseInt(pg, 1);
         if (model == null) return emptyList(page);
+        if (tid != null && tid.startsWith(CATE_PREFIX)) {
+            return categoryFilterContent(tid, page, extend);
+        }
         if (tid != null && tid.startsWith(NAV_PREFIX)) {
             return navCategoryContent(tid, page);
         }
@@ -289,9 +389,179 @@ public class HikerRule extends Spider {
         return ruleKey.isEmpty() ? "json@" + Integer.toHexString(ruleJson.hashCode()) : ruleKey;
     }
 
+    /**
+     * 从规则自身子页面（hs / CategoryFilter）解析真实分类分区与筛选组，不做规则名硬编码。
+     * 解析结果仅读取 getCategoryZones()/getCategoryFilters()，不写入规则变量，避免污染首页状态。
+     */
+    private HikerCategorySchema categorySchema() {
+        String key = navActionKey();
+        HikerCategorySchema cached = CATEGORY_SCHEMAS.get(key);
+        if (cached != null) return cached;
+        HikerCategorySchema schema = new HikerCategorySchema();
+        if (ruleJson.isEmpty() || (!ruleJson.contains("getCategoryZones") && !ruleJson.contains("CategoryFilter"))) {
+            CATEGORY_SCHEMAS.put(key, schema);
+            return schema;
+        }
+        try {
+            String js = "var __zones=[],__filters={},__chans=[];"
+                + "try{var __hs=JSON.parse(request(\"hiker://page/hs\")).rule;"
+                + "if(__hs.indexOf(\"js:\")===0)__hs=__hs.substring(3);eval(__hs);"
+                + "if(typeof getCategoryZones===\"function\")__zones=getCategoryZones()||[];"
+                + "if(typeof getCategoryFilters===\"function\"&&__zones.length)"
+                + "__filters=getCategoryFilters(String(__zones[0].type_id))||{};"
+                + "}catch(e){}"
+                + "try{var __cf=JSON.parse(request(\"hiker://page/CategoryFilter\")).rule;"
+                + "if(__cf.indexOf(\"js:\")===0)__cf=__cf.substring(3);"
+                + "var __m=__cf.match(/var\\s+__\\w+\\s*=\\s*\"((?:[^\"\\\\]|\\\\.){100,})\"/);"
+                + "if(__m){var __s=JSON.parse('\"'+__m[1]+'\"'),__d=\"\";"
+                + "for(var __j=0;__j<__s.length;__j++){var __c=__s.charCodeAt(__j);"
+                + "__d+=(__c>=33&&__c<=126)?String.fromCharCode(33+((__c-33+47)%94)):__s.charAt(__j);}"
+                + "var __a=__d.match(/\\[\\s*\"[^\"]+\"(?:\\s*,\\s*\"[^\"]+\")+\\s*\\]/);"
+                + "if(__a)__chans=JSON.parse(__a[0]);}"
+                + "}catch(e){}"
+                + "setStrResult(JSON.stringify({zones:__zones,filters:__filters,chans:__chans}));";
+            HikerRuntime rt = HikerRuleParser.runtime(ruleJson, "hiker://empty##cate##1", "home", "1",
+                "", "", "", "", "");
+            rt.setRuleLookup(lookup);
+            HikerSession session = rt.runScript(js);
+            Object last = session.getLastResult();
+            if (!session.hasError() && last instanceof String && ((String) last).startsWith("{")) {
+                JsonObject obj = GSON.fromJson((String) last, JsonObject.class);
+                JsonArray zones = arrayOf(obj, "zones");
+                for (JsonElement ze : zones) {
+                    if (!ze.isJsonObject()) continue;
+                    JsonObject zo = ze.getAsJsonObject();
+                    String id = firstNonEmpty(strOf(zo, "type_id"), strOf(zo, "id"));
+                    String name = firstNonEmpty(strOf(zo, "type_name"), strOf(zo, "name"), id);
+                    if (!id.isEmpty() && !name.isEmpty()) schema.zones.add(new String[]{id, name});
+                }
+                JsonObject filters = obj.has("filters") && obj.get("filters").isJsonObject()
+                    ? obj.getAsJsonObject("filters") : new JsonObject();
+                JsonArray chans = arrayOf(obj, "chans");
+                List<String[]> chanOpts = new ArrayList<String[]>();
+                for (JsonElement ce : chans) {
+                    if (ce.isJsonPrimitive()) {
+                        String s = ce.getAsString().trim();
+                        if (!s.isEmpty()) chanOpts.add(new String[]{s, s});
+                    }
+                }
+                if (!chanOpts.isEmpty()) schema.defaultChannel = chanOpts.get(0)[0];
+                if (schema.available()) {
+                    addFilterGroup(schema.groups, FILTER_KEY_CHANNEL, "类型", schema.defaultChannel, chanOpts, false);
+                    addFilterGroup(schema.groups, FILTER_KEY_CLASS, "分类", "", optionsOf(filters, "classes"), true);
+                    addFilterGroup(schema.groups, FILTER_KEY_AREA, "地区", "", optionsOf(filters, "areas"), true);
+                    addFilterGroup(schema.groups, FILTER_KEY_LANG, "语言", "", optionsOf(filters, "langs"), true);
+                    addFilterGroup(schema.groups, FILTER_KEY_YEAR, "年份", "", optionsOf(filters, "years"), true);
+                    addFilterGroup(schema.groups, FILTER_KEY_SORT, "排序", "hits", optionsOf(filters, "sorts"), false);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        CATEGORY_SCHEMAS.put(key, schema);
+        return schema;
+    }
+
+    /** 按规则自身真实筛选参数调用海阔分类视频接口，生成 TVBox 分类列表 */
+    private String categoryFilterContent(String tid, int page, HashMap<String, String> extend) {
+        HikerCategorySchema schema = categorySchema();
+        String zoneId = tid.substring(CATE_PREFIX.length()).trim();
+        if (!schema.available() || !schema.hasZone(zoneId)) return emptyList(page);
+        HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
+        String channel = firstNonEmpty(ext.get(FILTER_KEY_CHANNEL), schema.defaultChannel);
+        String cls = firstNonEmpty(ext.get(FILTER_KEY_CLASS));
+        String area = firstNonEmpty(ext.get(FILTER_KEY_AREA));
+        String lang = firstNonEmpty(ext.get(FILTER_KEY_LANG));
+        String year = firstNonEmpty(ext.get(FILTER_KEY_YEAR));
+        String sort = firstNonEmpty(ext.get(FILTER_KEY_SORT), "hits");
+        String js = "eval(JSON.parse(request(\"hiker://page/hs\")).rule);"
+            + "var d=[];"
+            + "var obj={type_id:" + parseInt(zoneId, 1) + ",channel:" + jsStr(channel)
+            + ",sort:" + jsStr(sort) + ",page:" + page + ",page_size:24};"
+            + "try{putMyVar(\"cate_type\"," + jsStr(zoneId) + ");"
+            + "putMyVar(\"cate_chan\"," + jsStr(channel) + ");"
+            + "putMyVar(\"cate_sort\"," + jsStr(sort) + ");"
+            + (cls.isEmpty() ? "clearMyVar(\"cate_class\");" : "putMyVar(\"cate_class\"," + jsStr(cls) + ");")
+            + (area.isEmpty() ? "clearMyVar(\"cate_area\");" : "putMyVar(\"cate_area\"," + jsStr(area) + ");")
+            + (lang.isEmpty() ? "clearMyVar(\"cate_lang\");" : "putMyVar(\"cate_lang\"," + jsStr(lang) + ");")
+            + (year.isEmpty() ? "clearMyVar(\"cate_year\");" : "putMyVar(\"cate_year\"," + jsStr(year) + ");")
+            + "}catch(e){}"
+            + (cls.isEmpty() ? "" : "obj.class=" + jsStr(cls) + ";")
+            + (area.isEmpty() ? "" : "obj.area=" + jsStr(area) + ";")
+            + (lang.isEmpty() ? "" : "obj.lang=" + jsStr(lang) + ";")
+            + (year.isEmpty() ? "" : "obj.year=" + jsStr(year) + ";")
+            + "var __res=minoRequest(\"/api/v1/category/videos\",obj);"
+            + "var __list=__res&&__res.videos?__res.videos:[];"
+            + "for(var i=0;i<__list.length;i++){var it=__list[i];if(!it)continue;"
+            + "d.push({title:String(it.vod_name||\"\"),"
+            + "desc:(it.vod_area?it.vod_area+\" · \":\"\")+String(it.vod_remarks||\"\"),"
+            + "img:String(it.vod_pic||\"\"),"
+            + "url:\"hiker://empty\"+it.vod_id+'#immersiveTheme##gameTheme##autoCache#@rule=js:$.require(\"erji\")',"
+            + "col_type:\"movie_3\",extra:{vid:String(it.vod_id||\"\")}});}"
+            + "setResult(d);";
+        try {
+            List<HikerItem> items = runJsRule(js, "hiker://empty##cate##" + page, "home", page,
+                "", "", CATE_PREFIX + zoneId, paramsJson());
+            return listJson(items, page);
+        } catch (Exception e) {
+            return emptyList(page);
+        }
+    }
+
+    private static JsonArray arrayOf(JsonObject obj, String key) {
+        return obj != null && obj.has(key) && obj.get(key).isJsonArray()
+            ? obj.getAsJsonArray(key) : new JsonArray();
+    }
+
+    private static String strOf(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return "";
+        JsonElement e = obj.get(key);
+        return e.isJsonPrimitive() ? e.getAsString().trim() : "";
+    }
+
+    private static List<String[]> optionsOf(JsonObject filters, String key) {
+        List<String[]> out = new ArrayList<String[]>();
+        for (JsonElement e : arrayOf(filters, key)) {
+            if (e.isJsonPrimitive()) {
+                String s = e.getAsString().trim();
+                if (!s.isEmpty()) out.add(new String[]{s, s});
+            } else if (e.isJsonObject()) {
+                JsonObject o = e.getAsJsonObject();
+                String v = firstNonEmpty(strOf(o, "value"), strOf(o, "id"));
+                String n = firstNonEmpty(strOf(o, "label"), strOf(o, "name"), v);
+                if (!v.isEmpty() && !"全部".equals(n)) out.add(new String[]{v, n});
+            }
+        }
+        return out;
+    }
+
+    private static void addFilterGroup(List<HikerFilterGroup> groups, String key, String name,
+                                       String init, List<String[]> raw, boolean withAll) {
+        List<String[]> opts = new ArrayList<String[]>();
+        if (withAll) opts.add(new String[]{"", "全部"});
+        for (String[] o : raw) {
+            if (o[0] != null && !o[0].isEmpty() && !o[0].equals("全部")) opts.add(o);
+        }
+        if (opts.size() > 1 || !withAll) groups.add(new HikerFilterGroup(key, name, init, opts));
+    }
+
+    private static String urlDecode(String raw) {
+        if (raw == null || raw.isEmpty() || raw.indexOf('%') < 0) return raw == null ? "" : raw;
+        try {
+            return URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8");
+        } catch (Exception e) {
+            return raw;
+        }
+    }
+
+    private static String jsStr(String raw) {
+        String s = raw == null ? "" : raw;
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") + "\"";
+    }
+
     /** 从首页列表中识别导航/频道按钮（icon_* / scroll_button / flex_button） */
     private static List<HikerItem> extractNavItems(List<HikerItem> items) {
         List<HikerItem> out = new ArrayList<HikerItem>();
+        Set<String> seen = new HashSet<String>();
         if (items == null) return out;
         for (HikerItem it : items) {
             if (out.size() >= MAX_NAV_CLASSES) break;
@@ -300,7 +570,9 @@ public class HikerRule extends Spider {
             boolean navType = ct.startsWith("icon_") || "scroll_button".equals(ct)
                 || "flex_button".equals(ct);
             if (!navType) continue;
-            if (cleanNavTitle(it.title).isEmpty()) continue;
+            String title = cleanNavTitle(it.title);
+            if (title.isEmpty() || MEANINGLESS_NAV_TITLES.contains(title) || title.contains("搜索")) continue;
+            if (!seen.add(title)) continue;
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
             if (!u.contains("@lazyRule=") && !u.contains("@rule=") && !u.startsWith("hiker://page/")) continue;
@@ -320,15 +592,18 @@ public class HikerRule extends Spider {
         return out;
     }
 
-    /** 导航项已映射为顶部分类栏，其余 icon_ 与 scroll_button 按钮及 hiker://empty 占位不再作为视频卡片 */
+    /** 导航项已映射为顶部分类栏，其余按钮/占位/网页容器不再作为视频卡片 */
     private static List<HikerItem> removeNavItems(List<HikerItem> items, List<HikerItem> navItems) {
         List<HikerItem> out = new ArrayList<HikerItem>();
         for (HikerItem it : items) {
             if (it == null || navItems.contains(it)) continue;
             String ct = lower(it.colType);
-            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")) continue;
+            if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
+                || ct.startsWith("blank") || ct.startsWith("text_") || ct.equals("rich_text")
+                || ct.equals("x5_webview_single") || ct.equals("pic_1_full")) continue;
             String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
-            if (u.isEmpty() || "hiker://empty".equals(u)) continue;
+            if (u.isEmpty() || "hiker://empty".equals(u) || "javascript:;".equalsIgnoreCase(u)
+                || u.startsWith("data:") || u.startsWith("about:blank")) continue;
             out.add(it);
         }
         return out;
@@ -343,9 +618,12 @@ public class HikerRule extends Spider {
             String ct = lower(it.colType);
             if (ct.startsWith("icon_") || ct.equals("scroll_button") || ct.equals("flex_button")
                 || ct.equals("flex") || ct.startsWith("text_") || ct.startsWith("blank")
-                || ct.equals("rich_text") || ct.equals("pic_1_full")) continue;
+                || ct.equals("rich_text") || ct.equals("pic_1_full")
+                || ct.equals("x5_webview_single")) continue;
             String u = it.url == null ? "" : it.url.trim();
-            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))
+                || "javascript:;".equalsIgnoreCase(u) || u.startsWith("data:")
+                || u.startsWith("about:blank")) continue;
             out.add(it);
         }
         return out;
@@ -402,7 +680,16 @@ public class HikerRule extends Spider {
             boolean handled = false;
             String targetUrl = base;
 
-            if (!split.rule.isEmpty()) {
+            if (base.startsWith("hiker://page/")) {
+                // 小程序式规则常把详情页写成 hiker://page/<name>?id=...，由规则自身 pages 中的同名页面渲染
+                HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, base, lookup);
+                String pageRule = pr.rule == null ? "" : pr.rule.trim();
+                if (pageRule.startsWith("js:")) {
+                    items = runJsRule(pageRule.substring(3), base, "home", 1, "", "", "", paramsJson);
+                    handled = true;
+                }
+            }
+            if (!handled && !split.rule.isEmpty()) {
                 String rule = split.rule.trim();
                 if (rule.startsWith("js:")) {
                     items = runJsRule(rule.substring(3), base, "home", 1, "", "", "", paramsJson);
@@ -657,8 +944,18 @@ public class HikerRule extends Spider {
 
     /** 把海阔详情页的多组件列表映射为单条 TVBox detail VOD（含线路与集数） */
     private Map<String, Object> toDetailVod(List<HikerItem> items, String baseId, String rawId) {
-        String name = "";
-        String pic = "";
+        String urlTitle = "";
+        String urlPic = "";
+        try {
+            Map<String, String> q = HikerApi.parseParams(rawId);
+            if (q != null) {
+                urlTitle = urlDecode(firstNonEmpty(q.get("title"), q.get("name")));
+                urlPic = urlDecode(firstNonEmpty(q.get("pic"), q.get("cover")));
+            }
+        } catch (Exception ignored) {
+        }
+        String name = urlTitle;
+        String pic = urlPic;
         String content = "";
         String remarks = "";
         List<HikerItem> playCandidates = new ArrayList<HikerItem>();
@@ -781,7 +1078,11 @@ public class HikerRule extends Spider {
 
     /** 过滤详情页中的按钮/排序/收藏/原生视图等非播放组件，避免误当选集 */
     private static boolean isUiControlItem(String ct, String title, String url) {
-        if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
+        boolean playableAction = url != null && (url.contains("@lazyRule=") || url.contains("@rule=")
+            || HikerUrl.isVideoOrMusic(url));
+        if (ct.equals("flex_button") && playableAction) {
+            // 小程序式规则用 flex_button 承载选集/@lazyRule 播放链接，不能一概当 UI 控件丢弃
+        } else if (ct.startsWith("blank") || ct.equals("rich_text") || ct.startsWith("icon_")
             || ct.equals("pic_1_full") || ct.equals("flex_button") || ct.equals("scroll_button")
             || ct.equals("flex") || ct.equals("text_4") || ct.equals("text_center_1")) return true;
         String t = title == null ? "" : title.trim();
