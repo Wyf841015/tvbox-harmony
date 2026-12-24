@@ -12,6 +12,9 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import java.util.List;
+import java.util.Map;
+
 /** C12 诊断：加载真实聚合影视规则，观察 home/search/detail/play 结果与错误 */
 public class JuheProbe {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -82,6 +85,70 @@ public class JuheProbe {
                 System.out.println("PLAY len=" + play.length() + " " + brief(play, 900));
             }
         }
+        if (args.length > 1 && "playhunt".equals(args[1])) {
+            playHunt(ext, hl, sl);
+        }
+        if (args.length > 1 && "erjidiag".equals(args[1])) {
+            erjiDiag(json);
+        }
+    }
+
+    /** C12：诊断聚合影视 erji 详情页产生的条目与日志 */
+    private static void erjiDiag(String json) {
+        String id = "hiker://empty874529627#immersiveTheme##gameTheme##autoCache#@rule=js:$.require(\"erji\")";
+        HikerSession s = HikerRuleParser.runtime(json, id, "home", "1", "", "", "", "", "")
+            .runScript("try{ var r = $.require(\"erji\"); log(\"ERJI_TYPE=\" + typeof r); }catch(e){ log(\"ERJI_ERR=\" + e); }");
+        System.out.println("ERJIDIAG error=" + s.getError() + " home=" + s.getHomeResults().size()
+            + " search=" + s.getSearchResults().size() + " str=" + brief(String.valueOf(s.getStrResult()), 400));
+        System.out.println("ERJIDIAG logs=" + brief(String.valueOf(s.getLogs()), 4000));
+        java.util.List<Map<String, Object>> all = new java.util.ArrayList<Map<String, Object>>();
+        all.addAll(s.getHomeResults());
+        for (int i = 0; i < Math.min(all.size(), 40); i++) {
+            Map<String, Object> m = all.get(i);
+            System.out.println("  ITEM " + i + " cls=" + m.get("col_type") + " title="
+                + brief(String.valueOf(m.get("title")), 80) + " url=" + brief(String.valueOf(m.get("url")), 160)
+                + " extra=" + brief(String.valueOf(m.get("extra")), 200));
+        }
+    }
+
+    /** C12：在真实首页/搜索 ID 中寻找有播放源的一条，验证 detail → play 完整链路 */
+    private static void playHunt(String ext, JsonArray hl, JsonArray sl) throws Exception {
+        java.util.List<String> ids = new java.util.ArrayList<String>();
+        for (JsonArray src : new JsonArray[]{hl, sl}) {
+            if (src == null) continue;
+            for (int i = 0; i < src.size() && ids.size() < 20; i++) {
+                JsonObject o = src.get(i).getAsJsonObject();
+                String u = o.has("vod_id") ? o.get("vod_id").getAsString() : "";
+                if (!u.isEmpty() && !ids.contains(u)) ids.add(u);
+            }
+        }
+        System.out.println("PLAYHUNT candidates=" + ids.size());
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
+            String detail = SpiderRunner.call(SPIDER, "detail", ext, id, "", "");
+            JsonObject dobj;
+            try { dobj = GSON.fromJson(detail, JsonObject.class); } catch (Exception e) { continue; }
+            JsonArray dlist = dobj != null && dobj.has("list") ? dobj.getAsJsonArray("list") : null;
+            if (dlist == null || dlist.size() == 0) continue;
+            JsonObject vod = dlist.get(0).getAsJsonObject();
+            String plays = vod.has("vod_play_url") ? vod.get("vod_play_url").getAsString() : "";
+            String name = vod.has("vod_name") ? vod.get("vod_name").getAsString() : "";
+            if (plays.isEmpty()) {
+                System.out.println("PLAYHUNT [" + i + "] no source name=" + name);
+                continue;
+            }
+            System.out.println("PLAYHUNT [" + i + "] FOUND name=" + name + " playLen=" + plays.length()
+                + " playFrom=" + vod.get("vod_play_from"));
+            String[] eps = plays.split("#");
+            for (int e = 0; e < Math.min(eps.length, 3); e++) {
+                String[] kv = eps[e].split("\\$", 2);
+                if (kv.length < 2) continue;
+                String play = SpiderRunner.call(SPIDER, "play", ext, "默认", kv[1], "");
+                System.out.println("PLAYHUNT EP" + e + " title=" + kv[0] + " -> " + brief(play, 600));
+            }
+            return;
+        }
+        System.out.println("PLAYHUNT none with playable source");
     }
 
     private static String firstVodId(JsonArray list) {
