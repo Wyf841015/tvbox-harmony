@@ -9,9 +9,10 @@
  * 支持导入形态：
  * - 云口令：云6oooole/xxxxxx/<id>（GET pasteme.tyrantg.com + Referer，解 ￥home_rule_v2￥ / base64://@name@payload）
  * - 单个 rule.json（JSON 对象）
- * - 规则合集（JSON 数组 / home_rule_url）
+ * - 规则合集（JSON 数组 / home_rule_url / search_engine_url）
  * - .hkzip / .hk小程序.zip（内含 rule.json + 可选 libs.zip/data.zip/require.json）
- * - 纯文本 base64://@name@payload 与 ￥home_rule￥ / ￥home_rule_v2￥ 口令
+ * - .hk合集.zip / .hkpkg 合集包（含 .hiker/.txt/.json/.hkshell COPY 指令）
+ * - 纯文本 base64://@name@payload 与手册 §08 全部 17 类 ￥xxx￥ 导入协议
  */
 import fs from '@ohos.file.fs';
 import util from '@ohos.util';
@@ -255,14 +256,47 @@ export async function fetchHikerCloudPayload(id: string): Promise<string> {
   }
 }
 
-/** 解 base64://@name@payload，或从 ￥home_rule(_v2)￥ 口令里提取 */
+export interface HikerImportProtocol {
+  kind: string;
+  payload: string;
+}
+
+/** 手册 §08 help_auto_import.json 明确的全部 17 类导入标识 */
+const IMPORT_PROTOCOLS: string[] = [
+  'home_rule_url', 'home_rule_v2', 'home_rule',
+  'search_engine_url', 'search_engine_v2',
+  'js_url', 'ad_url_rule', 'bookmark', 'bookmark_url', 'file_url',
+  'fast_play_urls', 'xt_dialog_rules', 'ad_subscribe_url', 'home_sub',
+  'publish_account', 'require_url', 'web-proxy'
+];
+
+/** 识别 ￥xxx￥ 口令 / @import=js: 云口令，返回协议类型与载荷 */
+export function detectHikerImportProtocol(text: string): HikerImportProtocol {
+  const trimmed: string = text.trim();
+  for (const kind of IMPORT_PROTOCOLS) {
+    const marker: string = '￥' + kind + '￥';
+    const idx: number = trimmed.indexOf(marker);
+    if (idx >= 0) {
+      const after: number = idx + marker.length;
+      const end: number = trimmed.indexOf('￥', after);
+      const payload: string = (end < 0 ? trimmed.substring(after) : trimmed.substring(after, end)).trim();
+      return { kind: kind, payload: payload };
+    }
+  }
+  const impIdx: number = trimmed.indexOf('@import=js:');
+  if (impIdx >= 0) {
+    return { kind: '@import=js:', payload: trimmed.substring(0, impIdx).trim() };
+  }
+  return { kind: '', payload: '' };
+}
+
+/** 解 base64://@name@payload，或从手册任一 ￥xxx￥ 口令里提取 */
 export function decodeHikerBase64Rule(text: string): HikerDecodedRule | null {
   const trimmed: string = text.trim();
   let payload: string = trimmed;
-  if (trimmed.includes('￥home_rule')) {
-    const idx: number = trimmed.indexOf('￥', trimmed.indexOf('￥home_rule') + 1);
-    if (idx < 0) return null;
-    payload = trimmed.substring(idx + 1).trim();
+  const proto: HikerImportProtocol = detectHikerImportProtocol(trimmed);
+  if (proto.kind.length > 0 && proto.kind !== '@import=js:') {
+    payload = proto.payload;
   }
   const m: RegExpMatchArray | null = payload.match(/base64:\/\/@([^@]+)@([\s\S]+)$/);
   if (m === null || m.length < 3) return null;
@@ -356,16 +390,83 @@ export function importHikerRuleText(text: string): HikerImportResult {
   return { ok: true, imported: names, keys: ruleKeys, skipped: skipped, error: '' };
 }
 
-/** 云口令一键导入：云6oooole/xxxxxx/<id> */
+/** 拉取通用规则直链（用于 home_rule_url / home_sub / search_engine_url 等） */
+async function fetchHikerUrlPayload(url: string): Promise<string> {
+  if (!/^https?:\/\//i.test(url)) throw fail('非法规则直链');
+  const client: http.HttpRequest = http.createHttp();
+  try {
+    const resp: http.HttpResponse = await client.request(url, {
+      method: http.RequestMethod.GET,
+      header: { 'User-Agent': 'Mozilla/5.0' },
+      connectTimeout: 15000,
+      readTimeout: 20000,
+      expectDataType: http.HttpDataType.STRING,
+    });
+    if (resp.responseCode !== 200) throw fail('规则直链请求失败 HTTP ' + resp.responseCode);
+    const body: string = typeof resp.result === 'string' ? resp.result : String(resp.result);
+    if (body.length > MAX_RULE_BYTES) throw fail('规则内容超过 4MB 限制');
+    return body;
+  } finally {
+    client.destroy();
+  }
+}
+
+/** 云口令一键导入：云6oooole/xxxxxx/<id> 或手册 §08 各类 ￥xxx￥ 口令 */
 export async function importHikerCloudCode(code: string): Promise<HikerImportResult> {
   try {
     const id: string = parseHikerCloudCode(code);
-    if (id.length === 0) return { ok: false, imported: [], skipped: 0, error: '未识别云口令，格式应为 云6oooole/xxxxxx/<id>' };
-    const payload: string = await fetchHikerCloudPayload(id);
+    let payload: string = '';
+    if (id.length > 0) {
+      payload = await fetchHikerCloudPayload(id);
+    } else {
+      const proto: HikerImportProtocol = detectHikerImportProtocol(code);
+      if (proto.kind === '@import=js:') {
+        return { ok: false, imported: [], skipped: 0, error: '@import=js: 需经沙箱执行；已拒绝在宿主直接执行任意 JS' };
+      }
+      if (proto.kind.length === 0) {
+        return { ok: false, imported: [], skipped: 0, error: '未识别云口令，格式应为 云6oooole/xxxxxx/<id>' };
+      }
+      payload = proto.payload;
+      if (/^https?:\/\//i.test(payload) && (proto.kind.endsWith('_url') || proto.kind === 'home_sub' || proto.kind === 'search_engine_url')) {
+        payload = await fetchHikerUrlPayload(payload);
+      }
+    }
     return importHikerRuleText(payload);
   } catch (e) {
     return { ok: false, imported: [], skipped: 0, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** 手册 §09：安全执行 .hkshell 的 COPY 指令（仅允许 COPY，限定在 hiker://files/ 沙箱内） */
+function applyHikerShellCopy(outDir: string, shellPath: string): number {
+  const text: string = readTextAllowMissing(shellPath);
+  if (text.length === 0) return 0;
+  const safeBase: string = contextOf().filesDir + '/hiker_files';
+  ensureDir(safeBase);
+  let copied: number = 0;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line: string = rawLine.trim();
+    if (line.length === 0 || line.startsWith('#')) continue;
+    if (!line.startsWith('COPY ')) continue; // js: 脚本需沙箱，宿主拒绝执行
+    const parts: string[] = line.substring(5).trim().split(/\s+/);
+    if (parts.length !== 2) continue;
+    const srcRel: string = parts[0].replace(/^\/+/, '');
+    const dstRaw: string = parts[1];
+    if (!dstRaw.startsWith('hiker://files/')) continue;
+    const dstRel: string = dstRaw.substring('hiker://files/'.length).replace(/^\/+/, '');
+    if (srcRel.includes('..') || dstRel.includes('..')) continue;
+    const src: string = outDir + '/' + srcRel;
+    const dst: string = safeBase + '/' + (dstRel.endsWith('/') ? dstRel + srcRel.split('/').pop() : dstRel);
+    if (dst.indexOf(safeBase + '/') !== 0) continue;
+    try {
+      if (!fs.accessSync(src)) continue;
+      const parent: string = dst.substring(0, dst.lastIndexOf('/'));
+      ensureDir(parent);
+      fs.copyFileSync(src, dst);
+      copied++;
+    } catch (_e) {}
+  }
+  return copied;
 }
 
 /** 安全复制 URI 到沙箱临时文件，返回沙箱路径 */
@@ -491,6 +592,34 @@ export function importHikerRuleFile(uri: string): HikerImportResult {
         if (unsafe.length > 0) return { ok: false, imported: [], skipped: 0, error: unsafe };
         ensureDir(outDir);
         zlib.decompressFile(zipPath, outDir, {});
+        const isCollection: boolean = lower.endsWith('.hk合集.zip') || lower.endsWith('.hkpkg');
+        if (isCollection) {
+          const names: string[] = [];
+          const keys: string[] = [];
+          let skipped: number = 0;
+          const collectFiles: string[] = fs.listFileSync(outDir);
+          for (const name of collectFiles) {
+            const lowerName: string = name.toLowerCase();
+            if (lowerName.endsWith('.hkshell')) {
+              applyHikerShellCopy(outDir, outDir + '/' + name);
+              continue;
+            }
+            if (!lowerName.endsWith('.hiker') && !lowerName.endsWith('.txt') && !lowerName.endsWith('.json')) continue;
+            const text: string = readTextAllowMissing(outDir + '/' + name);
+            if (text.length === 0) continue;
+            const r: HikerImportResult = importHikerRuleText(text);
+            if (r.ok) {
+              for (let i: number = 0; i < r.imported.length && names.length < MAX_COLLECTION; i++) {
+                names.push(r.imported[i]);
+                if (r.keys !== undefined) keys.push(r.keys[i]);
+              }
+            } else {
+              skipped++;
+            }
+          }
+          if (names.length > 0) return { ok: true, imported: names, keys: keys, skipped: skipped, error: '' };
+          return { ok: false, imported: [], skipped: skipped, error: '合集包内未找到合法海阔规则' };
+        }
         const candidates: string[] = [outDir + '/rule.json', outDir + '/rules.json'];
         for (const c of candidates) {
           const text: string = readTextAllowMissing(c);

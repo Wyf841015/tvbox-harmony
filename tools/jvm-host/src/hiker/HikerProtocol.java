@@ -7,8 +7,12 @@ import java.util.Locale;
 /**
  * C9: Hiker 链接/协议分类与归一化。
  *
- * 覆盖：hiker://empty|home|search|page|files|assets|images、http(s)、video://、pics://、
- * toast://、input://、select://、web://、x5://、x5Play://、func://、javascript:。
+ * 覆盖手册 §04 help_link.json 全部 47 条路由：hiker://home|bookmark|js|download|history|
+ * collection|adUrl|adRule|setting|settingMore|search|empty|webdav|webRule|debug|explore|
+ * localMedia|webSearch|page|files|assets|images，http(s)、rule://、海阔视界口令、
+ * pics://、javascript:、toast://、input://、select://、confirm://、copy://、editFile://、
+ * openFile://、fileSelect://、web://、x5://、x5WebView://、x5Play://、x5Rule://、
+ * webRule://、video://、download://、share://、func://。
  *
  * 仅做纯字符串解析，不访问网络/文件；供 HikerRule（C11）与宿主路由使用。
  */
@@ -26,9 +30,20 @@ public final class HikerProtocol {
     public static final String TOAST = "toast";
     public static final String INPUT = "input";
     public static final String SELECT = "select";
+    public static final String CONFIRM = "confirm";
+    public static final String COPY = "copy";
+    public static final String DOWNLOAD = "download";
+    public static final String SHARE = "share";
+    public static final String EDITFILE = "editFile";
+    public static final String OPENFILE = "openFile";
+    public static final String FILESELECT = "fileSelect";
+    public static final String RULE = "rule";
     public static final String WEB = "web";
     public static final String X5 = "x5";
     public static final String X5PLAY = "x5Play";
+    public static final String WEBRULE = "webRule";
+    public static final String X5RULE = "x5Rule";
+    public static final String HIKER_APP = "hikerApp";
     public static final String FUNC = "func";
     public static final String JAVASCRIPT = "javascript";
     public static final String OTHER = "other";
@@ -43,6 +58,7 @@ public final class HikerProtocol {
         String lower = url.toLowerCase(Locale.ROOT);
         if (lower.startsWith("javascript:")) return JAVASCRIPT;
         if (lower.startsWith("http://") || lower.startsWith("https://")) return HTTP;
+        if (lower.startsWith("rule://") || lower.startsWith("海阔视界")) return RULE;
         if (lower.startsWith("hiker://")) {
             String rest = url.substring("hiker://".length());
             String head = rest.split("[#?;]", 2)[0];
@@ -54,6 +70,14 @@ public final class HikerProtocol {
             if (lowerHead.startsWith("files/") || lowerHead.equals("files")) return FILES;
             if (lowerHead.startsWith("assets/")) return ASSETS;
             if (lowerHead.startsWith("images/") || lowerHead.startsWith("image/")) return IMAGES;
+            if (lowerHead.equals("webrule")) return WEBRULE;
+            if (lowerHead.equals("bookmark") || lowerHead.equals("js") || lowerHead.equals("download")
+                || lowerHead.equals("history") || lowerHead.equals("collection")
+                || lowerHead.equals("adurl") || lowerHead.equals("adrule")
+                || lowerHead.equals("setting") || lowerHead.equals("settingmore")
+                || lowerHead.equals("webdav") || lowerHead.equals("debug")
+                || lowerHead.equals("explore") || lowerHead.equals("localmedia")
+                || lowerHead.equals("websearch")) return HIKER_APP;
             return OTHER;
         }
         if (lower.startsWith("file://")) return FILES;
@@ -62,12 +86,37 @@ public final class HikerProtocol {
         if (lower.startsWith("toast://")) return TOAST;
         if (lower.startsWith("input://")) return INPUT;
         if (lower.startsWith("select://")) return SELECT;
+        if (lower.startsWith("confirm://")) return CONFIRM;
+        if (lower.startsWith("copy://")) return COPY;
+        if (lower.startsWith("download://")) return DOWNLOAD;
+        if (lower.startsWith("share://")) return SHARE;
+        if (lower.startsWith("editfile://")) return EDITFILE;
+        if (lower.startsWith("openfile://")) return OPENFILE;
+        if (lower.startsWith("fileselect://")) return FILESELECT;
         if (lower.startsWith("web://") || lower.startsWith("webview://")) return WEB;
         if (lower.startsWith("x5play://")) return X5PLAY;
+        if (lower.startsWith("webrule://")) return WEBRULE;
+        if (lower.startsWith("x5rule://")) return X5RULE;
         if (lower.startsWith("x5://") || lower.startsWith("x5webview://")) return X5;
         if (lower.startsWith("func://")) return FUNC;
         if (lower.startsWith("image://")) return IMAGES;
         return OTHER;
+    }
+
+    /** 手册 §04：UI/系统动作类路由，绝不可作为播放器播放地址 */
+    public static boolean isActionRoute(String url) {
+        String c = classify(url);
+        return TOAST.equals(c) || INPUT.equals(c) || SELECT.equals(c) || CONFIRM.equals(c)
+            || COPY.equals(c) || DOWNLOAD.equals(c) || SHARE.equals(c) || EDITFILE.equals(c)
+            || OPENFILE.equals(c) || FILESELECT.equals(c) || FUNC.equals(c)
+            || HIKER_APP.equals(c) || RULE.equals(c) || JAVASCRIPT.equals(c);
+    }
+
+    /** 手册 §04：网页嗅探/网页组件类路由，需先解析为真实媒体地址 */
+    public static boolean isSniffRoute(String url) {
+        String c = classify(url);
+        return WEBRULE.equals(c) || X5RULE.equals(c) || VIDEO.equals(c)
+            || WEB.equals(c) || X5.equals(c);
     }
 
     /** 去掉协议前缀后的内容（如 toast://xxx -> xxx、hiker://page/xx -> xx） */
