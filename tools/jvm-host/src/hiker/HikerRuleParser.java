@@ -280,7 +280,7 @@ public final class HikerRuleParser {
             .setType("eval")
             .setInput(realUrl == null ? "" : realUrl);
         if (paramsJson != null && !paramsJson.trim().isEmpty()) rt.setParamsJson(paramsJson);
-        return rt.evalJs(rule);
+        return rt.evalJs(HikerHttp.decodeConflict(rule));
     }
 
     // ---------- page rule ----------

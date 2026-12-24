@@ -907,7 +907,8 @@ public final class HikerHttp {
 
     public static String decodeConflict(String s) {
         if (s == null) return null;
-        return s.replace("？？", "?").replace("＆＆", "&").replace("；；", ";");
+        return s.replace("？？", "?").replace("＆＆", "&")
+            .replace("；；", ";").replace("，，", ",");
     }
 
     // ---------- response ----------

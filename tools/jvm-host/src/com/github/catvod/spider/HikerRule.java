@@ -1254,13 +1254,14 @@ public class HikerRule extends Spider {
             if (!handled) {
                 String rule = firstNonEmpty(model.getDetailFindRule(), model.getSdetailFindRule());
                 if (!rule.isEmpty() && !targetUrl.isEmpty()) {
-                    String proto = HikerProtocol.classify(targetUrl);
+                    String proto = HikerProtocol.classify(HikerUrl.stripModifiers(targetUrl));
                     boolean jsDetail = rule.startsWith("js:") || rule.startsWith(".js:");
-                    // 小程序式规则常把详情入口写成 hiker://empty?s=<id>（参数由 JS 规则用 getParam 读取），
-                    // 这类 URL 不是 HTTP 直链，但 js: 详情规则仍应以 MY_URL=targetUrl 执行。
+                    // 规范 §03 §5：点击分发统一由 detail_find_rule 承接，
+                    // 小程序式规则常把详情入口写成 hiker://empty?s=<id> / hiker://empty?bt=...，
+                    // 参数由 JS 规则用 getParam 读取；js: 详情规则应以 MY_URL=targetUrl 执行。
                     if (HikerProtocol.HTTP.equals(proto)
                         || HikerProtocol.FILES.equals(proto)
-                        || (HikerProtocol.EMPTY.equals(proto) && jsDetail)) {
+                        || jsDetail) {
                         items = runDetailRule(rule, targetUrl, paramsJson);
                     }
                 }

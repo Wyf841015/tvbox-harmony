@@ -903,7 +903,7 @@ public class HikerApi {
 
     private static String decodeConflict(String s) {
         if (s == null) return null;
-        return s.replace("？？", "?").replace("＆＆", "&").replace("；；", ";");
+        return s.replace("？？", "?").replace("＆＆", "&").replace("；；", ";").replace("，，", ",");
     }
 
     /** 与海阔 HttpParser.getParamsByUrl 对齐：去掉 ; 附加段，解析 ? 后 k=v（值做冲突字符解码） */
