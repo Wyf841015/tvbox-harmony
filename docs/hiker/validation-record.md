@@ -391,7 +391,7 @@ REACH_SUMMARY ok=16 bad=1
 - `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 51 s 951 ms`（含 SignHap）；
 - 真机回归仍待设备连接后由用户确认执行，不推送、不打 tag、不改版本号。
 
-### 8.12 275听书「有分类、没数据」根因定位与内嵌 JVM TLS 信任库补齐（本地提交 ）
+### 8.12 275听书「有分类、没数据」根因定位与内嵌 JVM TLS 信任库补齐（本地提交 `c84e4b2`）
 
 **用户反馈**：`是有分类，没数据，查原因，看看是不是已按手册完善解析能力`（承接 `966254d` / `2c97144` / `d8728f5` / `9cb6912` 之后）。
 
