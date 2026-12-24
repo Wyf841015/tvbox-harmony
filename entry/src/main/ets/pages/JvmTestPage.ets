@@ -47,6 +47,8 @@ struct JvmTestPage {
     const jars = host + '/lib/lmw-classes.jar:' + host + '/lib/json.jar:' +
       host + '/lib/gson.jar:' + host + '/lib/okhttp.jar:' + host + '/lib/okio.jar:' +
       host + '/lib/kotlin-stdlib.jar:' +
+      // Hiker 规则运行时（Rhino + jsoup），与 JvmBoot 保持一致
+      host + '/lib/rhino-1.7.13.jar:' + host + '/lib/jsoup-1.9.2.jar:' +
       host + '/lib/dex-translator-v2.4.jar:' + host + '/lib/dex-reader-v2.4.jar:' +
       host + '/lib/dex-reader-api-v2.4.jar:' + host + '/lib/dex-ir-v2.4.jar:' +
       host + '/lib/asm-9.5.jar:' + host + '/lib/asm-commons-9.5.jar:' +
