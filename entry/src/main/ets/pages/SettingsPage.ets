@@ -623,6 +623,11 @@ struct SettingsPage {
       this.hikerEnabled = await PreferencesUtil.getBool(HIKER_FEATURE_KEY, false);
       this.activeLineKind = getActiveLineKind();
       this.activeHikerKey = getActiveHikerKey();
+      // 海阔独立线路重启后仍生效：配置地址显示当前激活的规则 key，而非底层订阅 URL
+      if (this.activeLineKind === LINE_KIND_HIKER && this.activeHikerKey.length > 0) {
+        this.configUrl = this.activeHikerKey;
+        this.inputConfigUrl = this.activeHikerKey;
+      }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadData failed: %{public}s', formatError(e));
     }
