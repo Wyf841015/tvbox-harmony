@@ -243,16 +243,28 @@ public final class HikerRuleParser {
             rule = rule.replace("＆＆＆＆", "&&").replace("＆＆", "&&")
                 .replace("；；", ";").replace("；", ";");
             rule = HikerUrl.clearTag(rule);
+            // 手册 §5：支持「选择器.js:JS代码」混合形式，如 iframe&&src.js:setError(input)
+            int jsIdx = rule.indexOf(".js:");
+            String selector = jsIdx > 0 ? rule.substring(0, jsIdx) : rule;
+            String jsTail = jsIdx > 0 ? rule.substring(jsIdx + 4) : "";
             String html = HikerHttp.fetch(realUrl, null);
             if (html == null || html.isEmpty()) return "";
             Document doc = Jsoup.parse(html);
-            String[] chain = rule.split("&&", -1);
+            String[] chain = selector.split("&&", -1);
             Element el = chain.length == 1 ? doc : HikerSelector.getTrueElement(chain[0], doc);
             for (int i = 1; i < chain.length - 1; i++) {
                 el = HikerSelector.getTrueElement(chain[i], el);
             }
-            return HikerSelector.getUrl(el, chain[chain.length - 1], realUrl,
+            String picked = HikerSelector.getUrl(el, chain[chain.length - 1], realUrl,
                 selectorJsEval(ruleJson, realUrl, paramsJson));
+            if (jsIdx <= 0) return picked;
+            HikerRuntime rt = new HikerRuntime()
+                .setRuleJson(ruleJson)
+                .setUrl(realUrl == null ? "" : realUrl)
+                .setType("eval")
+                .setInput(picked == null ? "" : picked);
+            if (paramsJson != null && !paramsJson.trim().isEmpty()) rt.setParamsJson(paramsJson);
+            return rt.evalJs(jsTail);
         }
         HikerRuntime rt = new HikerRuntime()
             .setRuleJson(ruleJson)

@@ -772,6 +772,8 @@ public class HikerRule extends Spider {
             if (raw.startsWith("@lazyRule=") || raw.startsWith(".js:") || raw.startsWith("js:")) {
                 raw = raw.replace("%23", "#");
             }
+            // 详情写入 vod_play_url 时 #concat# 被一并编码，需还原分段分隔符
+            if (raw.contains("%23concat%23")) raw = raw.replace("%23concat%23", HikerUrl.CONCAT_DELIM);
             HikerUrl.RuleSplit split = HikerUrl.split(raw);
             String base = HikerUrl.clearTag(split.url);
             String paramsJson = paramsOfUrl(base);
@@ -797,7 +799,7 @@ public class HikerRule extends Spider {
         }
     }
 
-    /** 把 lazyRule 的最终结果（直链 / ;{headers} / toast:// / JSON 多线路）转为 playerContent JSON */
+    /** 把 lazyRule 的最终结果（直链 / ;{headers} / toast:// / JSON 多线路 / #concat# 分段）转为 playerContent JSON */
     private String playJson(String resolved) {
         String s = HikerUrl.clearTag(resolved.trim());
         // 网页嗅探类路由需要 WebView，播放器无法直接打开，明确报错而不是把伪地址交给 mpv
@@ -809,9 +811,9 @@ public class HikerRule extends Spider {
             try {
                 Map<?, ?> obj = GSON.fromJson(s, Map.class);
                 Object urls = obj == null ? null : obj.get("urls");
+                Object headers = obj == null ? null : obj.get("headers");
                 if (urls instanceof List && !((List<?>) urls).isEmpty()) {
                     s = String.valueOf(((List<?>) urls).get(0));
-                    Object headers = obj.get("headers");
                     if (headers instanceof List && !((List<?>) headers).isEmpty()) {
                         Object h0 = ((List<?>) headers).get(0);
                         if (h0 instanceof Map) {
@@ -822,21 +824,96 @@ public class HikerRule extends Spider {
                             return GSON.toJson(out);
                         }
                     }
+                } else if (obj != null && obj.get("url") != null) {
+                    s = String.valueOf(obj.get("url"));
+                    Object h1 = obj.get("header");
+                    if (h1 != null) {
+                        Map<String, Object> out = new LinkedHashMap<String, Object>();
+                        out.put("parse", 0);
+                        out.put("url", HikerUrl.clearTag(HikerHttp.parseUrl(s).url));
+                        out.put("header", h1);
+                        return GSON.toJson(out);
+                    }
                 }
             } catch (Exception ignored) {
             }
         }
+        // 手册 §21：#concat# 连接的多个分段视频，落盘为可播 m3u8 索引
+        if (s.contains(HikerUrl.CONCAT_DELIM)) return playConcat(s);
         HikerHttp.UrlSpec spec = HikerHttp.parseUrl(s);
         String url = HikerUrl.clearTag(spec.url);
-        if (url.startsWith("video://")) url = url.substring("video://".length());
         if (url.startsWith("x5Play://")) url = url.substring("x5Play://".length());
+        if (url.startsWith("hiker://files/")) {
+            String local = HikerStore.getPath(url);
+            if (local.isEmpty() || !new File(local.substring("file://".length())).isFile()) {
+                return errorPlay("本地文件不存在：" + url);
+            }
+            url = local;
+        }
+        if (url.startsWith("file://")) {
+            int marker = url.indexOf("##");
+            if (marker > 0) url = url.substring(0, marker);
+        }
+        if (url.startsWith("video://")) {
+            String sniff = sniffVideoFromPage(url.substring("video://".length()), spec.headers);
+            if (sniff == null) return errorPlay("当前不支持 video:// 网页嗅探播放，请换线路");
+            return playJson(sniff);
+        }
         if (url.isEmpty() || url.startsWith("hiker://empty")) return errorPlay("播放解析失败：未获取到直链");
         if (url.startsWith("toast://")) return errorPlay(HikerProtocol.payload(url));
+        if (!isPlayableUrl(url)) {
+            return errorPlay("播放解析结果不是可播放地址：" + url.substring(0, Math.min(40, url.length())));
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("parse", 0);
         out.put("url", url);
         out.put("header", spec.headers);
         return GSON.toJson(out);
+    }
+
+    private static boolean isPlayableUrl(String url) {
+        if (url == null) return false;
+        String u = url.toLowerCase(Locale.ROOT);
+        return u.startsWith("http://") || u.startsWith("https://") || u.startsWith("rtmp://")
+            || u.startsWith("rtsp://") || u.startsWith("file://");
+    }
+
+    /** 手册 §21：把 #concat# 分段视频写成 m3u8 索引，返回 file:// 可播路径 */
+    private String playConcat(String s) {
+        String[] segs = s.split(java.util.regex.Pattern.quote(HikerUrl.CONCAT_DELIM), -1);
+        StringBuilder m3u8 = new StringBuilder("#EXTM3U\n");
+        Map<String, String> firstHeaders = null;
+        for (int i = 0; i < segs.length; i++) {
+            HikerHttp.UrlSpec sp = HikerHttp.parseUrl(segs[i].trim());
+            String u = HikerUrl.clearTag(sp.url);
+            if (!isPlayableUrl(u)) {
+                return errorPlay("分段拼接地址不可播放：" + u.substring(0, Math.min(40, u.length())));
+            }
+            if (firstHeaders == null && !sp.headers.isEmpty()) firstHeaders = sp.headers;
+            m3u8.append(u).append('\n');
+        }
+        String name = "concat_" + Math.abs(s.hashCode()) + ".m3u8";
+        HikerStore.saveFile("hiker://files/cache/" + name, m3u8.toString(), "");
+        String local = HikerStore.getPath("hiker://files/cache/" + name);
+        if (local.isEmpty()) return errorPlay("分段拼接索引写入失败");
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("parse", 0);
+        out.put("url", local);
+        out.put("header", firstHeaders == null ? new LinkedHashMap<String, String>() : firstHeaders);
+        return GSON.toJson(out);
+    }
+
+    /** 手册 §43：video:// 指向网页时尝试从源码中提取首个 http(s) 音视频直链 */
+    private static String sniffVideoFromPage(String pageUrl, Map<String, String> headers) {
+        if (!isPlayableUrl(pageUrl)) return null;
+        Map<String, Object> opts = new HashMap<String, Object>();
+        if (headers != null && !headers.isEmpty()) opts.put("headers", headers);
+        String html = HikerHttp.fetch(pageUrl, opts);
+        if (html == null || html.isEmpty()) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+            "https?://[^\\s\"'<>\\\\]+?\\.(?:m3u8|mp4|flv|mkv|ts)(?:\\?[^\\s\"'<>\\\\]*)?",
+            java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        return m.find() ? m.group(0) : null;
     }
 
     // ---------- 规则执行辅助 ----------
