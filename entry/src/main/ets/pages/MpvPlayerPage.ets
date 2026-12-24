@@ -727,6 +727,13 @@ struct MpvPlayerPage {
         this.url.substring(0, Math.min(100, this.url.length)).replace('\n', ' '),
         this.url.substring(Math.max(0, this.url.length - 60)).replace('\n', ' '));
       if (p.resolved !== true && this.sourceKey.length > 0 && this.flag.length > 0 && this.url.length > 0) {
+        // mpv 独立进程：在此登记票根失效刷新上下文（仅标量），供解析失败时重拉详情
+        if (this.vodId.length > 0) {
+          const epName: string = (this.epIndex >= 0 && this.epIndex < this.episodes.length)
+            ? this.episodes[this.epIndex].name : '';
+          SourceViewModel.setTicketRefreshContext(
+            this.sourceKey, this.vodId, this.flag, this.epIndex, epName);
+        }
         this.buffering = true;
         this.showBufferOverlay = true;
         try {

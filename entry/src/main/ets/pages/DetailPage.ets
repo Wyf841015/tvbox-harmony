@@ -1009,6 +1009,9 @@ struct DetailPage {
 
     const engine: string = PreferencesUtil.getSync('player_engine', 'mpv 内核');
     const episodes: MpvEpisodeParam[] = series.map((s: VodSeries): MpvEpisodeParam => ({ name: s.name, url: s.url }));
+    // 登记票根失效自动刷新上下文（仅标量，不持有页面实例），供播放器解析失败时重拉详情换新鲜选集
+    SourceViewModel.setTicketRefreshContext(
+      this.sourceKey, this.vodId, flag.name, epIndex, series[epIndex].name);
 
     if (engine === 'mpv 内核') {
       if (this.mpvLaunching) return;

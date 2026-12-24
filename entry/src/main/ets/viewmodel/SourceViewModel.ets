@@ -2,7 +2,7 @@
  * 源 ViewModel
  * 业务逻辑层: 首页/分类/详情/搜索/播放
  */
-import { AbsXml, VodInfo, VodItem, PlayInfo, emptyAbsXml, HomeResult } from '../model/Movie';
+import { AbsXml, VodInfo, VodItem, VodSeries, VodSeriesFlag, PlayInfo, emptyAbsXml, HomeResult } from '../model/Movie';
 import { MovieSort, SortData, applyCategoryOrder } from '../model/MovieSort';
 import { getApiConfig } from '../api/ApiConfig';
 import { Spider } from '../api/Spider';
@@ -15,6 +15,7 @@ import { syncCredentialToBackend, syncUcTvTokensToBackend } from '../util/Backen
 import { syncPanCredentialsToJvm } from '../utils/PanCredentialBridge';
 import { recordOk, recordFail, getSourceRecords } from '../api/ParseDiagnostic';
 import { deviceSearchCapacity, engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
+import { isHikerApi } from '../utils/HikerRuleStore';
 import { DataCache } from '../utils/DataCache';
 import { decodePlaybackToken, isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -240,7 +241,8 @@ export class SourceViewModel {
     });
   }
 
-  static async getDetailContent(sourceKey: string, ids: string[], timeoutMs: number = 12000): Promise<VodInfo | null> {
+  static async getDetailContent(sourceKey: string, ids: string[], timeoutMs: number = 12000,
+    forceRefresh: boolean = false): Promise<VodInfo | null> {
     const config = getApiConfig();
     return await config.withSpider(sourceKey, async (): Promise<VodInfo | null> => {
     const spider = config.getSpider(sourceKey);
@@ -273,8 +275,14 @@ export class SourceViewModel {
     };
     const fetchDetail = async (): Promise<string> => await fetchDetailOnce(spider, timeoutMs);
     try {
-      content = await DataCache.get(detailKey, detailTier);
-      if (content.length === 0) {
+      if (forceRefresh) {
+        // 票根失效时跳过 90s 详情缓存，强制重拉以换取新鲜选集 token
+        await DataCache.clearPrefix(DataCache.keyPrefix(sourceKey, 'detail'));
+        content = await fetchDetailOnce(spider, timeoutMs);
+      } else {
+        content = await DataCache.get(detailKey, detailTier);
+      }
+      if (!forceRefresh && content.length === 0) {
         const stale: string = await DataCache.getStale(detailKey);
         if (stale.length > 0) {
           content = stale;
@@ -512,19 +520,116 @@ export class SourceViewModel {
     if (hit.kind === 'uc' && cred.token.length > 0) await syncUcTvTokensToBackend(cred);
   }
 
+  /** 票根失效自动刷新上下文：起播时由详情页登记纯标量，避免持有页面实例 */
+  private static ticketRefreshSourceKey: string = '';
+  private static ticketRefreshVodId: string = '';
+  private static ticketRefreshFlag: string = '';
+  private static ticketRefreshEpIndex: number = -1;
+  private static ticketRefreshEpName: string = '';
+  private static ticketRefreshCooldown: Map<string, number> = new Map<string, number>();
+  private static readonly TICKET_REFRESH_COOLDOWN_MS: number = 60000;
+
+  static setTicketRefreshContext(
+    sourceKey: string, vodId: string, flag: string, epIndex: number, epName: string
+  ): void {
+    SourceViewModel.ticketRefreshSourceKey = sourceKey;
+    SourceViewModel.ticketRefreshVodId = vodId;
+    SourceViewModel.ticketRefreshFlag = flag;
+    SourceViewModel.ticketRefreshEpIndex = epIndex;
+    SourceViewModel.ticketRefreshEpName = epName;
+  }
+
+  /** MINO 等源票根过期或海阔规则播放诊断 toast，均可通过重拉详情换取新 token 救回 */
+  private static isTicketExpiredError(msg: string): boolean {
+    return /票根已失效|票根失效|4805[:：]|播放解析失败\s*\[诊断/i.test(msg);
+  }
+
+  /** 强制重拉详情并按原线路/集数定位新鲜选集 URL；失败或 token 未变化时返回空串 */
+  private static async refreshTicketEpisodeUrl(
+    sourceKey: string, flag: string, staleUrl: string
+  ): Promise<string> {
+    if (SourceViewModel.ticketRefreshSourceKey !== sourceKey ||
+        SourceViewModel.ticketRefreshVodId.length === 0 ||
+        SourceViewModel.ticketRefreshFlag !== flag) {
+      return '';
+    }
+    const now: number = Date.now();
+    const cooldownKey: string = sourceKey + '|' + flag + '|' + staleUrl.substring(0, 80);
+    const last: number | undefined = SourceViewModel.ticketRefreshCooldown.get(cooldownKey);
+    if (last !== undefined && now - last < SourceViewModel.TICKET_REFRESH_COOLDOWN_MS) return '';
+    SourceViewModel.ticketRefreshCooldown.set(cooldownKey, now);
+    if (SourceViewModel.ticketRefreshCooldown.size > 64) {
+      SourceViewModel.ticketRefreshCooldown.forEach((_v: number, k: string): void => {
+        if (now - _v > SourceViewModel.TICKET_REFRESH_COOLDOWN_MS) {
+          SourceViewModel.ticketRefreshCooldown.delete(k);
+        }
+      });
+    }
+    try {
+      const info: VodInfo | null = await SourceViewModel.getDetailContent(
+        sourceKey, [SourceViewModel.ticketRefreshVodId], 12000, true);
+      if (info === null) return '';
+      const flags: VodSeriesFlag[] = info.seriesFlags;
+      let flagName: string = flag;
+      if (flags.length > 0 && !flags.some((f: VodSeriesFlag): boolean => f.name === flagName)) {
+        flagName = flags[0].name;
+      }
+      const series: VodSeries[] | undefined = info.seriesMap.get(flagName);
+      if (!series || series.length === 0) return '';
+      // 优先按剧名匹配，其次按原集数下标，最后退回首条与旧 token 不同的选集
+      let picked: VodSeries | undefined = undefined;
+      if (SourceViewModel.ticketRefreshEpName.length > 0) {
+        picked = series.find((s: VodSeries): boolean =>
+          s.name === SourceViewModel.ticketRefreshEpName && s.url.length > 0 && s.url !== staleUrl);
+      }
+      if (!picked && SourceViewModel.ticketRefreshEpIndex >= 0 &&
+          SourceViewModel.ticketRefreshEpIndex < series.length) {
+        const at: VodSeries = series[SourceViewModel.ticketRefreshEpIndex];
+        if (at.url.length > 0 && at.url !== staleUrl) picked = at;
+      }
+      if (!picked) {
+        picked = series.find((s: VodSeries): boolean => s.url.length > 0 && s.url !== staleUrl);
+      }
+      const freshUrl: string = picked ? picked.url : '';
+      hilog.info(0x0001, 'SourceViewModel', 'ticket refresh %{public}s flag=%{public}s changed=%{public}s',
+        sourceKey, flagName, String(freshUrl.length > 0));
+      return freshUrl;
+    } catch (e) {
+      hilog.warn(0x0001, 'SourceViewModel', 'ticket refresh failed %{public}s err=%{public}s',
+        sourceKey, formatError(e).substring(0, 120));
+      return '';
+    }
+  }
+
   static async getPlayContent(
     sourceKey: string,
     flag: string,
     id: string
   ): Promise<PlayInfo | null> {
     let timer: number = -1;
-    const timeoutTask: Promise<PlayInfo | null> = new Promise<PlayInfo | null>((_resolve, reject): void => {
-      timer = setTimeout((): void => {
-        reject(new Error('解析播放地址超时，请重试或切换线路'));
-      }, 22000);
-    });
+    const raceOnce = (epId: string): Promise<PlayInfo | null> => {
+      if (timer !== -1) { clearTimeout(timer); timer = -1; }
+      const timeoutTask: Promise<PlayInfo | null> = new Promise<PlayInfo | null>((_resolve, reject): void => {
+        timer = setTimeout((): void => {
+          reject(new Error('解析播放地址超时，请重试或切换线路'));
+        }, 22000);
+      });
+      return Promise.race([SourceViewModel.getPlayContentRaw(sourceKey, flag, epId), timeoutTask]);
+    };
     try {
-      return await Promise.race([SourceViewModel.getPlayContentRaw(sourceKey, flag, id), timeoutTask]);
+      try {
+        return await raceOnce(id);
+      } catch (e) {
+        const msg: string = formatError(e);
+        const bean = getApiConfig().getSource(sourceKey);
+        if (!bean || !isHikerApi(bean.api) || !SourceViewModel.isTicketExpiredError(msg)) {
+          throw new Error(msg);
+        }
+        // 海阔票根过期：清详情缓存重拉，用新鲜选集 URL 自动重试一次
+        const freshId: string = await SourceViewModel.refreshTicketEpisodeUrl(sourceKey, flag, id);
+        if (freshId.length === 0) throw new Error(msg);
+        return await raceOnce(freshId);
+      }
     } finally {
       if (timer !== -1) { clearTimeout(timer); }
     }

@@ -1386,6 +1386,10 @@ struct PlayerPage {
         if (this.mpvBridge && !this.forceSystemEngine) { this.openMpvPage(true); } else { this.startPlayback(); }
         return;
       }
+      if (this.vodId.length > 0) {
+        SourceViewModel.setTicketRefreshContext(
+          this.sourceKey, this.vodId, this.flag, this.epIndex, this.epName);
+      }
       const playInfo = await SourceViewModel.getPlayContentWithPrefetch(this.sourceKey, this.flag, this.epUrl);
       if (seq !== this.playRequestSeq || this.disposed) { return; }
       if (playInfo && playInfo.url.length > 0) {
