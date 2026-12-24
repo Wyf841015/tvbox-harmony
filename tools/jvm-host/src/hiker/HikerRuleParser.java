@@ -297,6 +297,8 @@ public final class HikerRuleParser {
         public String path = "";
         public String name = "";
         public String rawJson = "";
+        /** 手册 §09：danmu# / intent#js# 子页面注入的 input（片名或外部 js 文件路径） */
+        public String input = "";
     }
 
     /** 解析 hiker://page/<path>?rule=...&url=... */
@@ -318,6 +320,7 @@ public final class HikerRuleParser {
         path = path.substring("hiker://page/".length());
         path = HikerUrl.clearTag(path);
         HikerRuleModel.HikerPage page = model.findPage(path);
+        if (page == null) page = model.findSpecialPage(path);
         if (page == null) throw new IllegalStateException("找不到“" + path + "”这个页面");
         PageResult res = new PageResult();
         res.rule = page.rule;
@@ -330,6 +333,7 @@ public final class HikerRuleParser {
         res.path = page.path;
         res.name = page.name;
         res.rawJson = page.obj == null ? "" : page.obj.toString();
+        res.input = params.containsKey("input") ? params.get("input") : "";
         return res;
     }
 

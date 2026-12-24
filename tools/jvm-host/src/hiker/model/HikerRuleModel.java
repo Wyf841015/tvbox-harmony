@@ -130,6 +130,23 @@ public class HikerRuleModel {
         return null;
     }
 
+    /** 手册 §09：子页面标识支持 path/name 匹配、danmu# 前缀与 intent#js# 外部唤起 */
+    public HikerPage findSpecialPage(String path) {
+        if (path == null || path.isEmpty()) return null;
+        HikerPage exact = findPage(path);
+        if (exact != null) return exact;
+        for (HikerPage p : getPages()) {
+            if (path.equals(p.name)) return p;
+        }
+        if (path.startsWith("danmu#")) {
+            for (HikerPage p : getPages()) {
+                String id = p.path.isEmpty() ? p.name : p.path;
+                if (id.startsWith("danmu#")) return p;
+            }
+        }
+        return null;
+    }
+
     /** 规则能力位：供 ArkTS 生成 SourceBean 时设置 searchable/filterable */
     public boolean isSearchable() {
         return !getSearchFind().trim().isEmpty() || !getSearchUrl().trim().isEmpty();

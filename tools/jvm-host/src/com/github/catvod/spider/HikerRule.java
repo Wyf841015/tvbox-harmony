@@ -719,7 +719,7 @@ public class HikerRule extends Spider {
                 HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, base, lookup);
                 String pageRule = pr.rule == null ? "" : pr.rule.trim();
                 if (pageRule.startsWith("js:")) {
-                    items = runJsRule(pageRule.substring(3), base, "home", 1, "", "", "", paramsJson);
+                    items = runJsRule(pageRule.substring(3), base, "home", 1, "", "", "", paramsJson, pr.input);
                     handled = true;
                 }
             }
@@ -967,11 +967,17 @@ public class HikerRule extends Spider {
 
     private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
                                       String className, String classUrl, String paramsJson) {
+        return runJsRule(js, url, type, page, keyword, className, classUrl, paramsJson, "");
+    }
+
+    private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
+                                      String className, String classUrl, String paramsJson, String input) {
         String html = fetchPageHtml(url);
         HikerRuntime rt = HikerRuleParser.runtime(ruleJson, url, type, String.valueOf(page), keyword,
             className, classUrl, paramsJson, null);
         rt.setRuleLookup(lookup);
         rt.setResCode(html);
+        if (input != null && !input.isEmpty()) rt.setInput(input);
         HikerSession session = rt.runScript(js);
         if (session.hasError()) throw new IllegalStateException(session.getError());
         List<Map<String, Object>> raw = new ArrayList<Map<String, Object>>();
@@ -998,7 +1004,7 @@ public class HikerRule extends Spider {
         String url = pr.url == null || pr.url.isEmpty() ? fallbackUrl : pr.url;
         String rule = pr.rule == null ? "" : pr.rule.trim();
         if (rule.startsWith("js:")) {
-            return runJsRule(rule.substring(3), url, "home", 1, "", "", "", paramsJson);
+            return runJsRule(rule.substring(3), url, "home", 1, "", "", "", paramsJson, pr.input);
         }
         if (rule.isEmpty()) return new ArrayList<HikerItem>();
         String html = fetchPageHtml(url);
