@@ -155,6 +155,29 @@ export function deviceSearchCapacity(): DeviceSearchCapacity {
   return out;
 }
 
+/** 全源检测并发上限：检测期会叠加每源独立 VM/上下文，比搜索更保守 */
+export const SCAN_CONCURRENCY_MAX: number = 14;
+
+/**
+ * 探测本机全源检测并发。
+ *
+ * 复用搜索的性能等级 + 设备类型决策，但对检测期做更保守的封顶：
+ * 高配手机维持 12，高配平板/2in1/PC 提到 14，中配 8、低配 4，
+ * 电视/车机 6，穿戴 3，探测不到 6。永不抛。
+ */
+export function deviceScanCapacity(): DeviceSearchCapacity {
+  const out: DeviceSearchCapacity = deviceSearchCapacity();
+  if (out.concurrency > SCAN_CONCURRENCY_MAX) {
+    out.concurrency = SCAN_CONCURRENCY_MAX;
+  }
+  if (out.concurrency < SEARCH_CONCURRENCY_MIN) {
+    out.concurrency = SEARCH_CONCURRENCY_MIN;
+  }
+  const tierText: string = out.tier === 'unknown' ? '未知（按默认）' : out.tier;
+  out.reason = `全源检测：性能等级 ${tierText} / 设备 ${out.deviceClass} → ${out.concurrency} 并发`;
+  return out;
+}
+
 /** 源引擎权重：JVM / CPython / QuickJS 重引擎占 2 个槽位，CMS/T4/规则源占 1 个 */
 export function engineWeightForApi(api: string): number {
   const lower: string = api.toLowerCase().trim();

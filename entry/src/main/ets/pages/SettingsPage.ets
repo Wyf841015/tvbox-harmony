@@ -42,7 +42,7 @@ import { common, bundleManager, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords, recordFail, decideHiddenKeys, restoreRecords } from '../api/ParseDiagnostic';
-import { engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
+import { deviceScanCapacity, engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
 import { setDetectMode, resetHostBreakers, policySummary } from '../utils/SourceNetPolicy';
 import {
   ConfigLine, LineScanRecord, loadConfigLines, saveConfigLines, defaultLineName, createConfigLine,
@@ -3228,7 +3228,11 @@ struct SettingsPage {
     }
     this.statusTotal = keys.length;
     const scanStartTs: number = Date.now();
-    const CONCURRENCY: number = 12;
+    // 按机型性能等级 + 设备类型自动定并发（低配机降并发减少卡顿，高配机最多 14），
+    // 仍保留 WeightedSlotPool 加权槽与 ApiConfig.withSpider 同源锁，不放宽 native 安全边界。
+    const capacity = deviceScanCapacity();
+    const CONCURRENCY: number = capacity.concurrency;
+    hilog.info(0x0001, 'SettingsPage', 'scanKeys capacity: %{public}s', capacity.reason);
     const generation: number = this.scanGeneration; // 本轮扫描代际，重载后旧 worker 退出
     // P1：按引擎权重 + 历史耗时/可用性排序，快源先出结果；重引擎源占 2 个槽位
     const cfgForWeight = getApiConfig();
@@ -3294,7 +3298,7 @@ struct SettingsPage {
         let isPySource: boolean = false;
         try {
           // 单源硬超时：底层 HttpUtil 单次 20s×2 重试 + homeVideoContent 串行，
-          // 12 个 worker 被卡死源占满时 Promise.all 永不返回、statusBusy 永真。
+          // 全部 worker 被卡死源占满时 Promise.all 永不返回、statusBusy 永真。
           // csp_ 源走内嵌 JVM，dex2jar 首选纯 Go 原生转换（毫秒级），
           // 90s 足够覆盖 Java 回退 + 下载；过长会导致切换配置时 drain 久等（P1-3）。
           // py 源首次要下载脚本 + 初始化 CPython + 走 GitHub 镜像回退（直连→镜像1→镜像2，
