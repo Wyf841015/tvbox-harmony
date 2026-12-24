@@ -56,6 +56,7 @@ public class HikerRuntime {
         "  callbackKey = CALLBACK_KEY; ruleKey = MY_RULE;\n" +
         "  __hiker('setError', o, callbackKey, ruleKey);\n" +
         "}\n" +
+        "var error = setError;\n" +
         "function getResCode(callbackKey) {\n" +
         "  callbackKey = CALLBACK_KEY;\n" +
         "  return __hiker('getResCode', callbackKey);\n" +
@@ -262,6 +263,7 @@ public class HikerRuntime {
         "function addItem(items) { __hiker('addItem', items); }\n" +
         "function addItems(items) { __hiker('addItems', items); }\n" +
         "function addListener(e, js) { __hiker('addListener', e, js); }\n" +
+        "var listen = addListener;\n" +
         "function removeListener(e) { __hiker('removeListener', e); }\n" +
         "function showLoading(t) { __hiker('showLoading', t); }\n" +
         "function hideLoading() { __hiker('hideLoading'); }\n" +
