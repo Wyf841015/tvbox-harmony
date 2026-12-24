@@ -68,6 +68,8 @@ public final class HikerHttp {
 
     private static volatile JsEval jsEval;
     private static final Map<String, String> DNS_MAP = new ConcurrentHashMap<String, String>();
+    private static final Map<String, Map<String, String>> REQUEST_HEADERS =
+        new ConcurrentHashMap<String, Map<String, String>>();
 
     private HikerHttp() {}
 
@@ -77,6 +79,34 @@ public final class HikerHttp {
 
     public static void setJsEval(JsEval eval) {
         jsEval = eval;
+    }
+
+    /** 手册 §07：返回指定链接上次请求实际携带的 header（供 getRequestHeaders 使用） */
+    public static Map<String, String> getRequestHeaders(String url) {
+        if (url == null || url.trim().isEmpty()) return new LinkedHashMap<String, String>();
+        Map<String, String> h = REQUEST_HEADERS.get(url.trim());
+        return h == null ? new LinkedHashMap<String, String>() : new LinkedHashMap<String, String>(h);
+    }
+
+    /** 手册 §07：返回自动附加请求 header 的播放地址 url;{Cookie@xxx&&Referer@xxx} */
+    public static String getHeaderUrl(String url) {
+        if (url == null || url.trim().isEmpty()) return "";
+        String u = url.trim();
+        Map<String, String> h = getRequestHeaders(u);
+        if (h.isEmpty()) return u;
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : h.entrySet()) {
+            if ("Host".equalsIgnoreCase(e.getKey()) || "Content-Length".equalsIgnoreCase(e.getKey())) continue;
+            if (sb.length() > 0) sb.append("&&");
+            sb.append(e.getKey()).append('@').append(e.getValue());
+        }
+        return sb.length() == 0 ? u : u + ";{" + sb + "}";
+    }
+
+    private static void recordRequestHeaders(String key, Map<String, String> headers) {
+        if (key == null || key.isEmpty() || headers == null) return;
+        if (REQUEST_HEADERS.size() > 512) REQUEST_HEADERS.clear();
+        REQUEST_HEADERS.put(key, new LinkedHashMap<String, String>(headers));
     }
 
     /** 手册 §06：registerDNS({'a.com': '1.1.1.1 2.2.2.2'})，支持 .domain 后缀半匹配 */
@@ -384,6 +414,7 @@ public final class HikerHttp {
                 if (e.getKey() == null || e.getValue() == null) continue;
                 conn.setRequestProperty(e.getKey(), e.getValue());
             }
+            recordRequestHeaders(spec.url, headers);
             if (bodyText != null && !"GET".equals(method) && !"HEAD".equals(method)) {
                 conn.setDoOutput(true);
                 byte[] bytes = bodyText.getBytes(Charset.forName(charset == null ? "UTF-8" : charset));

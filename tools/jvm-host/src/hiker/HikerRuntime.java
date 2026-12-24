@@ -357,6 +357,15 @@ public class HikerRuntime {
         "function hasHomeSub(u) { return __hiker('hasHomeSub', u) + '' == 'true'; }\n" +
         "function getPastes() { return JSON.parse(__hiker('getPastes')); }\n" +
         "function sharePaste(c, p) { return __hiker('sharePaste', c, p); }\n" +
+        "function getCookie(u) { return __hiker('getCookie', u); }\n" +
+        "function getHeaderUrl(u) { return __hiker('getHeaderUrl', u); }\n" +
+        "function getRequestHeaders(u) { return JSON.parse(__hiker('getRequestHeaders', u)); }\n" +
+        "function request00(u, o) { return request(u, o); }\n" +
+        "function requestAsync(u, o, k, cb) {\n" +
+        "  var r = request(u, o);\n" +
+        "  if (typeof k === 'function') { cb = k; k = u; }\n" +
+        "  if (typeof cb === 'function') cb(k, r);\n" +
+        "}\n" +
         "function parsePaste(u) { return __hiker('parsePaste', u); }\n" +
         "function saveImage(urls, path) { return __hiker('saveImage', urls, path); }\n" +
         "function getPageTitle() { return __hiker('getPageTitle'); }\n" +
@@ -564,7 +573,7 @@ public class HikerRuntime {
         // 手册 §07 fy_bridge_app / fba 网页桥在规则 JS 环境内的等价外观（UI 类能力安全降级）
         "var __fba = {\n" +
         "  parseLazyRule: function(u) { return parseLazyRule(u); },\n" +
-        "  parseLazyRuleAsync: function(u, cb) { var r = parseLazyRule(u); if (typeof cb === 'function') cb(r); else if (typeof cb === 'string') __globalEval(cb); },\n" +
+        "  parseLazyRuleAsync: function(u, cb) { var r = parseLazyRule(u); if (typeof cb === 'function') cb(r); else if (typeof cb === 'string') __globalEval('var input=' + JSON.stringify(r) + ';' + cb); },\n" +
         "  getUa: function() { return getUa(); },\n" +
         "  isVideoOrMusic: function(u) { return isVideoOrMusic(u); },\n" +
         "  clearM3u8Ad: function(u) { return clearM3u8Ad(u, {}, null); },\n" +
@@ -572,16 +581,24 @@ public class HikerRuntime {
         "  putVar: function(k, v) { putVar(k, v); },\n" +
         "  clearVar: function(k) { clearVar(k); },\n" +
         "  getCookie: function(u) { return getCookie(u || MY_URL); },\n" +
+        "  getHeaderUrl: function(u) { return getHeaderUrl(u); },\n" +
+        "  getRequestHeaders: function(u) { return getRequestHeaders(u); },\n" +
+        "  getCryptoJS: function() { return getCryptoJS(); },\n" +
         "  request: function(u, o) { return request(u, o); },\n" +
+        "  request00: function(u, o) { return request00(u, o); },\n" +
         "  requestAsync: function(u, o, k, cb) { var r = request(u, o); if (typeof cb === 'function') cb(typeof k === 'string' ? k : u, r); },\n" +
         "  writeFile: function(p, c) { writeFile(p, c); },\n" +
         "  parseDomForHtml: function(h, r) { return pdfh(h, r); },\n" +
-        "  parseDomForArray: function(h, r) { return JSON.stringify(pdfa(h, r)); },\n" +
+        "  parseDomForArray: function(h, r) { var a = pdfa(h, r); for (var i = 0; i < a.length; i++) { if (a[i] && a[i].__hikerDom) delete a[i].__hikerDom; } return JSON.stringify(a); },\n" +
+        "  parsePaste: function(u) { return parsePaste(u); },\n" +
         "  refreshPage: function() { refreshPage(); },\n" +
+        "  refreshX5Desc: function(r) { refreshX5Desc(r); },\n" +
         "  playVideo: function(u) { setResult([{title: '', url: u, col_type: 'video'}]); },\n" +
+        "  playVideos: function(j) { try { var a = JSON.parse(j); setResult(a); } catch (e) {} },\n" +
+        "  saveImage: function(u, t) { return saveImage(u, t); },\n" +
         "  setAppBarColor: function() {}, setWebTitle: function(t) { setPageTitle(t); }, setWebUa: function() {},\n" +
-        "  showPic: function() {}, importRule: function() {}, saveImage: function() {}, openThirdApp: function() {},\n" +
-        "  getInternalJs: function() { return ''; }, open: function() {}, newPage: function() {}\n" +
+        "  showPic: function() {}, importRule: function() {}, openThirdApp: function() {},\n" +
+        "  getInternalJs: function() { return ''; }, open: function() {}, newPage: function() {}, toDetailPage: function() {}\n" +
         "};\n" +
         "var fy_bridge_app = __fba, fba = __fba;\n";
 

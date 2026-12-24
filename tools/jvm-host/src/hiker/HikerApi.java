@@ -124,6 +124,10 @@ public class HikerApi {
                 return doFetch("fetchCookie", arg(a, 0), arg(a, 1));
             case "getCookie":
                 return HikerHttp.getCookie(asString(arg(a, 0)));
+            case "getHeaderUrl":
+                return HikerHttp.getHeaderUrl(asString(arg(a, 0)));
+            case "getRequestHeaders":
+                return GSON.toJson(HikerHttp.getRequestHeaders(asString(arg(a, 0))));
             case "batchFetch":
                 return doBatchFetch(arg(a, 0), arg(a, 1));
             // ---- C7: 存储与虚拟文件 ----
