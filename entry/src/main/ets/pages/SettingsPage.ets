@@ -44,7 +44,13 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { ParseRecord, getSourceRecords, summarize, kindLabel, clearRecords, recordFail, decideHiddenKeys, restoreRecords } from '../api/ParseDiagnostic';
 import { engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
 import { setDetectMode, resetHostBreakers, policySummary } from '../utils/SourceNetPolicy';
-import { ConfigLine, LineScanRecord, loadConfigLines, saveConfigLines, defaultLineName, loadLineScanRecords, getLineScanRecord, putLineScanRecord, deleteLineScanRecord, loadSiteCooldowns, saveSiteCooldowns, formatScanTime, formatScanAge } from '../utils/ConfigLineStore';
+import {
+  ConfigLine, LineScanRecord, loadConfigLines, saveConfigLines, defaultLineName, createConfigLine,
+  detectConfigLineKind, getActiveHikerKey, getActiveLineKind, lineKindLabel, setActiveLine,
+  LINE_KIND_AUTO, LINE_KIND_CATVOD, LINE_KIND_HIKER, LINE_KIND_TVBOX,
+  loadLineScanRecords, getLineScanRecord, putLineScanRecord, deleteLineScanRecord,
+  loadSiteCooldowns, saveSiteCooldowns, formatScanTime, formatScanAge
+} from '../utils/ConfigLineStore';
 import { SourceStage } from '../api/SourceStage';
 import { LanConfigServer, getLanIp } from '../utils/LanConfigServer';
 import { appendCrashLog } from '../utils/CrashLog';
@@ -56,7 +62,10 @@ import { getNodeRunMode, saveNodeRunMode, getCatVodNodeRuntime } from '../api/Ca
 import { isPythonNativeStarted, pythonModeLabel } from '../api/PythonRuntime';
 import { APP_ICONS, applyAppIcon, getIconById, isAlternateIconSupported, DEFAULT_ICON_ID, IconItem } from '../utils/AppIconManager';
 import { resetAppDataSelective } from '../utils/AppReset';
-import { HIKER_FEATURE_KEY, HikerImportResult, importHikerCloudCode, importHikerRuleText, loadHikerIndex } from '../utils/HikerRuleStore';
+import {
+  HIKER_FEATURE_KEY, HikerImportResult, HikerIndexEntry, deleteHikerRule,
+  isHikerRulesEnabledSync, importHikerCloudCode, importHikerRuleText, loadHikerIndex
+} from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
 import { BottomSheet } from '../components/BottomSheet';
@@ -262,6 +271,12 @@ struct SettingsPage {
   @State hikerImportInput: string = '';
   @State hikerImportResult: string = '';
   @State hikerImporting: boolean = false;
+  @State hikerRuleCount: number = 0;
+  /** 配置地址弹窗中用户显式选择的源类型（自动识别 / TVBox / 猫源 / 海阔） */
+  @State inputConfigKind: string = LINE_KIND_AUTO;
+  /** 当前激活线路类型与海阔规则 key（供线路切换列表高亮） */
+  @State activeLineKind: string = LINE_KIND_TVBOX;
+  @State activeHikerKey: string = '';
   @State cacheTier: string = CACHE_TIER_STANDARD;
   @State cacheUsageLabel: string = '0 项 / 0 KB';
   @State audioEffectEnabled: boolean = true;
@@ -606,14 +621,17 @@ struct SettingsPage {
       await this.loadHistory();
       await this.loadLiveHistory();
       this.hikerEnabled = await PreferencesUtil.getBool(HIKER_FEATURE_KEY, false);
+      this.activeLineKind = getActiveLineKind();
+      this.activeHikerKey = getActiveHikerKey();
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadData failed: %{public}s', formatError(e));
     }
   }
 
   async loadHistory(): Promise<void> {
-    // 结构化线路（名称/类型）为主数据源，首次读取自动迁移旧版 config_history
-    const lines: ConfigLine[] = loadConfigLines();
+    // 结构化线路（名称/类型）为主数据源，首次读取自动迁移旧版 config_history；
+    // 已导入的海阔规则合并为独立线路，与 TVBox/猫源地址在同一弹窗中分区展示
+    const lines: ConfigLine[] = this.mergeHikerLines(loadConfigLines());
     this.configLines = lines;
     this.lineRecordMap = loadLineScanRecords();
     this.historyList = lines.map((l: ConfigLine): string => l.url);
@@ -624,20 +642,47 @@ struct SettingsPage {
     this.historyAutoSwitch = await PreferencesUtil.getBool('history_auto_switch', false);
   }
 
+  /** 将已导入的海阔规则映射为线路切换中的独立海阔线路 */
+  private mergeHikerLines(lines: ConfigLine[]): ConfigLine[] {
+    const out: ConfigLine[] = lines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
+    const entries: HikerIndexEntry[] = loadHikerIndex();
+    for (const e of entries) {
+      if (!e.enabled) continue;
+      const old: ConfigLine | undefined = lines.find(
+        (l: ConfigLine): boolean => l.url === e.key && l.kind === LINE_KIND_HIKER);
+      out.push(createConfigLine(e.key,
+        old !== undefined && old.name.length > 0 ? old.name : e.name, LINE_KIND_HIKER));
+    }
+    this.hikerRuleCount = entries.length;
+    return out;
+  }
+
+  private get hikerLines(): ConfigLine[] {
+    return this.configLines.filter((l: ConfigLine): boolean => l.kind === LINE_KIND_HIKER);
+  }
+
+  private get configLinesOnly(): ConfigLine[] {
+    return this.configLines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
+  }
+
+  private isLineActive(item: ConfigLine): boolean {
+    if (item.kind === LINE_KIND_HIKER) {
+      return this.activeLineKind === LINE_KIND_HIKER && this.activeHikerKey === item.url;
+    }
+    return this.activeLineKind !== LINE_KIND_HIKER && item.url === this.configUrl;
+  }
+
   private syncLinesFromUrls(urls: string[]): void {
     const out: ConfigLine[] = [];
     for (const u of urls) {
       if (out.some((l: ConfigLine): boolean => l.url === u)) continue;
       const existing: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === u);
-      out.push(existing !== undefined ? existing : {
-        url: u,
-        name: defaultLineName(u)
-      });
+      out.push(existing !== undefined ? existing : createConfigLine(u));
     }
-    this.configLines = out;
-    this.historyList = out.map((l: ConfigLine): string => l.url);
+    this.configLines = this.mergeHikerLines(out);
+    this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
     const names: Record<string, string> = {};
-    for (const l of out) { names[l.url] = l.name; }
+    for (const l of this.configLines) { names[l.url] = l.name; }
     this.lineNameMap = names;
   }
 
@@ -779,7 +824,10 @@ struct SettingsPage {
       const u: string = raw.trim();
       if (u.length === 0 || out.some((l: ConfigLine): boolean => l.url === u)) continue;
       const found: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === u);
-      out.push(found !== undefined ? { url: u, name: found.name } : { url: u, name: defaultLineName(u) });
+      const k: string = this.inputConfigKind === LINE_KIND_AUTO
+        ? (found !== undefined ? found.kind : detectConfigLineKind(u))
+        : this.inputConfigKind;
+      out.push(createConfigLine(u, found !== undefined ? found.name : '', k));
     }
     return out;
   }
@@ -833,13 +881,17 @@ struct SettingsPage {
       if (u.length === 0) continue;
       const name: string = item.name.trim().length > 0 ? item.name.trim() : defaultLineName(u);
       const idx: number = out.findIndex((l: ConfigLine): boolean => l.url === u);
+      const kind: string = this.inputConfigKind !== LINE_KIND_AUTO
+        ? this.inputConfigKind
+        : (idx >= 0 ? out[idx].kind : (item.kind.length > 0 ? item.kind : detectConfigLineKind(u)));
+      const line: ConfigLine = createConfigLine(u, name, kind);
       if (idx >= 0) {
-        out[idx] = { url: u, name: name };
+        out[idx] = line;
       } else {
-        out.push({ url: u, name: name });
+        out.push(line);
       }
     }
-    this.configLines = out;
+    this.configLines = this.mergeHikerLines(out);
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
     this.historyEditList = this.historyList.slice();
@@ -856,12 +908,23 @@ struct SettingsPage {
     } else if (mode === 'load') {
       const url: string = resumeUrls.join('\n');
       this.inputConfigUrl = url;
-      await this.loadConfig(url);
+      const firstUrl: string = resumeUrls.length > 0 ? resumeUrls[0] : '';
+      const kind: string = this.inputConfigKind === LINE_KIND_AUTO
+        ? detectConfigLineKind(firstUrl) : this.inputConfigKind;
+      await this.loadConfig(url, kind);
     }
   }
 
   /** 从「线路切换」删除一条线路（同时清除该线路的检测记录，不影响已加载的配置） */
   async removeHistoryLine(line: string): Promise<void> {
+    const found: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === line);
+    if (found !== undefined && found.kind === LINE_KIND_HIKER) {
+      deleteHikerRule(line);
+      if (this.activeHikerKey === line) {
+        this.activeHikerKey = '';
+        this.activeLineKind = LINE_KIND_TVBOX;
+      }
+    }
     this.configLines = this.configLines.filter((l: ConfigLine): boolean => l.url !== line);
     await deleteLineScanRecord(line);
     this.refreshLineRecordMap();
@@ -894,10 +957,8 @@ struct SettingsPage {
     }
     const out: ConfigLine[] = this.configLines.slice();
     const old: ConfigLine = out[idx];
-    out[idx] = {
-      url: old.url,
-      name: this.editLineName.trim().length > 0 ? this.editLineName.trim() : defaultLineName(old.url)
-    };
+    out[idx] = createConfigLine(old.url,
+      this.editLineName.trim().length > 0 ? this.editLineName.trim() : defaultLineName(old.url), old.kind);
     this.configLines = out;
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
@@ -911,10 +972,7 @@ struct SettingsPage {
     if (trimmed.length === 0) return;
     const out: ConfigLine[] = this.configLines.filter((l: ConfigLine): boolean => l.url !== trimmed);
     const found: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === trimmed);
-    out.unshift(found !== undefined ? found : {
-      url: trimmed,
-      name: defaultLineName(trimmed)
-    });
+    out.unshift(found !== undefined ? found : createConfigLine(trimmed));
     this.configLines = out;
     await saveConfigLines(out);
     this.syncLinesFromUrls(out.map((l: ConfigLine): string => l.url));
@@ -1336,9 +1394,30 @@ struct SettingsPage {
     promptAction.showToast({ message: value.length > 0 ? 'Key 验证通过，已保存' : 'API Key 已清空' } as ToastOptions);
   }
 
+  private configKindLabel(): string {
+    if (this.inputConfigKind === LINE_KIND_TVBOX) return 'TVBox';
+    if (this.inputConfigKind === LINE_KIND_CATVOD) return '猫源';
+    if (this.inputConfigKind === LINE_KIND_HIKER) return '海阔';
+    return '自动识别';
+  }
+
+  private configInputPlaceholder(): string {
+    if (this.inputConfigKind === LINE_KIND_HIKER) {
+      return '粘贴海阔云口令（云6oooole/xxxxxx/<id>）、base64 口令或 rule.json；导入后作为独立线路切换';
+    }
+    if (this.inputConfigKind === LINE_KIND_CATVOD) {
+      return '输入猫源地址（.js.md5 或 .js），将启动猫源 Node 运行时（最多 10 条）';
+    }
+    if (this.inputConfigKind === LINE_KIND_TVBOX) {
+      return '输入 TVBox JSON 配置地址（最多 10 行，每行一个），按 TVBox 配置解析';
+    }
+    return '可输入多个配置地址，每行一个（最多 10 条），自动识别 TVBox / 猫源 / 海阔';
+  }
+
   openConfigUrlDialog(): void {
     this.closeOtherPopups('configUrl');
     this.inputConfigUrl = this.configUrl;
+    this.inputUrlHint = this.validateConfigInput(this.inputConfigUrl);
     this.showConfigUrlDialog = true;
   }
 
@@ -1359,16 +1438,25 @@ struct SettingsPage {
     // 子线路已在命名对话框中确认过，不再重复弹命名
     this.pendingNaming = false;
     this.namingDone = true;
-    await this.loadConfig(lineUrl);
+    await this.loadConfig(lineUrl, this.inputConfigKind === LINE_KIND_AUTO
+      ? detectConfigLineKind(lineUrl) : this.inputConfigKind);
   }
 
-  /** 切换线路：无检测结果直接检测；有结果提示上次检测时间并让用户决定是否重新检测 */
+  /** 切换线路：海阔规则走独立线路；其余按类型加载并提示是否重新检测 */
   async selectHistoryUrl(url: string): Promise<void> {
+    const line: ConfigLine | undefined = this.configLines.find((l: ConfigLine): boolean => l.url === url);
+    if (line !== undefined && line.kind === LINE_KIND_HIKER) {
+      await this.activateHikerLine(url);
+      return;
+    }
+    if (line !== undefined) {
+      await setActiveLine(line.kind, '');
+    }
     const record: LineScanRecord | null = getLineScanRecord(url);
     if (record === null) {
       await deleteLineScanRecord(url);
       this.refreshLineRecordMap();
-      await this.loadLineWithScanDecision(url, true, null);
+      await this.loadLineWithScanDecision(url, true, null, line !== undefined ? line.kind : '');
       return;
     }
     const ageText: string = formatScanAge(record.scannedAt);
@@ -1389,15 +1477,16 @@ struct SettingsPage {
       ]
     }).catch((): undefined => undefined);
     if (choice !== undefined && choice.index === 0) {
-      await this.loadLineWithScanDecision(url, false, record);
+      await this.loadLineWithScanDecision(url, false, record, line !== undefined ? line.kind : '');
     } else if (choice !== undefined && choice.index === 1) {
       await deleteLineScanRecord(url);
       this.refreshLineRecordMap();
-      await this.loadLineWithScanDecision(url, true, null);
+      await this.loadLineWithScanDecision(url, true, null, line !== undefined ? line.kind : '');
     }
   }
 
-  private async loadLineWithScanDecision(url: string, doScan: boolean, record: LineScanRecord | null): Promise<void> {
+  private async loadLineWithScanDecision(url: string, doScan: boolean, record: LineScanRecord | null,
+    kind: string = ''): Promise<void> {
     this.configUrl = url;
     this.inputConfigUrl = url;
     this.pendingAutoScan = doScan;
@@ -1405,7 +1494,7 @@ struct SettingsPage {
     this.historyScanTimeText = record !== null ? ('历史检测结果 · ' + formatScanTime(record.scannedAt)) : '';
     this.pendingNaming = false;
     this.namingDone = true;
-    await this.loadConfig(url);
+    await this.loadConfig(url, kind);
   }
 
   /** 回放某线路上次检测结果：恢复逐源诊断、耗时表与白名单，并打开展示 */
@@ -1613,6 +1702,10 @@ struct SettingsPage {
     if (parts.length > 10) return '最多 10 条地址，当前 ' + parts.length + ' 条';
     for (let i = 0; i < parts.length; i++) {
       const u: string = parts[i];
+      const kind: string = this.inputConfigKind === LINE_KIND_AUTO
+        ? detectConfigLineKind(u) : this.inputConfigKind;
+      // 海阔口令 / 规则 JSON 走独立导入，不做 URL 形态校验
+      if (kind === LINE_KIND_HIKER) continue;
       const isUrl: boolean = u.startsWith('http://') || u.startsWith('https://');
       const isLocal: boolean = u.startsWith('localpkg://') ||
         u.startsWith('/data/storage/') || u.startsWith('/data/app/');
@@ -1627,10 +1720,10 @@ struct SettingsPage {
 
   /** 尝试加载单个 URL。不额外重试：底层 httpGet 已内置 3 次×20s 重试，
    *  这里再套 3 次会把单 URL 拖到 190s，用户以为卡死。返回 '' 表示成功，否则为错误原因。 */
-  private async tryLoadOnce(url: string): Promise<string> {
+  private async tryLoadOnce(url: string, kind: string = ''): Promise<string> {
     this.loadHint = '正在下载配置…（约几秒到几十秒，请勿退出）';
     try {
-      const ok: boolean = await getApiConfig().loadConfig(url);
+      const ok: boolean = await getApiConfig().loadConfig(url, kind);
       return ok ? '' : '配置返回空内容';
     } catch (e) {
       return formatError(e as Object);
@@ -1669,12 +1762,13 @@ struct SettingsPage {
     }
   }
 
-  async loadConfig(explicitUrl?: string): Promise<void> {
+  async loadConfig(explicitUrl?: string, forcedKind: string = ''): Promise<void> {
     if (this.loadingConfig) {
       hilog.info(0x0001, 'YSC', 'loadConfig: ignored, another config load in progress');
       return;
     }
     this.loadingConfig = true;
+    this.pendingConfigKind = forcedKind;
     // 切换配置线路时令牌换链缓存失效，避免复用旧线路的直链
     clearPlaybackTokenCache();
     const cfgApi = getApiConfig();
@@ -1690,6 +1784,9 @@ struct SettingsPage {
       this.loadingConfig = false;
     }
   }
+
+  /** 本次配置加载显式指定的类型（'' 表示按弹窗选择或自动识别） */
+  private pendingConfigKind: string = '';
 
   /** 加载配置（内部实现，允许递归调用） */
   private async _loadConfigInner(explicitUrl?: string): Promise<void> {
@@ -1717,6 +1814,39 @@ struct SettingsPage {
       promptAction.showToast({ message: '配置地址最多 10 条，当前 ' + urls.length + ' 条，请删除多余地址' } as ToastOptions);
       return;
     }
+    // 按用户选择的源类型（或自动识别）决定加载方式；海阔按独立线路导入，不与其它类型混填
+    const effectiveKinds: string[] = [];
+    for (const u of urls) {
+      effectiveKinds.push(this.inputConfigKind === LINE_KIND_AUTO
+        ? detectConfigLineKind(u) : this.inputConfigKind);
+    }
+    if (effectiveKinds.indexOf(LINE_KIND_HIKER) >= 0) {
+      if (urls.length > 1 || effectiveKinds.some((k: string): boolean => k !== LINE_KIND_HIKER)) {
+        promptAction.showToast({ message: '海阔规则需单独输入并作为独立线路，请勿与 TVBox / 猫源地址混填' } as ToastOptions);
+        return;
+      }
+      const hr: HikerImportResult = await this.importHikerInput(urls[0]);
+      if (!hr.ok) {
+        promptAction.showToast({ message: '海阔规则导入失败：' + hr.error } as ToastOptions);
+        return;
+      }
+      this.hikerEnabled = true;
+      await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
+      this.configLines = this.mergeHikerLines(this.configLines);
+      await saveConfigLines(this.configLines);
+      this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
+      this.historyEditList = this.historyList.slice();
+      const hikerKey: string = hr.keys !== undefined && hr.keys.length > 0 ? hr.keys[0] : '';
+      if (hikerKey.length === 0) {
+        promptAction.showToast({ message: '海阔规则未返回有效标识，请重新导入' } as ToastOptions);
+        return;
+      }
+      await this.activateHikerLine(hikerKey);
+      return;
+    }
+    const configKind: string = this.pendingConfigKind.length > 0
+      ? this.pendingConfigKind
+      : (effectiveKinds.length > 0 ? effectiveKinds[0] : LINE_KIND_TVBOX);
     // 点击加载后立刻进入加载态：对话框内显示转圈 + 阶段文案 + 已等待秒数，
     // 按钮同步置灰，避免 drain / 解析地址等长耗时阶段界面看起来没反应。
     this.loading = true;
@@ -1781,7 +1911,7 @@ struct SettingsPage {
       let successUrl: string = '';
       if (urls.length > 1) {
         // 多配置聚合模式
-        const ok: boolean = await getApiConfig().loadConfigs(urls);
+        const ok: boolean = await getApiConfig().loadConfigs(urls, false, configKind);
         if (ok) {
           successUrl = urls.join('\n');
           this.failedConfigUrls = getApiConfig().getLastFailedConfigUrls();
@@ -1806,7 +1936,7 @@ struct SettingsPage {
           } else {
             this.loadHint = '主地址不可用，正在尝试备用地址（' + (qi + 1) + '/' + queue.length + '）…';
           }
-          const err: string = await this.tryLoadOnce(candidate);
+          const err: string = await this.tryLoadOnce(candidate, configKind);
           if (err.length === 0) { successUrl = candidate; break; }
           this.lastLoadErr = err;
           failedInSingle.push(candidate);
@@ -1831,6 +1961,8 @@ struct SettingsPage {
         }
         this.sourceList = config.getSources();
         this.currentSourceKey = config.getHomeSourceKey();
+        this.activeLineKind = getActiveLineKind();
+        this.activeHikerKey = '';
         this.filterNonVideo = config.isFilterNonVideo();
         this.sourceFilterKeywords = config.getSourceFilterKeywordsRaw();
         this.parseList = config.getParseBeanList();
@@ -2115,6 +2247,59 @@ struct SettingsPage {
     promptAction.showToast({ message: '已保存 ' + kept.length + ' 个镜像站点' } as ToastOptions);
   }
 
+  /** 统一解析海阔输入：云口令 / base64 口令 / rule.json / 已导入的 hiker:<key> */
+  private async importHikerInput(text: string): Promise<HikerImportResult> {
+    if (/^云[56]oooole\//i.test(text)) return await importHikerCloudCode(text);
+    if (/^hiker:[0-9a-f]{16}$/i.test(text)) {
+      const found: HikerIndexEntry | undefined = loadHikerIndex().find(
+        (e: HikerIndexEntry): boolean => e.key === text.toLowerCase());
+      if (found === undefined) {
+        return { ok: false, imported: [], skipped: 0, error: '未找到该海阔规则，请先导入云口令或 rule.json' };
+      }
+      return { ok: true, imported: [found.name], keys: [found.key], skipped: 0, error: '' };
+    }
+    return importHikerRuleText(text);
+  }
+
+  /** 激活独立海阔线路：仅呈现该规则源，不与 TVBox / 猫源混合 */
+  private async activateHikerLine(key: string): Promise<void> {
+    if (!isHikerRulesEnabledSync()) {
+      this.hikerEnabled = true;
+      await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
+    }
+    this.loading = true;
+    this.showRuntimeDialog = true;
+    this.waitingText = '正在切换海阔独立线路…';
+    this.startLoadTicker();
+    try {
+      const ok: boolean = await getApiConfig().loadHikerLine(key);
+      if (!ok) {
+        promptAction.showToast({ message: '海阔规则不可用，请重新导入' } as ToastOptions);
+        return;
+      }
+      this.configUrl = key;
+      this.inputConfigUrl = key;
+      this.activeLineKind = LINE_KIND_HIKER;
+      this.activeHikerKey = key;
+      const cfg = getApiConfig();
+      this.sourceList = cfg.getSources();
+      this.currentSourceKey = cfg.getHomeSourceKey();
+      this.filterNonVideo = cfg.isFilterNonVideo();
+      this.emptyKeysCount = cfg.getEmptySourceKeys().length;
+      this.loadHint = '';
+      this.showConfigUrlDialog = false;
+      this.showHistoryDialog = false;
+      AppStorage.setOrCreate<number>('runtime_version', Date.now());
+      hilog.info(0x0001, 'YSC', 'activateHikerLine key=%{public}s sources=%{public}d',
+        key, this.sourceList.length);
+      promptAction.showToast({ message: '已切换至海阔独立线路：' + this.lineDisplayName(key) } as ToastOptions);
+    } finally {
+      this.loading = false;
+      this.stopLoadTicker();
+      this.showRuntimeDialog = false;
+    }
+  }
+
   /** 导入海阔规则：云口令 云6oooole/xxxxxx/<id>，或 base64 / rule.json 文本 */
   private async doImportHiker(): Promise<void> {
     const text: string = this.hikerImportInput.trim();
@@ -2125,17 +2310,24 @@ struct SettingsPage {
     this.hikerImporting = true;
     this.hikerImportResult = '导入中…';
     try {
-      let r: HikerImportResult;
-      if (/^云[56]oooole\//i.test(text)) {
-        r = await importHikerCloudCode(text);
-      } else {
-        r = importHikerRuleText(text);
-      }
+      const r: HikerImportResult = await this.importHikerInput(text);
       if (r.ok) {
-        this.hikerImportResult = '已导入 ' + r.imported.join('、')
-          + (r.skipped > 0 ? '（跳过 ' + r.skipped + '）' : '')
-          + '；开启上方开关并重启 App 生效';
+        this.hikerEnabled = true;
+        await PreferencesUtil.putBool(HIKER_FEATURE_KEY, true);
+        this.configLines = this.mergeHikerLines(this.configLines);
+        await saveConfigLines(this.configLines);
+        this.historyList = this.configLines.map((l: ConfigLine): string => l.url);
+        this.historyEditList = this.historyList.slice();
         this.hikerImportInput = '';
+        const key: string = r.keys !== undefined && r.keys.length > 0 ? r.keys[0] : '';
+        if (key.length > 0) {
+          await this.activateHikerLine(key);
+          this.hikerImportResult = '已导入 ' + r.imported.join('、')
+            + (r.skipped > 0 ? '（跳过 ' + r.skipped + '）' : '')
+            + '；已作为独立海阔线路激活，可在「线路切换」中切回其他线路';
+        } else {
+          this.hikerImportResult = '已导入 ' + r.imported.join('、') + '，请在「线路切换」中选择海阔线路';
+        }
       } else {
         this.hikerImportResult = '导入失败：' + r.error;
       }
@@ -3380,6 +3572,75 @@ struct SettingsPage {
     }
   }
 
+  /** 线路切换列表行：显示类型标签，海阔与配置线路分区展示 */
+  @Builder
+  LineSwitchRow(item: ConfigLine) {
+    Row() {
+      Column() {
+        Row({ space: 6 }) {
+          Text('[' + lineKindLabel(item.kind) + ']')
+            .fontSize(11)
+            .fontColor(Palette.textSecondary(this.isDark))
+            .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+            .borderRadius(4)
+            .backgroundColor($r('app.color.comp_background_chip'))
+          Text((this.isLineActive(item) ? '● ' : '○ ') + item.name)
+            .fontSize(14)
+            .fontColor(this.isLineActive(item) ? Palette.accent() : Palette.textPrimary(this.isDark))
+            .fontWeight(FontWeight.Medium)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .width('100%')
+        Text(item.url.length > 64 ? item.url.substring(0, 64) + '…' : item.url)
+          .fontSize(12)
+          .fontColor(Palette.textTertiary(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 2 })
+        if (item.kind === LINE_KIND_HIKER) {
+          Text('独立规则线路 · 切换后仅显示该规则源')
+            .fontSize(11)
+            .fontColor(Palette.textSecondary(this.isDark))
+            .margin({ top: 4 })
+        } else {
+          this.LineScanSummary(this.lineRecordMap[item.url])
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .padding({ left: 4, right: 8, top: 2, bottom: 2 })
+      .onClick(() => {
+        this.showHistoryDialog = false;
+        this.selectHistoryUrl(item.url);
+      })
+
+      Column({ space: 8 }) {
+        Text('编辑')
+          .fontSize(12)
+          .fontColor(Palette.accent())
+          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .onClick(() => {
+            const idx: number = this.configLines.findIndex((l: ConfigLine): boolean => l.url === item.url);
+            this.openEditLineDialog(idx);
+          })
+        Text('删除')
+          .fontSize(12)
+          .fontColor($r('app.color.warning'))
+          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .onClick(() => { this.removeHistoryLine(item.url); })
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 8, right: 8, top: 8, bottom: 8 })
+    .margin({ bottom: 6 })
+    .borderRadius(8)
+    .backgroundColor($r('app.color.comp_background_chip'))
+  }
+
   @Builder
   SourceStatusDialog() {
     BottomSheet({
@@ -4283,10 +4544,10 @@ struct SettingsPage {
 
                   this.GroupTitle('海阔规则（实验性）')
                 Column() {
-                  this.SettingToggleRow({ label: '启用海阔规则', subtitle: '默认关闭；开启后仅在内存源列表合并独立导入的海阔规则，重启 App 生效，不影响现有订阅', isOn: this.hikerEnabled,
+                  this.SettingToggleRow({ label: '启用海阔规则', subtitle: '默认关闭；导入后在「线路切换」中作为独立海阔线路，激活时仅呈现该规则源，不影响现有订阅', isOn: this.hikerEnabled,
                     onChange: (v: boolean): void => { this.hikerEnabled = v; PreferencesUtil.putBool(HIKER_FEATURE_KEY, v).catch((): void => {}); } })
                   this.RowDivider()
-                  this.SettingRow({ label: '导入海阔规则', subtitle: '支持云口令 云6oooole/xxxxxx/<id>、base64 口令或 rule.json，规则独立存储', value: loadHikerIndex().length + ' 条', isPill: false,
+                  this.SettingRow({ label: '导入海阔规则', subtitle: '支持云口令 云6oooole/xxxxxx/<id>、base64 口令或 rule.json；导入后自动激活为独立线路', value: this.hikerRuleCount + ' 条', isPill: false,
                     action: (): void => { this.hikerImportResult = ''; this.showHikerDialog = true; } })
                 }
                 .backgroundColor(Palette.surface(this.isDark))
@@ -4659,7 +4920,19 @@ struct SettingsPage {
               onClose: () => { this.showConfigUrlDialog = false; }
             }) {
               Column() {
-                    TextArea({ text: this.inputConfigUrl, placeholder: '可输入多个配置地址，每行一个（最多 10 条），将聚合所有源' })
+                    this.SettingSelectRow({
+                      label: '源类型',
+                      subtitle: '自动识别或手动指定本次输入的加载方式；海阔规则作为独立线路，不与其它线路混合',
+                      value: this.configKindLabel(),
+                      options: ['自动识别', 'TVBox', '猫源', '海阔'],
+                      onSelect: (index: number): void => {
+                        const kinds: string[] = [LINE_KIND_AUTO, LINE_KIND_TVBOX, LINE_KIND_CATVOD, LINE_KIND_HIKER];
+                        this.inputConfigKind = kinds[index];
+                        this.inputUrlHint = this.validateConfigInput(this.inputConfigUrl);
+                      }
+                    })
+
+                    TextArea({ text: this.inputConfigUrl, placeholder: this.configInputPlaceholder() })
                       .width('100%')
                       .height(110)
                       .fontSize(14)
@@ -4674,7 +4947,10 @@ struct SettingsPage {
                         this.inputUrlHint = this.validateConfigInput(val);
                       })
 
-                    Text(this.inputUrlHint.length > 0 ? this.inputUrlHint : '每行一个配置地址（最多 10 条），加载后合并所有源')
+                    Text(this.inputUrlHint.length > 0 ? this.inputUrlHint :
+                      (this.inputConfigKind === LINE_KIND_HIKER
+                        ? '海阔规则将作为独立线路导入并激活，不与其它线路混合'
+                        : '当前类型：' + this.configKindLabel() + '；每行一个地址（最多 10 条），加载后合并所有源'))
                       .fontSize(DS.smallFont(this.bp) - 1)
                       .fontColor(this.inputUrlHint.length > 0 ? $r('app.color.warning') : Palette.textTertiary(this.isDark))
                       .width('100%')
@@ -4973,7 +5249,7 @@ struct SettingsPage {
               onClose: () => { this.showHistoryDialog = false; }
             }) {
               Column() {
-                    Text('共 ' + this.configLines.length + ' 条线路，点击切换；可编辑名称')
+                    Text('共 ' + this.configLines.length + ' 条线路（海阔独立线路 ' + this.hikerLines.length + ' 条），点击切换；可编辑名称')
                       .fontSize(12)
                       .fontColor(Palette.textSecondary(this.isDark))
                       .margin({ bottom: 12 })
@@ -4981,53 +5257,27 @@ struct SettingsPage {
                     if (this.configLines.length > 0) {
                       Scroll() {
                         Column() {
-                          ForEach(this.configLines, (item: ConfigLine, index: number) => {
-                            Row() {
-                              Column() {
-                                Text((item.url === this.configUrl ? '● ' : '○ ') + item.name)
-                                  .fontSize(14)
-                                  .fontColor(item.url === this.configUrl ? Palette.accent() : Palette.textPrimary(this.isDark))
-                                  .fontWeight(FontWeight.Medium)
-                                  .maxLines(1)
-                                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                                  .width('100%')
-                                Text(item.url.length > 64 ? item.url.substring(0, 64) + '…' : item.url)
-                                  .fontSize(12)
-                                  .fontColor(Palette.textTertiary(this.isDark))
-                                  .maxLines(1)
-                                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                                  .width('100%')
-                                  .margin({ top: 2 })
-                                this.LineScanSummary(this.lineRecordMap[item.url])
-                              }
-                              .alignItems(HorizontalAlign.Start)
-                              .layoutWeight(1)
-                              .padding({ left: 4, right: 8, top: 2, bottom: 2 })
-                              .onClick(() => {
-                                this.showHistoryDialog = false;
-                                this.selectHistoryUrl(item.url);
-                              })
+                          if (this.hikerLines.length > 0) {
+                            Text('海阔独立线路（仅显示该规则源，不与其他线路混合）')
+                              .fontSize(12)
+                              .fontColor(Palette.accent())
+                              .width('100%')
+                              .margin({ top: 4, bottom: 6 })
+                            ForEach(this.hikerLines, (item: ConfigLine) => {
+                              this.LineSwitchRow(item)
+                            }, (item: ConfigLine): string => 'hiker_line_' + item.url)
+                          }
 
-                              Column({ space: 8 }) {
-                                Text('编辑')
-                                  .fontSize(12)
-                                  .fontColor(Palette.accent())
-                                  .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-                                  .onClick(() => { this.openEditLineDialog(index); })
-                                Text('删除')
-                                  .fontSize(12)
-                                  .fontColor($r('app.color.warning'))
-                                  .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-                                  .onClick(() => { this.removeHistoryLine(item.url); })
-                              }
-                            }
-                            .width('100%')
-                            .alignItems(VerticalAlign.Center)
-                            .padding({ left: 8, right: 8, top: 8, bottom: 8 })
-                            .margin({ bottom: 6 })
-                            .borderRadius(8)
-                            .backgroundColor($r('app.color.comp_background_chip'))
-                          }, (item: ConfigLine, index: number): string => 'line_switch_' + index + '_' + item.url)
+                          if (this.configLinesOnly.length > 0) {
+                            Text('配置线路（TVBox / 猫源）')
+                              .fontSize(12)
+                              .fontColor(Palette.textSecondary(this.isDark))
+                              .width('100%')
+                              .margin({ top: 10, bottom: 6 })
+                            ForEach(this.configLinesOnly, (item: ConfigLine) => {
+                              this.LineSwitchRow(item)
+                            }, (item: ConfigLine): string => 'config_line_' + item.url)
+                          }
                         }
                       }
                       .height(360)
@@ -5110,7 +5360,7 @@ struct SettingsPage {
                     ForEach(this.namingLines, (item: ConfigLine, index: number) => {
                       Column({ space: 4 }) {
                         Row({ space: 6 }) {
-                          Text('线路 ' + (index + 1))
+                          Text('线路 ' + (index + 1) + ' [' + lineKindLabel(item.kind) + ']')
                             .fontSize(12)
                             .fontColor(Palette.textSecondary(this.isDark))
                           if (this.namingExisting[item.url]) {
@@ -5134,7 +5384,7 @@ struct SettingsPage {
                           .padding({ left: 12, right: 12 })
                           .onChange((val: string): void => {
                             const arr: ConfigLine[] = this.namingLines.slice();
-                            arr[index] = { url: item.url, name: val };
+                            arr[index] = createConfigLine(item.url, val, item.kind);
                             this.namingLines = arr;
                           })
                         Text(item.url.length > 80 ? item.url.substring(0, 80) + '…' : item.url)
