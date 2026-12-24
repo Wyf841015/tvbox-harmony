@@ -172,3 +172,21 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 **用户标注与口令错位说明**：第 1 组 9 条中，用户手写的名称与口令整体错开一行——例如 `云6oooole/xxxxxx/voyrkwgumugikufd` 实际解出「疯狂影视」而非「河豚4K」，最后一条 `w2rij0wtqpsfqnno` 解出「青花瓷影视」。第 2 组 3 条（275听书 / 河豚 / 皮皮驴）名称与口令完全对应。后续导入时以云口令解出的规则 `title` 为准。
 
 **剩余 5 个未通项的性质**：均非统一适配层缺陷，而是规则自身或上游问题——`ByteCode/NIO` 依赖、模块传引用约定、需先切源才出选集的交互设计、站点 HTML 结构变化导致 `forEach` 异常、`gz46` 仅返回导航。继续逐条兼容会退回「逐源打补丁」，与统一抽象目标相悖，故本轮止步并记录。
+
+### 8.6 真机选集播放地址闭环与原生偶发 SIGSEGV 记录（本地提交 `f93825d`）
+
+**真机回归环境**：设备 `4DT0224C18033421`，海阔独立线路 `hiker:41b29b45c6f701c7`（聚合影视），后台 `--no-daemon` 编译签名 HAP 安装；首页 `sortList=6 videoList=24`，顶部分类「推荐/爱奇艺/腾讯/优酷/芒果」，详情页「播放线路/默认/正序/1080p」位于「相似作品」上方，均正常。
+
+**选集无法播放的根因与修复**：
+
+- 现象：点击「欢迎来龙餐馆」的 `1080p` 后，日志 `mpv parse gate: resolved=false sourceKey=hiker:41b29b45c6f701c7 flag=默认 urlLen=408`，随后 `Cannot open file '@lazyRule=.js:('`，mpv 直接打开被截断的 JS 源码。
+- 离线对照：同一规则同一影片 `DETAIL_RAW.vod_play_url` 单条选集 `epLen=1277`，其中含 `$.require("mino")`、`$.require("dsx")` 共 3 个 `$`；`JsonParser.ets` / `Movie.ets` / `XmlParser.ets` 原先用 `ep.split('$')` 取 `parts[1]`，`parts[1]` 长度恰为 **408**，与真机日志完全吻合；完整播放 ID 在离线 `PlayDiag` 中可解析出真实 `https://eos-huhehaote-1.cmecloud.cn/...1080p.mp4...`。
+- 修复（`f93825d`）：新增 `PlayEpisodePart` / `splitPlayEpisode`，只按第一个 `$` 拆分集名与播放 ID，四处详情解析统一复用；`MpvPlayerPage.ets` 增补解析门控与结果日志。
+- **真机复验**：`mpv parse gate urlLen=1261 head=@lazyRule=.js:(...)` → `mpv parse result: urlLen=95 head=https://xg.minotv.cn/mcdn/598acd2445af6eed26f01fea633472bd0680fd8fa5cbb7baceac11ceecea2ebb.m3u8` → `mpv startup: parse=2266ms` → `mpv startup: first frame after open=3776ms`，`mpv_pip_surfaceSurface` 与音频渲染持续正常，播放链完整闭环。
+
+**偶发原生 SIGSEGV（已知问题，未改动 native）**：
+
+- 现象：从首页进入海阔详情时偶发 `Signal:SIGSEGV(SEGV_ACCERR)@0x0000005b71bf3000` / `@0x0000005b71bfc000`，进程不退出，页面首次显示「未找到该影片详情」，点「重试」后详情与选集正常；本轮真机共捕获 3 次（`18:17`、`18:27`、`18:40`），其中 `18:40` 发生在 `$` 修复版本上，播放链不受影响。
+- 栈：`#00 libuv.so(uv_queue_work_internal+352)` → `#01 libace_napi.z.so(NativeAsyncWork::Queue+364)` → `#02 napi_queue_async_work` → `#03 libjvm_napi.so+0x18b90` → `JvmSpider.ets:533 call` → `JvmSpider.ets:582 detailContent` → `SourceViewModel.ets:265/273` → `DataCache.ets:542/543`；故障线程为 `OS_FFRT_2_x`。
+- 定位：崩溃点在 OHOS 系统库 libuv / ace_napi 异步工作入队阶段，故障地址为 `---p` 保护页或紧邻堆区间，`LastFatalMessage: Failed to unwind stack, try to get unreliable call stack`，栈不可靠；`jvm_napi.cpp` 的 `jvmAsyncStart` / `JvmAsyncJob` / `napiGetStr` 复核未见越界，且崩溃后同一 JVM 调用可正常完成详情与播放。暂不盲目改动 native 代码，保留此记录供后续结合 OHOS SDK 版本排查。
+
