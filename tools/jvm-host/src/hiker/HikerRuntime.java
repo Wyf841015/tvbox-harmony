@@ -86,7 +86,35 @@ public class HikerRuntime {
         "}\n" +
         "function refresh(scrollTop) {\n" +
         "  __hiker('refresh', scrollTop);\n" +
-        "}\n";
+        "}\n" +
+        "function fetch(url, options, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return __hiker('fetch', url, options, ruleKey);\n" +
+        "}\n" +
+        "function request(url, options, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return __hiker('request', url, options, ruleKey);\n" +
+        "}\n" +
+        "function post(url, options, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return __hiker('post', url, options, ruleKey);\n" +
+        "}\n" +
+        "function postRequest(url, options, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return __hiker('postRequest', url, options, ruleKey);\n" +
+        "}\n" +
+        "function fetchCookie(url, options, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return __hiker('fetchCookie', url, options, ruleKey);\n" +
+        "}\n" +
+        "function getCookie(url) {\n" +
+        "  return __hiker('getCookie', url);\n" +
+        "}\n" +
+        "function batchFetch(params, threadNum, ruleKey) {\n" +
+        "  ruleKey = MY_RULE;\n" +
+        "  return JSON.parse(__hiker('batchFetch', params, threadNum, ruleKey));\n" +
+        "}\n" +
+        "var bf = batchFetch;\n";
 
     private String ruleJson = "{}";
     private String url = "";

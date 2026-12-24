@@ -78,10 +78,41 @@ public class HikerApi {
             case "back":
             case "refresh":
                 return null;
+            case "fetch":
+                return HikerHttp.fetch(asString(arg(a, 0)), asOptions(arg(a, 1)));
+            case "request":
+                return HikerHttp.request(asString(arg(a, 0)), asOptions(arg(a, 1)));
+            case "post":
+                return HikerHttp.post(asString(arg(a, 0)), asOptions(arg(a, 1)), false);
+            case "postRequest":
+                return HikerHttp.post(asString(arg(a, 0)), asOptions(arg(a, 1)), true);
+            case "fetchCookie":
+                return HikerHttp.fetchCookie(asString(arg(a, 0)), asOptions(arg(a, 1)));
+            case "getCookie":
+                return HikerHttp.getCookie(asString(arg(a, 0)));
+            case "batchFetch":
+                return doBatchFetch(arg(a, 0), arg(a, 1));
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asOptions(Object o) {
+        if (o instanceof Map) return (Map<String, Object>) o;
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object doBatchFetch(Object params, Object threadNum) {
+        if (!(params instanceof List)) return "[]";
+        int threads = 0;
+        if (threadNum instanceof Number) threads = ((Number) threadNum).intValue();
+        else if (threadNum != null && !(threadNum instanceof Undefined)) {
+            try { threads = Integer.parseInt(String.valueOf(threadNum)); } catch (Exception ignored) {}
+        }
+        return HikerHttp.batchFetch((List<Object>) params, threads);
     }
 
     private void doSetResult(Object o, Object callbackKey, Object ruleKey, Object typeKey) {
