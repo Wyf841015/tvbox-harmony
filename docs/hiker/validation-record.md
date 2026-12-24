@@ -71,3 +71,15 @@
 - UI 组件型页面（`CommentAvatar`/`NativeCarousel`/`NativeView` 等）依赖 `androidx.*`/Java 互操作，按 D3 安全要求不支持，仅保留数据兜底。
 - XPath 类 DOM 辅助 `xpath/xpa`、远程模块磁盘缓存 `requireCache/fetchCache/deleteCache`、云剪贴板、X5/WebView、下载/登录态等仍未实现（见 `api-coverage.md`）。
 - Rhino 1.7.13 不支持 `Promise`/`async`，遇到 Promise 风格规则会记录错误并降级。
+
+## 8. 配置地址源类型选择与海阔独立线路（用户新要求）
+
+用户要求：① 配置地址增加类型选择，区分 TVBox / 猫源 / 海阔；② 海阔源作为独立线路切换，不与其他线路混合。
+
+实现（本地提交 `f2eb88f` + `66c2959`，均不推送）：
+
+- `ConfigLineStore.ets`：`ConfigLine.kind` 区分 `tvbox/catvod/hiker`；`detectConfigLineKind` 自动识别云口令、`base64://@`、`￥home_rule`、`hiker:<16hex>`、`.hkzip`、海阔规则 JSON 与 `.js.md5`/`.js`；持久化 `active_line_kind_v1`、`active_hiker_key_v1`。
+- `ApiConfig.ets`：`loadConfig(configUrl, forcedKind)` / `loadConfigs(urls, bg, forcedKind)` 按显式类型加载，不再仅凭后缀猜猫源；`loadHikerLine(key)` 清空 TVBox 源视图仅保留指定海阔规则，按 hiker key 隔离 `DataCache` 版本；撤销 `08bfc16` 的 Hiker 混入普通源列表豁免。
+- `SettingsPage.ets`：配置地址弹窗新增「源类型（自动识别 / TVBox / 猫源 / 海阔）」；海阔单独输入时导入并激活为独立线路，禁止与 TVBox/猫源混填；「线路切换」分区显示「海阔独立线路」与「配置线路（TVBox / 猫源）」，并带类型标签与激活高亮；导入海阔规则自动创建并激活独立线路，删除海阔线路同步删规则。
+- 离线验证：`detectConfigLineKind` / `createConfigLine` 10/10 通过；ArkTS 编译通过（`CompileArkTS` 0 error）。
+- 当前阻塞：D 盘空间被后台进程持续占满（仅约 114MB 可用），签名阶段 `SignHap` 报 `Write zip file failed`，签名 HAP 与真机验收待磁盘空间恢复后继续。为避免数据丢失，已将本任务产生的临时参考克隆/旧备份/旧测试副本移至 `C:/Users/hananyinong/AppData/Local/Temp/`（`_ref_hikerview`、`tvbox-harmony-backup-20261221`、`tvbox-harmony-remote-test`、`entry-default-unsigned.hap`），未删除任何用户个人文件。
