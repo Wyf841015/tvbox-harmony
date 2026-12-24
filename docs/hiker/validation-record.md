@@ -271,3 +271,49 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
 - 离线 10 套测试：`CompatTest(13) / CryptoTest / HttpTest / ModuleTest / ParserTest / RealSampleTest(13) / RuntimeTest / SecurityTest(7) / SelectorTest / StoreTest` 全通过；新增 `HandbookProbe` 烟测新增 JS API 全通过（含嵌套 `parseLazyRule`）；
 - **已知过期断言**：`RuleTest.checkNoOkFalse("js play toast", err)` 仍要求 play 错误 JSON 不含 `"ok":false`，与 `c0d3b67` 有意引入的 `ok:false` 修复冲突，该条断言失败属预期；按既有约束未改动测试断言，其余断言全通过。
 - **待真机回归**：安装最新 HAP 后重点确认 `mpv parse result` 为真实直链、无 `Cannot open file '@lazyRule='`、无 `16000050 want write fail`、超大选集出现 `MpvLaunch: episodes offloaded bytes=...` 且选集切换正常；并核对 `scanKeys capacity:` / 快慢两轮 / 分类补测预算收紧效果。
+
+### 8.9 视频地址解析链路手册核对与真实可达性验证（本地提交 `81e7348`）
+
+**用户要求**：「再对照手册核对视频地址解析链路，确保解析视频地址真实有效」。
+
+#### A. 手册对照发现的缺口
+
+对照 `hiker-handbook` 的 `references/02-secondary-and-nesting.md`、`04-link-routes.md`、`05-page-tags.md`、`06-js-api.md`、`07-web-bridge.md` 及 §21 / §43 逐段核对 `vod_play_url → splitPlayEpisode → SourceViewModel.getPlayContentRaw → JvmSpider.playerContent → SpiderRunner.call("play") → HikerRule.playerContent → HikerRuleParser.resolveLazyRule → HikerRule.playJson → isUnsafePlaybackUrl/resolvePlaybackUrl → MpvPlayerPage` 后，发现并修复：
+
+1. **`#concat#` 被误当页面标识删除**：`425b79a` 将手册 §21 的分段视频分隔符 `#concat#` 误列入 `HikerUrl.TAGS`，导致 `clearTag` 抹掉分段边界。现从 `TAGS` 移除并新增 `CONCAT_DELIM` 常量；`playerContent` 还原 `toDetailVod` 编码产生的 `%23concat%23`；`playJson/playConcat` 将其写为 `#EXTM3U` 分段索引并落到 `hiker://files/cache/concat_*.m3u8`，返回 `file://` 可播路径。
+2. **`@lazyRule` 选择器混合形式未支持**：手册 §5 约定 `a&&href.js:input+'@lazyRule=...'`，`resolveLazyRule` 原先只识别整条选择器或整条 JS。现按 `.js:` 拆分选择器链与 JS 尾段，选择器结果通过 `input` 传入 JS 继续执行。
+3. **`playJson` 缺少严格可播地址校验**：原先只剥离 `video://` 前缀，可能把 `hiker://` / 相对路径 / 网页地址交给 mpv。现严格限制最终 URL 为 `http(s)://` / `rtmp://` / `rtsp://` / `file://`，并按手册补齐：
+   - `x5Play://` 剥离前缀得到真实直链；
+   - `url;method;charset;{Key@Value&&...}` 增强格式解析并透传 header；
+   - JSON `{urls/headers}` 与 `{url/header}` 多线路/单地址形式；
+   - `hiker://files/...` 映射真实本地文件并检查存在性；
+   - `file://...##http://...`（`cacheM3u8` 形式）剥离 `##` 之后标记；
+   - `video://网页` 尝试从页面源码嗅探首个音视频直链，失败则明确报错；
+   - `webRule://` / `x5Rule://` / `javascript:` / `toast://` / `hiker://empty` 均返回 `ok:false` 错误原因，不把伪地址流向播放器。
+
+#### B. 真实规则批量审计与 HTTP 可达性验证
+
+离线使用 `/tmp/hiker-survey/*.json` 共 14 条真实海阔规则 + 真机 `hiker/storage` 快照（`dev_juhe.json`、`dev_pipi.json`），逐条执行 `home → detail → play`：
+
+```text
+SUMMARY {NO_EP=1, DETAIL_EMPTY=1, OK_HTTP=17, NO_PICK=4, ERR=1}
+```
+
+对 17 条 `OK_HTTP` 结果带解析出的 headers 发起 `Range: bytes=0-255` 请求，检查状态码 200/206 且响应体非 HTML：
+
+```text
+REACH_SUMMARY ok=16 bad=1
+```
+
+- 16 条真实可达（`application/x-mpegURL` / `application/vnd.apple.mpegurl` / `binary/octet-stream`），含 `xg.minotv.cn`、`ppvod011.blbtgg.com`、`v.fengbao15.com`、`vod1.maowushi.com`、`bfikuncdn.com`、`play.hhuus.com`、`eos-huhehaote-1.cmecloud.cn`、`sign.site.zshtys888.com` 等；
+- 唯一 403 为 `麦田影院.json` 的 `ppvod01.kqgfbs.com/...?whip=139.215.45.21&sign=...`，签名 URL 绑定上游出口 IP，与本机出口 IP 不一致所致，非解析链路缺陷；
+- `ERR` 为 `rule_juhe.json` 的 MINO 握手 `fresh:同/无` 上游签名错误，规则侧已返回 `ok:false`，不会把伪规则交给 mpv；
+- `NO_PICK=4` 为 4 个云口令规则首页需交互式小程序入口，属规则自身首页结构，非播放地址解析问题。
+
+#### C. 定向探针与回归验证
+
+新增 19 项播放链定向探针（`PlayChainProbe`），覆盖 `x5Play://`、`url;{headers}`、`#concat#`、`%23concat%23` 直接选集、JSON `{urls/headers}` / `{url/header}`、`hiker://files/` 存在与缺失、`file://##` 标记、`webRule://` / `x5Rule://` / `javascript:` / `toast://` / `hiker://empty` / `video://` 拒绝、`选择器.js:` 混合形式（本地 HTTP 服务）等：`PROBE_SUMMARY pass=19 fail=0`。
+
+- `build-host.sh`、`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon` 均 BUILD SUCCESSFUL；
+- 离线 10 套测试全通过；`RuleTest.checkNoOkFalse("js play toast", ...)` 仍为 §8.8 记录的已知过期断言；
+- 真机回归待用户在确认后安装最新 HAP 执行，重点确认 `mpv parse result` 为真实直接可播地址。
