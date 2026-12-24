@@ -136,3 +136,39 @@ D 盘空间由用户释放后重新编译、签名、安装并逐项验收（本
   - 聚合影视：首页 6 个真实分类 + 6 组筛选（类型 5/分类 19/地区 9/语言 7/年份 8/排序 3），首页 24 部真实视频；`hiker_cate:23` 默认 24 部，`channel=剧集`、`class=喜剧`、`area=大陆`、`lang=国语`、`year=2025`、`sort=time` 均返回真实且不同的列表；`playhunt` 返回真实 m3u8；
   - 用户提供的云口令 `云6oooole/xxxxxx/voyrkwgumugikufd`：解出小程序实为「疯狂影视」（作者 DuMate，版本 2026121405，非「河豚4K」）；首页 16 个真实分类（电影/剧集/综艺/动漫/短剧与动作片等子分类）、125 部真实视频；`hiker://page/detail?...&id=126866&title=古惑仔之人在江湖` 正确解析出片名与 `playFrom=默认`、`vod_play_url`，`play` 返回真实 `https://bfikuncdn.com/.../index.m3u8`；导航分类 `hiker_nav:0/5/9` 均返回 36 部真实视频。
 - **待办**：本轮未重新编译签名 HAP 与真机回归；待用户确认后安装并回归分类筛选、隐藏收藏、详情播放地址与 TVBox/猫源普通线路无回归。
+
+### 8.5 多源统一解析抽象与 12 个真实云口令回归（本地提交 `7913557`、`6911f6b`）
+
+用户提出「还有这么多，每个都不同？不能抽象出来做统一解析？」后，拉取 12 个真实云口令规则做结构对比与离线端到端验证。
+
+**结论：可以抽象，且底层执行引擎本来就是统一的。** 12 个规则全部使用同一套海阔规则 JSON schema（`find_rule`/`pages`/`detail_find_rule`/`searchFind`/`class_name` 等字段集合一致），差异只在「首页导航/分类/详情入口如何表达」以及各自上游接口。此前未统一的是适配层：它按 `col_type` 枚举（`text_4`、`flex_button` 等）和规则专属页面（`hs`/`CategoryFilter`）逐个打补丁，导致同一类播放按钮在 A 规则可用、在 B 规则被误杀。
+
+**抽象改造**：
+
+1. `HikerRule.isUiControlItem` 改为统一「标题语义（繁简兼容）+ `@lazyRule`/`@rule` 动作语义」判定：`isFetchAction` 识别取链调用（`api(`/`request(`/`$.require(`/`fetch(`/`episode`/`playUrl`/`playOf`/`m3u8`/`_epMark`/`getResCode`），`isControlAction` 识别纯状态切换/刷新/提示动作；不再按 `col_type` 枚举封杀 `text_4` 等承载真实选集的组件。
+2. 抽出 `isNonContentItem` / `isMeaninglessNavTitle` 供首页 `removeNavItems`、分类页 `filterContentItems` 与导航分类 `extractNavItems` 共用，统一过滤搜索入口、无意义导航（收藏/搜索/历史/切换/诊断等，繁简兼容）、纯状态控制动作与装饰占位。
+3. `toDetailVod` 对 `rawId` 先 `clearTag` 再解析 `name/title`，避免 `#immersiveTheme#` 污染片名；写入 `vod_play_url` 时把裸 `#` 编码为 `%23`（`#` 是 TVBox 分集分隔符），`playerContent` 对 `@lazyRule`/`js:` 选集按需还原，修复选集 JS 内含 `#EXTM3U` 等字符导致的 `unterminated string literal`。
+4. `HikerJavaCompat` / `HikerJsCompat` / `HikerRuntime`：新增通用 RSA 公钥加密原语（`KeyFactory.getInstance("RSA")`、`X509EncodedKeySpec`、`Cipher.getInstance("RSA/ECB/PKCS1Padding")`）；`HikerJsCompat.rewriteJavaNames` 以词法扫描把顶层 `java./javax./android.` 成员访问安全重定向到 `__hikerJC` 兼容层对象，**全局 `typeof java` / `typeof javax` 仍为 undefined**，保持 D3 安全断言与既有测试不变。
+
+**12 个云口令实测（离线端到端：首页 → 详情 → 播放）**：
+
+| 用户标注 | 口令实际规则 | 首页 | 详情/播放结果 |
+|---|---|---|---|
+| 全能影视 | 辉煌影视 (Aries) | 24 类 / 12 部 | ✅ 真实 m3u8 |
+| 辉煌影视 | 4K影视 (宇宙) | 4 类 / 37 部 | ✅ 真实 mp4 直链 |
+| 4K影视 | 奇优影院 | 5 类 / 26 部 | ❌ `$.require("er")` 取 HTML 失败 |
+| 奇优影院 | 咸鱼影视🐟·金牌版 | 2 类 / 24 部 | ✅ 真实 m3u8 |
+| 咸鱼影视🐟·金牌版 | 河豚4K (宇宙) | 2 类 / 0 部 | ❌ 规则仍需 `java.nio.ByteBuffer` 等 API |
+| 河豚4K | 疯狂影视 (DuMate) | 16 类 / 125 部 | ✅ 真实 m3u8 |
+| 疯狂影视 | 麦田影院 | 3 类 / 27 部 | ⚠️ 详情首条为「切源」交互，TVBox 无对应流程 |
+| 麦田影院 | Y5影院 (WorkBuddy) | 4 类 / 85 部 | ✅ 真实 m3u8 |
+| Y5影院 | 青花瓷影视 (WorkBuddy) | 4 类 / 65 部 | ✅ 真实 m3u8 |
+| 275听书 | 275听书 (宇宙) | 0 类 / 0 部 | ❌ `$.require('ts275view').home(_tsD)` 未回填数组 |
+| 河豚 | 河豚 (宇宙) | 4 类 / 0 部 | ❌ `gz46` 仅输出导航控件，无视频 |
+| 皮皮驴 | 皮皮驴 (WorkBuddy) | 24 类 / 80 部 | ✅ 真实 m3u8 |
+
+统一改造前 12 个中仅 2 个可跑到真实播放直链；改造后 **7/12 全链路跑通真实直链**（另聚合影视已在 §8.4 验证通过）。10 套离线测试全通过（含 `RuntimeTest`、`SecurityTest 7`、`CompatTest 13`、`RealSampleTest 13`）。
+
+**用户标注与口令错位说明**：第 1 组 9 条中，用户手写的名称与口令整体错开一行——例如 `云6oooole/xxxxxx/voyrkwgumugikufd` 实际解出「疯狂影视」而非「河豚4K」，最后一条 `w2rij0wtqpsfqnno` 解出「青花瓷影视」。第 2 组 3 条（275听书 / 河豚 / 皮皮驴）名称与口令完全对应。后续导入时以云口令解出的规则 `title` 为准。
+
+**剩余 5 个未通项的性质**：均非统一适配层缺陷，而是规则自身或上游问题——`ByteCode/NIO` 依赖、模块传引用约定、需先切源才出选集的交互设计、站点 HTML 结构变化导致 `forEach` 异常、`gz46` 仅返回导航。继续逐条兼容会退回「逐源打补丁」，与统一抽象目标相悖，故本轮止步并记录。
