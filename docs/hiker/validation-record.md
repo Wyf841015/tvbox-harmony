@@ -569,3 +569,37 @@ REACH_SUMMARY ok=16 bad=1
 - App 侧可选增强：对 `播放解析失败 [诊断` 类错误提供「重新加载详情」一键重试入口。本次仅完成定位，未改动业务代码。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### 8.17 App 侧票根失效自动刷新详情重试
+
+针对 §8.16 定位的聚合影视 MINO 票根过期（`4805:票根已失效,请重新进入详情`、规则诊断 toast `播放解析失败 [诊断 ...]`），在 App 侧实现播放解析失败时的免手动重进详情自动救回。
+
+#### A. 改动文件与职责
+
+| 文件 | 改动 |
+| --- | --- |
+| `entry/src/main/ets/viewmodel/SourceViewModel.ets` | `getDetailContent` 增加 `forceRefresh` 参数；新增 `setTicketRefreshContext / isTicketExpiredError / refreshTicketEpisodeUrl`；`getPlayContent` 抽出 `raceOnce(epId)`，捕获票根过期错误后自动刷新详情并单次重试 |
+| `entry/src/main/ets/pages/DetailPage.ets` | `goPlayer()` 起播前登记 `sourceKey / vodId / flag / epIndex / epName` 纯标量上下文 |
+| `entry/src/main/ets/pages/PlayerPage.ets` | `loadPlayUrl()` 调 `getPlayContentWithPrefetch` 前登记上下文 |
+| `entry/src/main/ets/pages/MpvPlayerPage.ets` | mpv 独立进程 `:mpv` 静态上下文不共享，在解析门内自行登记上下文 |
+
+#### B. 触发条件与策略
+
+- 仅对 Hiker 源生效（`isHikerApi(bean.api)`），且错误消息匹配 `/票根已失效|票根失效|4805[:：]|播放解析失败\s*\[诊断/i`，不影响 TVBox / 猫源原有行为；
+- 强制重拉详情：`DataCache.clearPrefix(DataCache.keyPrefix(sourceKey, 'detail'))` 清掉 90s 详情短 TTL 缓存后重新请求，绕过旧 token；
+- 新鲜选集定位优先级：原剧名且 URL 与旧 URL 不同 → 原集数下标 → 首条与旧 URL 不同的选集；若原线路在刷新后消失则退回首条线路；
+- 安全边界：`sourceKey / vodId / flag` 三者必须与起播上下文一致；按 `sourceKey|flag|staleUrl前80字符` 设 60s 冷却并上限 64 项自动清理；**仅自动重试一次**，失败时保留原错误提示，避免死循环；
+- `raceOnce` 每次重试重建 22s 超时定时器，并在 `finally` 中统一清理，避免定时器泄漏；
+- 上下文仅保存纯标量，不持有页面实例，避免页面泄漏。
+
+#### C. 编译验证
+
+修复 ArkTS 编译错误（`fetchDetail(spider, timeoutMs)` 改为 `fetchDetailOnce(spider, timeoutMs)`）后，DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 含签名通过：
+
+```text
+> hvigor Finished :entry:default@SignHap... after 9 s 20 ms
+> hvigor BUILD SUCCESSFUL in 45 s 546 ms
+33 tasks in total: 18 executed, 15 up-to-date
+```
+
+本轮 diff 为 4 个 ArkTS 文件、129 行新增 / 10 行删除。真机验收待设备接入（`hdc list targets` 当前返回 `[Empty]`）后执行。全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
