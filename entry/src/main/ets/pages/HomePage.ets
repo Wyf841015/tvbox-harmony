@@ -38,6 +38,8 @@ import { SplashOverlay } from '../components/SplashOverlay';
 import { getSourceScanCosts, formatScanCost, sortSourcesByScanCost } from '../utils/SourceScanCost';
 import { DataCache } from '../utils/DataCache';
 import { BottomSheet } from '../components/BottomSheet';
+import { getActiveLineKind, LINE_KIND_HIKER } from '../utils/ConfigLineStore';
+import { isHikerRulesEnabledSync } from '../utils/HikerRuleStore';
 const WEEK_DAYS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 interface RowData {
@@ -768,6 +770,11 @@ struct HomePage {
   }
 
   private async refreshConfigInBackground(): Promise<void> {
+    // 海阔独立线路不依赖订阅配置：启动时不得用历史订阅覆盖当前激活的海阔规则源
+    if (getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync()) {
+      hilog.info(0x0001, 'YSC', 'refreshConfigInBackground: 海阔独立线路已激活，跳过订阅刷新');
+      return;
+    }
     try {
       const config = getApiConfig();
       const savedUrl: string = await config.getSavedConfigUrl();

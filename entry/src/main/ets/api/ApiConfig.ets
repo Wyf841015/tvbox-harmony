@@ -1008,6 +1008,11 @@ export class ApiConfig {
   async loadConfigs(configUrls: string[], isBackground: boolean = false, forcedKind: string = ''): Promise<boolean> {
     this.applyForcedKind(forcedKind);
     if (isBackground) {
+      // 海阔独立线路不依赖订阅配置 URL：启动后后台刷新不得把用户激活的海阔线路覆盖回 TVBox/猫源
+      if (getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync()) {
+        hilog.info(0x0001, 'YSC', 'loadConfigs(background): 海阔独立线路已激活，跳过订阅后台刷新');
+        return false;
+      }
       if (this.userLoadActive) {
         hilog.info(0x0001, 'YSC', 'loadConfigs(background): 用户正在切换配置，跳过后台刷新');
         return false;
