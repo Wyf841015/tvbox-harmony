@@ -24,6 +24,11 @@ import { emptySource, SourceBean } from '../model/SourceBean';
 /** 默认关闭：未显式开启前，所有既有行为与 0.10.1 完全一致 */
 export const HIKER_FEATURE_KEY: string = 'hiker_rules_enabled';
 
+/** 只认 csp_HikerRule，避免误伤其他 csp_* 源 */
+export function isHikerApi(api: string): boolean {
+  return api.trim() === 'csp_HikerRule';
+}
+
 const DIR_NAME: string = 'hiker';
 const RULES_DIR: string = 'rules';
 const INDEX_FILE: string = 'index.json';

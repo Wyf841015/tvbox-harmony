@@ -32,6 +32,7 @@ import { getLocalPackageManager } from '../utils/LocalPackageManager';
 import { common } from '@kit.AbilityKit';
 import { KeyedMutex } from '../utils/KeyedMutex';
 import { DataCache } from '../utils/DataCache';
+import { isHikerApi, isHikerRulesEnabledSync, loadHikerSourceBeans } from '../utils/HikerRuleStore';
 
 interface WarehouseLine {
   name: string;
@@ -179,6 +180,7 @@ function resolveJar(s: Record<string, Object>, configSpider: string): string {
   // 结果所有 XBPQ 源都退化成 Guard 模式解析不出来。
   if (isXbpqApi(safeJsonString(s, 'api', ''))) return '';
   if (isPyApi(safeJsonString(s, 'api', ''))) return '';
+  if (isHikerApi(safeJsonString(s, 'api', ''))) return '';
   return configSpider;
 }
 
@@ -342,6 +344,7 @@ export class ApiConfig {
     if (api.startsWith('http://') || api.startsWith('https://')) return true;
     if (api.endsWith('.js') || api.includes('.js?')) return true;
     if (isXbpqApi(api)) return true;                          // XBPQ 有专用执行器
+    if (isHikerApi(api)) return true;                         // Hiker 规则走独立 Java HikerRule
     // csp_<Java类名>：内嵌 JVM 用 lmw-classes.jar 里的内置 spider 跑，不需要 site.jar。
     if (api.startsWith('csp_')) {
       const cls: string = api.substring(4).split(';')[0];
@@ -1180,6 +1183,20 @@ export class ApiConfig {
         this.homeSourceKey = this.sourceKeyList[0];
       }
       hilog.info(0x0001, 'YSC', 'parseConfig: selectedHomeSource=%{public}s', this.homeSourceKey);
+    }
+
+    // 【Hiker 隔离】feature flag 默认关闭；仅在内存源列表合并，不写回 config_json
+    if (isHikerRulesEnabledSync()) {
+      const hikers: SourceBean[] = loadHikerSourceBeans();
+      for (const hb of hikers) {
+        if (!this.sourceBeanList.has(hb.key)) {
+          this.sourceBeanList.set(hb.key, hb);
+          this.sourceKeyList.push(hb.key);
+        }
+      }
+      if (hikers.length > 0) {
+        hilog.info(0x0001, 'YSC', 'parseConfig: merged Hiker sources count=%{public}d', hikers.length);
+      }
     }
 
     // VIP 解?flags
