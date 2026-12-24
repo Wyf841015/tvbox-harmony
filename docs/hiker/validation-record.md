@@ -774,3 +774,56 @@ FrhEpisodeProbe   EPISODES=12 / 第01集…第12集 / EPISODE_HTML=false
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
 
 真机验收：宿主类重编译后，DevEco Studio 内置 `hvigorw.bat assembleHap --no-daemon` 签名编译 `BUILD SUCCESSFUL in 37 s 770 ms`，`hdc install -r entry-default-signed.hap` 安装到 `4DT0224C18033421` 并启动。详情页显示「我们仅有一次的人生 / 来源：独播库 / 播放线路：默认 / 选集：1」；点选第 1 集后 hilog 显示 `sourceKey=hiker:4523dac18087f4a8`、`mpv parse result: urlLen=129 head=https://vid.dbokutv.com/.../chunklist.m3u8`、`mpv decode profile: hwdec=ohcodec format=hls vcodec=H.264`、`first frame after open=6154ms`，播放进度正常推进。
+
+### §8.24 海阔全链路系统性对齐（主页 / 分类 / 筛选 / 详情 / 搜索 / JS 运行时）
+
+按用户要求不再「碰到一个修一个」，对照 `hiker-miniapp-spec` 对 URL 分发、JS 运行时、Java 兼容层与 $ 工具做系统性对齐，小步本地提交 4 组：
+
+1. `ffa1213 refactor(hiker): 统一 URL 分发归一化与冲突字符处理`
+   - `HikerUrl`：补齐 `#autoReader#` 白名单、`#threads=\d{1,2}#` 收紧、`decodeConflict()`（中文双写 `？？/＆＆/；；/，，` 还原）、`decodeBase64Once()`、`split()` 先 `@rule=` 后 `@lazyRule=` 顺序、`stripModifiers()`、6 段 `@rule=` 第 6 段 `col_type`；
+   - `HikerHttp` / `HikerApi` / `HikerRuleParser.resolveLazyRule()`：统一冲突字符解码；
+   - `HikerRule.detailContent()`：兜底分支按规范 §03 §5 统一放行 `js:` / `.js:` 详情规则，不再逐个协议补丁。
+2. `396c5fe refactor(hiker): 对齐 JS 运行时前导协议与 Java 兼容层`
+   - `HikerRuntime`：`getRule()` 改传 `JSON.stringify(MY_RULE)`、过滤 LitePal 字段、`MY_NAME='海阔视界'`、`MY_PRE_LINE`、`FROM_HISTORY`、`_displayName`、`MY_TICKET`、`MY_PARAMS`；
+   - `HikerRule`：`probeRowFilterSchema()` 改用 `JSON.stringify(MY_RULE)`、显式排除 `input` 控件、`stripHtmlTitle()` 增强富文本/成对引号清理并新增 `cleanSingleLineTitle()`；
+   - `HikerJavaCompat.js`：补齐 `HttpURLConnection` 方法面（`setUseCaches/setDoInput/connect/getHeaderFields` 等）、`java.util.Arrays.copyOfRange/copyOf/fill`、`java.util.UUID.randomUUID()`，D3 沙箱边界不变。
+3. `bc7a37c fix(hiker): 对齐 Hikerurl.js 实例方法与 ES2019 语法兼容`
+   - `Hikerurl.js`：按规范 §10 补齐 `.input()` / `.confirm()` / `.select()` / `.x5Lazy()` / `.webLazy()` / `.image()` / `.b64()` 与 `$.type/stringify/log/dateFormat/hiker/importRequire`，`$.toString()` 无参返回 `'$'`；
+   - `HikerJsCompat`：`Scanner.readTemplate()` 修复 `${...}` 内含字符串/三目表达式时引号吞并导致的 `missing ) in parenthetical`；`transform()` 支持 `catch {}` 可选 catch 绑定改写为 `catch (e)`；
+   - `HikerRuntime.PLUGIN_EXT`：`$.require()` 求值期间设置并恢复 `$.importParam`，对齐 `$.importRequire()` 模块参数注入。
+4. `0f9b21e refactor(hiker): 对齐隐藏注入键 ruleTitleKey 为 MY_TICKET`
+   - `HikerRuntime`：维护 `MY_TICKET(UUID) ↔ 规则标题` 映射，PRELUDE 11 处隐藏注入键由 `MY_RULE` 改为规范 `MY_TICKET`；`HikerApi.ruleTitle()` 反查票据得到存储命名空间，既有按规则标题隔离的测试断言保持通过。
+
+回归结果（14 份云规则全链探针，覆盖首页 / 分类 / 筛选 / 搜索 / 详情）：
+
+```text
+麦田影院 home=27 class=5  cate=0  search=1  detailEps=11 detailName=凡人修仙传
+Y5影院   home=85 class=6  cate=24 search=26 detailEps=1  detailName=泥面人
+皮皮驴   home=80 class=5  cate=80 search=17 detailEps=1  detailName=时光在意的少年
+275听书  home=20 class=4  cate=20 search=13 detailEps=50 detailName=万古神帝…
+4K影视   home=37 class=4  cate=21 search=21 detailEps=40 detailName=古乐风华录
+辉煌影视 home=12 class=24 cate=12 search=3  detailEps=1  detailName=原始黑暗
+奇优影院 home=26 class=5  cate=26 search=54 detailEps=1  detailName=像风一样自由
+河豚4K   home=21 class=2  cate=21 search=24 detailEps=1  detailName=蜘蛛侠崭新之日
+独播库   home=48 class=4  cate=48 search=3  detailEps=1  detailName=像风一样自由
+咸鱼影视 home=24 class=2  cate=63 search=50 detailEps=24 detailName=古宅老友记5
+疯狂影视 home=125 class=16 cate=36 search=13 detailEps=2  detailName=白蛇：浮生
+聚合影视 home=24 class=6  cate=24 search=21 detailEps=1  detailName=井下之物
+青花瓷影视 home=65 class=6 cate=24 search=26 detailEps=1  detailName=泥面人
+河豚     home=36 class=4  cate=36 search=22 detailEps=1  detailName=克里夫布斯的惊险再冒险
+全部 err=/
+```
+
+自行检索公开页面新采集 32 条云口令，成功解码 8 条（24 条服务端 `return_code=4004 / 数据未找到`）：`阅动漫 / 阅漫君 / 模板·Q / α` 等大型聚合/模板管理型小程序。修复前暴露 3 类缺口（`Cannot find function input`、`missing ) in parenthetical`、`missing ( before catch-block condition`），修复后复测：
+
+```text
+阅动漫(qbnteczxw4etyebp) find_rule ERROR=null HOME=8  searchFind ERROR=null SEARCH=1
+阅漫君(ebfifhk4uqtuyxik) find_rule ERROR=null HOME=8  searchFind ERROR=null SEARCH=1
+模板·Q(kfltdhuy3knqhur1) find_rule ERROR=null HOME=7  searchFind ERROR=null
+α(nstknbefsevi3uin)      语法已通过；仅缺规则自带本地配置文件 hiker://files/rules/zetalpha/alpha/cfg.json
+8 条新增规则 BulkRuleProbe 均 home=6~8 / err=/（此前 home=0）
+```
+
+离线单测：`CompatTest ALL PASS (13)`、`CryptoTest / HttpTest / ModuleTest / ParserTest / RuntimeTest / SecurityTest ALL PASS (7) / SelectorTest / StoreTest / RealSampleTest ALL PASS (13)`；`PlayChainProbe pass=19 fail=0`；`DbkProbe` 独播库详情与播放链正常。
+
+全程不 `git push`、不打 tag、不建 Release，不改版本号（`0.10.1 / versionCode=10010000`），不改 FnDepot，不改已有测试断言，D3 沙箱边界与阶段 2 native 源站代理授权状态保持不变。
