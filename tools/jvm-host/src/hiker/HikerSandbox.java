@@ -24,8 +24,8 @@ public class HikerSandbox {
     private static final long MAX_INSTRUCTIONS = Long.getLong("hiker.maxInstructions", 60_000_000L);
     private static final ThreadLocal<Long> INSTRUCTIONS = new ThreadLocal<Long>();
 
+    /** D3 严格白名单：仅放行自身 hiker.* 包装类；Rhino 内部原生对象由引擎自身创建，不通过类名暴露给脚本 */
     private static final String[] ALLOWED_PREFIXES = {
-        "org.mozilla.javascript.",
         "hiker."
     };
 
