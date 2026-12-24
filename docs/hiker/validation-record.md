@@ -432,3 +432,37 @@ REACH_SUMMARY ok=16 bad=1
 - 「分类」页：`分类 20 部`，20 条真实书籍卡片；
 - 详情页：万古神帝 `集数：1275`，第 1–12 集分集正常，播放/搜索/下载按钮齐全；
 - 点击播放：MPV `tracks refreshed audio=1`、`mpv startup: first frame after open=1492ms`，音频渲染器正常启动，播放链路端到端可用。
+
+### 8.13 配置地址批量导入海阔口令与海阔规则正式支持（本地提交 `b9fd17e`、`82b9b14`）
+
+**用户反馈**：`在配置地址中增加批量导入海阔口令功能，一次全部加入到线路中，并自动识别避免重复`，随后 `去掉设置通用里关于海阔的开关和入口，直接支持就好，不是实验性的了`。
+
+#### A. 批量导入与双重去重（`b9fd17e`）
+
+- `HikerRuleStore.ets`：
+  - 新增 `extractHikerCloudCodes(text)`，从任意粘贴文本中按出现顺序提取全部唯一 `云6oooole/xxxxxx/<id>`（兼容云5/云6），自动忽略 `小程序：名称` 等说明行、空行与标点，先按口令 ID 去重；
+  - 新增 `KEY_CLOUD_MAP = 'hiker_cloud_code_map_v1'` 持久化「口令 ID → 稳定规则 key」映射（上限 512），已导入口令再次出现时直接跳过，不再请求网络；
+  - 抽出 `loadHikerPayload(clean)` 供单条与批量共用；新增 `parseHikerRuleKeys(payload)` 在落盘前计算 `hiker:<16hex>` 内容 key，实现「不同口令指向同一规则」的内容级去重；
+  - 新增 `batchImportHikerCloudCodes(rawText, onProgress?)`，单次最多 64 条，返回 `HikerBatchImportResult`（`imported / keys / duplicates / failed / total / error`），逐条进度回调；
+  - `HikerCloudCodeEntry / HikerRuleKeyPreview / HikerBatchFailure / HikerBatchImportResult` 均为显式接口，满足 ArkTS 严格对象字面量检查。
+- `SettingsPage.ets`：
+  - 「配置地址」弹窗新增「批量导入海阔口令（一次全部加入线路，自动去重）」按钮（检测到云口令或选择海阔类型时显示），带进度与结果提示（新增 X 条、跳过重复 Y 条、失败 Z 条）；
+  - `configInputPlaceholder()`、`validateConfigInput()`、`_loadConfigInner()` 对多条云口令改为引导批量导入，不再简单拒绝；
+  - 批量导入仅追加海阔独立线路并刷新线路列表，**不切换当前播放线路**。
+
+#### B. 正式默认支持、移除实验性开关（`82b9b14`）
+
+- `HikerRuleStore.ets`：`isHikerRulesEnabledSync()` / `isHikerRulesEnabled()` 恒返回 `true`，`setHikerRulesEnabled()` 删除旧 `hiker_rules_enabled` key 以清理历史设置；`loadHikerSourceBeans()` 移除 flag guard；保留接口兼容既有调用方；
+- `SettingsPage.ets`：删除设置「通用」中的「海阔规则（实验性）」整组（「启用海阔规则」开关与「导入海阔规则」入口）、对应 `@State`、写 flag 逻辑、`doImportHiker()` 与独立导入 BottomSheet；导入统一收敛到「配置地址」；
+- `JvmBoot.ets`：两处 Rhino/jsoup classpath 注释由「仅在 feature flag 打开时」改为正式支持说明。
+
+#### C. 真机验证（`4DT0224C18033421`）
+
+- 编译与安装：两笔提交分别编译通过，中间态 `BUILD SUCCESSFUL in 50 s 672 ms`（含 SignHap）；最终态 `BUILD SUCCESSFUL in 39 s 125 ms`，`install bundle successfully`；
+- 设置「通用」页控件树确认 `HAS_HIKER_SWITCH= False`，无「海阔」「启用海阔」「导入海阔规则」文案；
+- 「数据 → 配置地址」输入 6 行分享文本（4 条唯一口令：含 1 条重复口令与 `小程序：275听书` 两行式说明），输入框提示 `检测到 4 条海阔云口令，请点「批量导入海阔口令」一次全部加入线路`，批量按钮自动出现；
+- 首次点击批量导入：`batchImportHikerCodes total=4 imported=1 dup=3 fail=0`，提示 `批量导入完成：新增 1 条、跳过重复 3 条；已全部加入海阔线路`；
+- 再次点击同一批文本验证幂等：`batchImportHikerCodes total=4 imported=0 dup=4 fail=0`，提示 `批量导入完成：跳过重复 4 条；已全部加入海阔线路`；
+- 「线路切换」：`共 20 条线路（海阔独立线路 14 条）`（由 19 条增至 20 条），收集全部海阔 `hiker:<16hex>` key 共 18 次出现 / 14 个唯一值，与 UI 计数一致、无重复；当前激活仍为 `● 青花瓷影视 hiker:bc6d5d9137717550`，批量导入未改变播放线路。
+
+全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
