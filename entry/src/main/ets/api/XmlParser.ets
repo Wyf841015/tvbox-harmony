@@ -3,7 +3,7 @@
  * 解析标准 CMS XML API 响应 (type=0)
  * 使用正则 + 简易 XML 解析
  */
-import { AbsXml, VodItem, VodInfo, VodSeries, emptyAbsXml, HomeResult } from '../model/Movie';
+import { AbsXml, VodItem, VodInfo, VodSeries, emptyAbsXml, HomeResult, splitPlayEpisode } from '../model/Movie';
 import { MovieSort, SortData, createSortData, createMovieSort } from '../model/MovieSort';
 import { AbsXml as AbsXmlType } from '../model/Movie';
 // 每个 VIDEO 会重复调用 getTagContent 约 16 次；预编译缓存正则，避免每条记录重复分配/编译
@@ -105,11 +105,13 @@ export function parseXmlDetail(str: string): VodInfo | null {
         const series: VodSeries[] = [];
         const episodes = urlContent.split('#');
         for (const ep of episodes) {
-          const parts = ep.split('$');
-          if (parts.length >= 2) {
-            series.push({ name: parts[0].trim(), url: parts[1].trim(), selected: false });
-          } else if (parts.length === 1 && parts[0].trim().length > 0) {
-            series.push({ name: String(series.length + 1), url: parts[0].trim(), selected: false });
+          const item = splitPlayEpisode(ep, true);
+          if (item !== null) {
+            series.push({
+              name: item.name.length > 0 ? item.name : String(series.length + 1),
+              url: item.url,
+              selected: false
+            });
           }
         }
         if (series.length > 0) {
@@ -253,9 +255,14 @@ function parseJsonDetailCompat(str: string): VodInfo | null {
         const series: VodSeries[] = [];
         const eps = (groups[i] || '').split('#');
         for (const ep of eps) {
-          const parts = ep.split('$');
-          if (parts.length >= 2) series.push({ name: parts[0], url: parts[1], selected: false });
-          else if (parts.length === 1 && parts[0]) series.push({ name: String(series.length + 1), url: parts[0], selected: false });
+          const item = splitPlayEpisode(ep, false);
+          if (item !== null) {
+            series.push({
+              name: item.name.length > 0 ? item.name : String(series.length + 1),
+              url: item.url,
+              selected: false
+            });
+          }
         }
         if (series.length > 0) {
           info.seriesFlags.push({ name: flags[i], selected: false });

@@ -2,7 +2,7 @@
  * JSON 源解析器
  * 解析标准 CMS JSON API 响应 (type=1)
  */
-import { AbsXml, VodItem, VodInfo, VodSeries, VodSeriesFlag, PlayInfo, emptyAbsXml, HomeResult } from '../model/Movie';
+import { AbsXml, VodItem, VodInfo, VodSeries, VodSeriesFlag, PlayInfo, emptyAbsXml, HomeResult, splitPlayEpisode } from '../model/Movie';
 import { MovieSort, SortData, SortFilter, createSortData, createMovieSort } from '../model/MovieSort';
 
 interface JsonClass {
@@ -134,11 +134,13 @@ export function parseJsonDetail(jsonStr: string): VodInfo | null {
         const series: VodSeries[] = [];
         const episodes = urlGroup.split('#');
         for (const ep of episodes) {
-          const parts = ep.split('$');
-          if (parts.length >= 2) {
-            series.push({ name: parts[0], url: parts[1], selected: false });
-          } else if (parts.length === 1 && parts[0].length > 0) {
-            series.push({ name: String(series.length + 1), url: parts[0], selected: false });
+          const item = splitPlayEpisode(ep, false);
+          if (item !== null) {
+            series.push({
+              name: item.name.length > 0 ? item.name : String(series.length + 1),
+              url: item.url,
+              selected: false
+            });
           }
         }
         if (series.length > 0) {

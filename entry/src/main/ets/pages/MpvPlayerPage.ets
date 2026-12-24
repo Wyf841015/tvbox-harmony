@@ -715,6 +715,10 @@ struct MpvPlayerPage {
       let playUrl: string = this.url;
       let playHeaders: Map<string, string> = this.headers;
       const parseStartAt: number = Date.now();
+      hilog.info(0x0001, 'MpvPlayerPage', 'mpv parse gate: resolved=%{public}s sourceKey=%{public}s flag=%{public}s urlLen=%{public}d head=%{public}s tail=%{public}s',
+        String(p.resolved), this.sourceKey, this.flag, this.url.length,
+        this.url.substring(0, Math.min(100, this.url.length)).replace('\n', ' '),
+        this.url.substring(Math.max(0, this.url.length - 60)).replace('\n', ' '));
       if (p.resolved !== true && this.sourceKey.length > 0 && this.flag.length > 0 && this.url.length > 0) {
         this.buffering = true;
         this.showBufferOverlay = true;
@@ -723,9 +727,13 @@ struct MpvPlayerPage {
             SourceViewModel.getPlayContentWithPrefetch(this.sourceKey, this.flag, this.url));
           if (seq !== this.playRequestSeq || this.disposed) { return; }
           if (info !== null && info.url.length > 0) {
+            hilog.info(0x0001, 'MpvPlayerPage', 'mpv parse result: urlLen=%{public}d head=%{public}s',
+              info.url.length, info.url.substring(0, Math.min(120, info.url.length)).replace('\n', ' '));
             playUrl = info.url;
             playHeaders = new Map<string, string>();
             info.header.forEach((v: string, k: string): void => { playHeaders.set(k, v); });
+          } else {
+            hilog.warn(0x0001, 'MpvPlayerPage', 'mpv parse result empty: infoNull=%{public}s', String(info === null));
           }
         } catch (e) {
           if (seq !== this.playRequestSeq || this.disposed) { return; }

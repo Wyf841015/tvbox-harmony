@@ -123,6 +123,30 @@ export class HomeResult {
   }
 }
 
+/** 单条剧集拆分结果（集名 + 播放 ID） */
+export interface PlayEpisodePart {
+  name: string;
+  url: string;
+}
+
+/**
+ * 解析单条剧集 "集名$播放ID"，仅以第一个 "$" 作为分隔符。
+ * 海阔 @lazyRule / js: 播放 ID 中可能包含 "$.require(...)" 等 "$"，
+ * 若使用 ep.split('$')[1] 会截断播放 ID，导致选集无法解析。
+ * 返回 null 表示空剧集；name 为空时由调用方补默认集名。
+ */
+export function splitPlayEpisode(ep: string, doTrim: boolean): PlayEpisodePart | null {
+  const raw: string = doTrim ? ep.trim() : ep;
+  if (raw.length === 0) return null;
+  const sep: number = raw.indexOf('$');
+  if (sep < 0) {
+    return { name: '', url: raw };
+  }
+  const name: string = doTrim ? raw.substring(0, sep).trim() : raw.substring(0, sep);
+  const url: string = doTrim ? raw.substring(sep + 1).trim() : raw.substring(sep + 1);
+  return { name, url };
+}
+
 /**
  * 从 VodInfo 填充剧集信息 - 对应 VodInfo.setVideo 逻辑
  * 解析 playFrom$$$playUrl 格式
@@ -140,11 +164,13 @@ export function parsePlayUrl(playFrom: string, playUrl: string): PlayUrlResult {
       const series: VodSeries[] = [];
       const episodes = urlGroup.split('#');
       for (const ep of episodes) {
-        const parts = ep.split('$');
-        if (parts.length >= 2) {
-          series.push({ name: parts[0].trim(), url: parts[1].trim(), selected: false });
-        } else if (parts.length === 1 && parts[0].trim().length > 0) {
-          series.push({ name: String(series.length + 1), url: parts[0].trim(), selected: false });
+        const item = splitPlayEpisode(ep, true);
+        if (item !== null) {
+          series.push({
+            name: item.name.length > 0 ? item.name : String(series.length + 1),
+            url: item.url,
+            selected: false
+          });
         }
       }
       if (series.length > 0) {
