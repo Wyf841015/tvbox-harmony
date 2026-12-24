@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class HikerSandbox {
     public static final int DEFAULT_TIMEOUT_MS = 10000;
-    private static final long MAX_INSTRUCTIONS = 30_000_000L;
+    /** 指令数上限（可由 -Dhiker.maxInstructions 覆盖，默认 6000 万条；配合 10s 看门狗防死循环） */
+    private static final long MAX_INSTRUCTIONS = Long.getLong("hiker.maxInstructions", 60_000_000L);
     private static final ThreadLocal<Long> INSTRUCTIONS = new ThreadLocal<Long>();
 
     private static final String[] ALLOWED_PREFIXES = {
@@ -104,9 +105,7 @@ public class HikerSandbox {
             try {
                 result = body.run(cx, global);
             } catch (RhinoException e) {
-                String msg = String.valueOf(e.details());
-                if (msg.contains("instruction limit") || e.getMessage() != null
-                    && e.getMessage().contains("instruction limit")) {
+                if (isInstructionLimit(e)) {
                     throw new IllegalStateException("hiker script instruction limit exceeded");
                 }
                 throw new IllegalStateException("hiker script error: " + e.details());
@@ -125,6 +124,15 @@ public class HikerSandbox {
             Thread.interrupted(); // 清掉中断标记，避免污染调用线程
             Context.exit();
         }
+    }
+
+    private static boolean isInstructionLimit(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String msg = t.getMessage();
+            if (msg != null && msg.contains("instruction limit")) return true;
+            if (t == t.getCause()) break;
+        }
+        return false;
     }
 
     private static void safeDelete(ScriptableObject scope, String name) {
