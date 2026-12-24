@@ -3343,14 +3343,14 @@ struct SettingsPage {
           } finally {
             if (timerId >= 0) { clearTimeout(timerId); }
           }
-          // 首页只返回分类、没有推荐列表的源：逐个试前 3 个分类（很多源第一个分类为空，
-          // 后续分类才有视频），收紧每分类超时与总预算，避免慢源拖垮整轮检测。
+          // 首页只返回分类、没有推荐列表的源：最多试 2 个分类（很多源第一个分类为空，
+          // 后续分类才有视频），并收紧每分类超时与总预算，避免慢源拖垮整轮检测。
           // 注：同源请求由 ApiConfig.withSpider 串行化，无法在同源代码层并发分类请求。
           if (videoCount === 0 && home !== null && home.sort !== null &&
               home.sort.sortList.length > 0) {
-            const cats: SortData[] = home.sort.sortList.slice(0, 3);
-            const catBudgetMs: number = isPySource ? 20000 : 9000;
-            const perCatTimeoutMs: number = isPySource ? 8000 : 4000;
+            const cats: SortData[] = home.sort.sortList.slice(0, 2);
+            const catBudgetMs: number = isPySource ? 12000 : 6000;
+            const perCatTimeoutMs: number = isPySource ? 6000 : 3500;
             for (const sort of cats) {
               if (videoCount > 0 || Date.now() - t0 > catBudgetMs) break;
               try {
