@@ -492,3 +492,40 @@ REACH_SUMMARY ok=16 bad=1
 - 豆瓣推荐点击：首页「推荐」页签点击豆瓣卡片「以他人之名」，无需再点「搜索」即直接跳转 `pages/SearchPage` 并自动出现 `搜索结果: 21 条` → `搜索结果: 94 条`、`搜索中...` 及 21+ 条跨源结果，搜索历史同步写入「以他人之名」。
 
 全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### 8.15 D3 受控沙箱边界扩展与规则内下拉筛选通用解析（本地提交 `478a207`、`2fc9b41`）
+
+**用户反馈**：`河豚、麦田等海阔源数据获取不够完整，另外，海阔源是否提供筛选功能，是没有还是没有解析处理，比如电影按类型、时间等等，就是在分类有下拉框可以筛选` → `筛选+上游协议一起查` → `改 D3 沙箱边界，丰富功能`。
+
+#### A. 根因判定（先诊断，后改代码）
+
+| 源 | 现象 | 根因归类 |
+| --- | --- | --- |
+| 河豚 `y7ml8mb1umo0m92i` | `_filterRows('movie')` 返回 4 组筛选，但 `_catItems('movie',1)` / `_pd().categoryList('movie',1,{},'最新')` 返回 0 | **解析层能力缺口**：`htcore` / `gz46` 依赖 `java.net.URL`、`java.util.zip.GZIPInputStream`、`java.io.ByteArrayInputStream`、`java.lang.Integer/StringBuilder/System.arraycopy`、`java.util.Base64.getEncoder()` 与通用 `javax.crypto.Cipher`，原 D3 受控兼容层未覆盖；且 `HikerRule.categorySchema()` 只识别 `getCategoryZones/CategoryFilter` |
+| 麦田影院 `疯狂影视.json` | 分类页 `vodshow/1-----------.html` 返回 HTTP 200 但 0 张卡片；现网 `/vodtype/1.html` 有 158 张 `public-list-box` 卡片 | **规则自身 URL 模板过期**，非解析层过滤误杀；规则内 `scroll_button` 子类型（电影/电视剧/综艺/动漫/短剧）改为状态切换，不提供电影类型/年份下拉筛选 |
+| 聚合影视 `rule_juhe.json` | 已有 6 组真实筛选 | 已正常解析，作为回归基线 |
+
+#### B. D3 受控扩展（`478a207`）
+
+发现 `__hikerJC` 已由 `entry/src/main/resources/resfile/jvm-host/hiker/HikerJavaCompat.js` 在 `$.require` 模块作用域注入，因此直接扩展既有兼容层而非另起重复实现：
+
+- `HikerJavaCompat.js`：补齐 `java.lang.Integer / StringBuilder / System.arraycopy / Thread.sleep`、`java.io.ByteArrayInputStream`、`java.util.zip.GZIPInputStream`、`java.util.Base64.getEncoder()/getDecoder()`、`java.nio.ByteBuffer / ByteOrder / StandardCharsets`、`java.net.URL / HttpURLConnection`、`android.util.Base64`，并将 `javax.crypto.Cipher` 改为按算法名统一分发；`BigInteger.toString(10)` 改为精确十进制转换；
+- `HikerJavaCompat.java`：新增 `base64Encode / base64Decode / gzip / cipher / httpBytes` 与 `bigint.toDec`，移除不可编译的 `android.util.Base64` Java 源码回退；`httpBytes` 仅允许 `http/https`，复用 `HikerHttp.trustedSocketFactory()` 严格校验证书链与主机名，超时与响应大小受 `HikerHttp.MAX_TIMEOUT_MS / MAX_RESPONSE_BYTES` 约束；
+- **安全边界不变**：`HikerSandbox.WhitelistShutter` 仍仅放行 `hiker.*`，不向脚本暴露全局 `java / javax / Packages`、反射、`Runtime / ProcessBuilder / Thread / ClassLoader` 或任意文件访问。
+
+#### C. 规则内下拉筛选通用解析（`2fc9b41`）
+
+- `HikerRule.java` 新增 `probeRowFilterSchema()`：从规则原文扫描 `$.require(...)` 模块名，动态检测 `_filterRows / _catItems / _pd().categories`，通过 `_filterState` 各选项 `href` 与当前状态的差异反推状态键、从 `_filterState` 源码提取状态变量名，再按 `label` 归一为 TVBox `class / area / year / sort / lang` 筛选组，**不做规则名硬编码**；
+- 新增 `categoryRowFilterContent()`：把 TVBox `extend` 写回规则自身状态变量（如 `jj_path46`），调用规则 `_catItems(zoneId, page)` 并把卡片映射为 TVBox `list`；
+- 保留原 `getCategoryZones/CategoryFilter` 与 `minoRequest("/api/v1/category/videos")` 链路，聚合影视无回归。
+
+#### D. 离线验证结果
+
+- 宿主编译 `build-host.sh`、签名 HAP `hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 39 s 857 ms`（含 SignHap），核对 HAP 内 `HikerJavaCompat.js / HikerJavaCompat.class / HikerRule.class` 与最新编译产物一致；
+- 离线测试 10 套全部通过：`SecurityTest (7)`、`CompatTest (13)`、`CryptoTest`、`RuntimeTest`、`ParserTest`、`SelectorTest`、`StoreTest`、`ModuleTest`、`HttpTest`、`RealSampleTest (13)`；`RuleTest` 仍仅在既有过期断言 `js play toast` 处失败，按约束未改断言；
+- 河豚 `FilterDiag`：`class=4`（电影/剧集/综艺/动漫）、`list=36`、`filterGroups=4`（类型/地区/年份/排序），4 个分类页各返回 36 条；
+- 河豚 `FilterApplyDiag` 筛选实际生效：`{}` → 36 条（首条「一天2011」）、`{"area":"香港"}` → 36 条（首条「风暴2013」）、`{"year":"2024"}` → 3 条（首条「手机见鬼」）、`{"sort":"最热"}` → 3 条（首条「九龙城寨之围城国语」）、组合条件 `{"class":"科幻","area":"美国","year":"2024","sort":"评分"}` → 36 条（首条「致命正义」）；`{"class":"动作"}` 结果与默认相同，系上游 `categoryList` 未消费 `ext.cls` 且返回项 `vod_class` 为空的规则自身限制，非桥接层问题；
+- 聚合影视回归：`class=6 list=24 filterGroups=6`（类型/分类/地区/语言/年份/排序），6 个分类页列表数量不变；
+- 河豚 `HtPdDiag`：`_pd().categoryList('movie',1,{},'最新')` 由 0 条恢复为 21 条，`_catItems('movie',1)` 由 0 条恢复为 36 条。
+
+当前无真机连接（`hdc list targets` 返回 `[Empty]`），真机验收待设备接入后执行。全程不 `git push`、不打 tag、不建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
