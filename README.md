@@ -4,9 +4,9 @@
 
 > 桌面显示名「鸿视」、包名 `com.wyf.tvbox`、仓库名 `TvBoxHarmony` 指的是同一个项目。
 
-本项目以 [yuppiesnotzhuhao/TvBoxHarmony](https://github.com/yuppiesnotzhuhao/TvBoxHarmony)（`3914aae`）为基线重写。当前约 1080 个提交，代码规模约 100 个 `.ets` / 3.1 万行 ArkTS，另有 199 个 Rust 源文件（dexvm fork 与宿主 shim）。
+本项目以 [yuppiesnotzhuhao/TvBoxHarmony](https://github.com/yuppiesnotzhuhao/TvBoxHarmony)（`3914aae`）为基线重写。截至 0.11.0 发布共 1086 个提交，代码规模约 174 个 `.ets` / 6.6 万行 ArkTS，另有 199 个 Rust 源文件（dexvm fork 与宿主 shim）。
 
-一句话概括差异：**上游只能跑 JSON / XML / WebView JS 三类源；这里补上了 TVBox 生态里真正难跑的 Java `jar` 源、`csp_*` 源、加密 Guard 源和 drpy 源，并把 JS 引擎从 WebView 换成编译进 HAP 的 native QuickJS。**
+一句话概括差异：**上游只能跑 JSON / XML / WebView JS 三类源；这里补上了 TVBox 生态里真正难跑的 Java `jar` 源、`csp_*` 源、加密 Guard 源和 drpy 源，并把 JS 引擎从 WebView 换成编译进 HAP 的 native QuickJS；后续又接入内嵌 Node.js / CPython 3.12 运行时、海阔（Hiker）规则引擎与冷启动内存压力提醒。**
 
 ---
 
@@ -41,7 +41,7 @@
 | 远程 JS spider | `api: https://.../xxx.js`，或 `./js/xxx.js` | `JsSpider` + native QuickJS | ✅ 完整支持（JS0、`export default`、`__jsEvalReturn`、`req`、ESM 依赖、async） |
 | drpy / drpy2 | `api/ext` 均为 `.js`，含 `drpy2` 或改名引擎（如 `通用api数据.js`） | `DrpyEngine` + QuickJS | ✅ 完整支持；HTML 错误页拒绝加载 |
 | `csp_XBPQ` | `api: csp_XBPQ...`，`ext` 为明文中文规则 JSON | `XbpqSpider` | ✅ 完整支持，类名大小写不敏感 |
-| `csp_<Java类名>` | `api: csp_Hxq` 等，站点 jar 或内置类 | `JvmSpider`（内嵌 HotSpot JVM） | ✅ 支持；jar 运行时 dex2jar、child-first 类加载 |
+| `csp_<Java类名>` | `api: csp_Hxq` 等，站点 jar 或内置类 | `JvmSpider`（内嵌 OpenJDK 17 HotSpot JVM，JIT / `-Xint` 解释） | ✅ 支持；jar 运行时 dex2jar、child-first 类加载 |
 | jar 内 JS 源 | `csp_*` + `jar`，jar 内是 JS | `CspSpider` + QuickJS | ✅ 支持 |
 | `csp_*Guard` 加密源 | 外层 jar 伪装 `.jpg`，内含加密 payload | `WexDecrypt` + 规则引擎 + `JvmSpider` | ⚠️ 部分支持；规则驱动已覆盖一部分，JVM payload 路线本地 63/85 类出真实片单 |
 | 猫源 Node 整包 | `api: https://.../index.js.md5`，同目录 `index.js` 为 Node bundle | `CatVodNodeRuntime` + 内嵌 Node.js | ✅ 支持；映射首页/分类/详情/搜索/播放，网盘与 B 站 Cookie 自动同步 |
@@ -58,7 +58,7 @@
 ### 1. 内嵌 JVM：把 TVBox 的 Java spider 真正跑起来
 
 - JVM 以 `.so` 形式随 HAP 分发，通过 NAPI 在进程内 `JNI_CreateJavaVM` 启动，不 fork/exec；
-- 内嵌 JVM 已换为 OpenJDK 17 Zero VM（纯 C++ 解释器），无需匿名可执行内存，新机型不受 `ALLOW_WRITABLE_CODE_MEMORY` / mmap RWX 限制；`libffi.so.8` 随 JRE 一起分发；
+- 内嵌 JVM 为 OpenJDK 17.0.19（ARM64）HotSpot，支持 JIT（`-Xshare:off`）与 `-Xint` 纯解释两种模式：首次运行弹出模式选择并记忆，JIT 需要可执行内存权限，失败或闪退后自动回落解释模式（设置 → 通用 → 「JVM 模式」也可手动切换，切换后自动重启）；`libffi.so.8` 随 JRE 一起分发；
 - 启动固定加 `-Xverify:none`：站点 jar 大量由 dex 转 class，字节码不规范，默认验证器会误报 `VerifyError`；
 - 站点 jar 运行时 `dex2jar`（classes.dex → class jar），child-first `URLClassLoader` 优先加载站点类；
 - 修复 dex2jar 2.4 对 R8 优化 dex 的两处错误（匿名类/`TypeToken` 被错误实例化）；
@@ -111,20 +111,21 @@
 
 ### 6. 可诊断性
 
-- 「设置 → 数据 → 全源检测」逐源显示成功/失败、耗时、错误阶段；
+- 「设置 → 数据 → 源检测」逐源显示成功/失败、耗时、错误阶段；
 - 新增「仅看成功」过滤；
 - 检测行实时刷新（120ms 节流更新），完成后统计成功/失败总数；
 - 加载配置后自动进入检测，并把耗时最短的可用源设为默认源（用户手选优先级更高）；
 - 全源检测耗时落盘（`source_scan_cost_ms_v1`），首页源列表按耗时升序排序并以绿色（<1s）/红色（≥1s）分色显示，无记录源排末尾；
+- 全源检测并发按机型性能分级（高配手机 12、高配平板/2in1 14、中配 8、低配 4，封顶 14）；`csp_`/`py` 长尾源延后到第二轮，第一轮完成即可先落盘可用源与最快源；
 - 诊断导出与 JVM Spider 诊断入口统一放在「设置 → 关于 → 诊断信息」，反馈入口也在关于页；源状态 / 全源状态 / 源检测在「设置 → 数据」页；关于诊断同时展示 JVM、Node.js 与 CPython 运行模式和状态。
 
 ### 7. 猫源 Node 整包运行时（`.js.md5`）
 
-- 订阅地址以 `.js.md5` 结尾时走 `CatVodNodeRuntime` / `CatVodNodeSpider`，不进 TVBox JSON / JS / jar 链路；`.md5` 为 32 字节校验值，真正的服务端是同目录 `index.js`（Node bundle）；
+- 订阅地址以 `.js.md5` 结尾时走 `CatVodNodeRuntime` / `CatVodNodeSpider`，不进 TVBox JSON / JS / jar 链路；`.md5` 为 32 位十六进制校验值，真正的服务端是同目录 `index.js`（Node bundle）；
 - 内嵌 Node.js 运行时（`@fellow99/node-runtime` 的 `libnode.so`，随包按需启动），通过自编译 NAPI + fetch 垫片把 Node 源接入首页/分类/详情/搜索/播放；
-- 猫源与 TVBox 源可共存切换：输入猫源/切线路自动停 JVM 切 Node，反向自动启 JVM，切换过程有等待提示；首页按当前配置地址标注实际运行方式（Node.js / Python / JVM·JIT / JVM·解释）；
+- 猫源与 TVBox 源可共存切换：输入猫源/切线路自动停 JVM 切 Node，反向自动启 JVM，切换过程有等待提示；首页按当前配置地址与源类型标注实际运行方式（Node.js / Python / JVM · JIT / JVM · 解释 / JVM · 海阔 / JVM · 海阔(解释)）；
 - 网盘凭证与 B 站 Cookie 从设置统一同步到猫源运行时，配置切换时保持一致；
-- 首次启动与「设置 → 通用」可独立选择 Node.js 运行模式（JIT / 无 JIT）；已启用 V8 JIT（去掉 `--jitless`），`NODE_ENV=production` 减少请求日志 I/O，探活改为指数退避；
+- 首次启动与「设置 → 通用」可独立选择「JVM 模式」（JIT / 解释，切换后自动重启）与「Node.js 模式」（JIT / 无 JIT，下次启动猫源生效）；Node 已启用 V8 JIT（去掉 `--jitless`），`NODE_ENV=production` 减少请求日志 I/O，探活改为指数退避；
 - `preload` 拦截 `node:http/https`，GitHub 系域名 GET/HEAD 优先走用户配置镜像，失败或劫持 HTML 自动回落，带认证头的请求保持直连。
 
 ### 8. 本地配置与 ZIP 本地包
@@ -132,14 +133,16 @@
 - 「设置 → 数据」支持导入本地配置文件与 ZIP 本地包，不必须联网订阅；
 - 兼容多种目录结构、前导空格、`listFileSync` 绝对路径与绝对沙箱路径；按内容识别 JSON，修复 `本地仓.txt` 被当纯文本导致 0 个源的问题；
 - 支持带 `//` 注释的配置与直播相对路径改写；切换线路显示名称并支持删除；
-- 备份还原独立分页：多版本时间戳备份、WebDAV / 本地导出导入、退出自动备份，恢复后重载配置并触发源检测。
+- 配置线路管理：单仓/多仓逐条命名与自动去重，线路列表按类型 TAB 分组并支持搜索过滤、编辑名称与删除；每条线路独立保存检测结果，切换时无记录直接检测、有记录可回放历史或重新检测（超过 3 天追加建议）；
+- 备份还原独立分页：多版本时间戳备份、WebDAV / 本地导出导入、退出自动备份，恢复后重载配置并触发源检测；本地与 WebDAV 备份仅保留最近 20 个文件。
 
 ### 9. 网盘与播放器
 
-- 网盘：AList v3、WebDAV 目录浏览可直接播放；光鸭云盘、联通云盘分享直链解析；115 分享链接解析与 UC TV Token（手动配置 / 扫码获取 / 过期自动刷新，授权接口已切 HTTPS）；凭证统一在「Cookie 配置」维护；本地代理 `/pan?id=` 使用 128-bit 随机索引并校验来源，避免 Cookie 凭据被外部页面探测；
-- 播放器：**默认播放器已改为 mpv 内核**（系统 AVPlayer 作为兼容性备选，可在「设置 → 播放 → 默认播放器」随时切回）；双内核均支持投屏（DLNA / Cast+）、右侧滑调音量、左侧滑调亮度、画中画、倍速、字幕、片头/片尾、续播、弹幕（自配 API / 本地 XML/JSON / dandanplay 兼容接口）；
+- 网盘：AList v3、WebDAV 目录浏览可直接播放；夸克、UC、阿里、百度、115、光鸭、我盘等网盘直链解析（统一由 `PlaybackUrlResolver` 识别 base64 JSON 播放令牌并按 `providerId` 换取真实 HTTP(S) 直链）；光鸭云盘、联通云盘分享直链解析；115 分享链接解析与 UC TV Token（手动配置 / 扫码获取 / 过期自动刷新，授权接口已切 HTTPS）；凭证统一在「Cookie 配置」维护；本地代理 `/pan?id=` 使用 128-bit 随机索引并校验来源，避免 Cookie 凭据被外部页面探测；
+- 网盘并发加速：新增 `PanBoostProxy`（127.0.0.1:9981，4 路 Range 并发预取 + 顺序输出缓存 + 首块前失败回退单连接），对支持 Range 的网盘 CDN 直链默认启用（「设置 → 数据 → 网盘 → 网盘并发加速」可关闭），夸克原画实测最高约 3.3 倍速；
+- 播放器：**默认播放器已改为 mpv 内核**（系统 AVPlayer 作为兼容性备选，可在「设置 → 播放 → 默认播放器」随时切回）；双内核均支持投屏（DLNA / Cast+）、右侧滑调音量、左侧滑调亮度、整屏左右滑动快进快退（与长按 2x 倍速互斥）、画中画、倍速、字幕、片头/片尾、续播、弹幕（自配 API / 本地 XML/JSON / dandanplay 兼容接口）；锁屏后锁屏按钮 5 秒自动隐藏，再次点击屏幕重新显示解锁按钮；
 - 轨道与字幕：两个播放器统一支持影片内嵌音轨/字幕解析与切换、中文语言名归一化、字幕显示总开关，以及在线自动匹配、本地文件与外挂字幕，菜单统一为全宽 pill 样式；
-- 扩展播放能力：mpv 与 AVPlayer 均支持独立音效（mpv 5 段 EQ 预设与 `af` 滤镜链；AVPlayer `setLoudnessGain` 响度增益）、播放信息面板（编码/分辨率/帧率/采样率/码率/缓冲/卡顿，每秒自动刷新）、A-B 循环、循环模式（不循环/单集/列表）与随机播放；入口仅在横屏显示，竖屏隐藏；mpv 额外支持播放截图（保留最近 5 张）、音画/字幕延迟微调、长按临时 2x 倍速、失败一键回退系统内核及硬解开关；
+- 扩展播放能力：mpv 与 AVPlayer 均支持独立音效（mpv 5 段 EQ 预设与 `af` 滤镜链；AVPlayer `setLoudnessGain` 响度增益）、播放信息面板（编码/分辨率/帧率/采样率/码率/缓冲/卡顿，每秒自动刷新）、A-B 循环、循环模式（不循环/单集/列表）与随机播放；入口仅在横屏显示，竖屏底部提供「音效」「信息」入口；mpv 额外支持播放截图（保留最近 5 张，经系统授权弹窗写入用户可见相册）、音画/字幕延迟微调、长按临时 2x 倍速、失败一键回退系统内核及硬解开关；
 - 弹窗命中：横屏侧栏与 BottomSheet 使用 `HitTestMode.Default`，打开时组件获得焦点并禁用底层进度条，避免点击穿透与菜单不可点；
 - 小窗播放支持拖动与缩放；封面磁盘缓存同步解码避免起播黑闪；历史/收藏缺封面自动补全；大图按设备断点选竖版海报或横版背景；历史与收藏支持长按/左滑选中删除与清空二次确认；详情加载失败停留错误态并提供重试/跨源搜索。
 
@@ -156,7 +159,7 @@
 ### 11. 数据缓存与 GitHub 代理加速
 
 - `DataCache` 两级缓存：内存 LRU（64 条 / 4 MiB）+ 磁盘 `cacheDir/datacache/v1`（300 条 / 16 MiB），P0/P1/P2 分级淘汰与 80% 低水位回收；TTL 首页 10min、分类第 1 页 5min、第 2 页起 2min；
-- 缓存 key 带配置版本哈希，仅版本变化清空磁盘缓存；全源检测与诊断绕过写入，detail/play/search 不缓存；「设置 → 数据」可切换容量档位（关闭/轻量/标准/宽松）与一键清除，引擎诊断显示命中/淘汰统计；
+- 缓存 key 带配置版本哈希，仅版本变化清空磁盘缓存；全源检测与诊断绕过写入，detail/play/search 不缓存；「设置 → 通用 → 数据缓存」可切换容量档位（关闭/轻量/标准/宽松）与一键清除，引擎诊断显示命中/淘汰统计；
 - 首页搜索后提供强制刷新按钮，顶部回顶后长下滑也可清除当前页缓存并重取；切源采用请求代际校验 + Swiper 状态机 + UI key 重建三层防护，杜绝串源；
 - GitHub 系下载（配置、脚本、jar、图片）统一走 `HttpUtil.downloadCandidates()`：代理开关打开时镜像优先、失败回落直连，默认镜像 `gh-proxy.com`、`gitproxy.click`；「设置 → 网络代理」独立成栏，支持并发测速 31 个内置节点并自动写入最快的 5 个；仅覆盖 ArkTS 层与猫源 spider 内部 GitHub 请求，其他 spider 内部请求不动。
 
@@ -174,7 +177,7 @@
 
 - `csp_*Guard` 中规则驱动路线只覆盖部分源；JVM payload 路线对 dex 外部依赖和配置中心依赖仍敏感。
 - 部分源站本身已失效、反爬或返回畸形数据，属于订阅源问题，不是引擎分发失败。
-- 内嵌 JVM 已换为 OpenJDK 17 Zero VM（纯解释器），新机型无 RWX 权限也能启动；Zero VM 比 HotSpot JIT 慢，但不再因可执行内存被拦截而闪退/检测失败；
+- 内嵌 JVM 为 OpenJDK 17.0.19（ARM64）HotSpot，支持 JIT（`-Xshare:off`）与 `-Xint` 纯解释两种模式：首次运行弹出模式选择，JIT 需要可执行内存权限，失败或闪退后自动回落解释模式；解释模式更稳但更慢；
 - 实验性的 Rust dexvm（`DexVmEngine`）保留在仓库中，但默认解析链路是内嵌 JVM 与规则引擎。
 
 ---
@@ -215,7 +218,7 @@ scripts/
 ## 编译
 
 - DevEco Studio 6.0+ / Command Line Tools 26，HarmonyOS SDK API 26。
-- 本机环境脚本：`/vol2/1000/DevEco/scripts/env.sh`（配置 JDK 21、ohpm、hvigorw、hdc）。
+- 需要 `DEVECO_SDK_HOME` 指向 DevEco Studio 自带 SDK，并把 `hvigorw`、`ohpm`、`hdc` 与 JDK 21 加入 `PATH`（DevEco Studio 自带 Command Line Tools 即可；也可用自备的 `env.sh` 一次性配置）。
 - `entry/libs/arm64-v8a/jre/` 与 `entry/src/main/resources/resfile/jvm-host/` 已随仓库提交，克隆后可直接编译/运行；`oh_modules/` 不入库，首次需 `ohpm install --all` 重新拉取。
 
 **首次克隆完整流程：**
@@ -224,12 +227,12 @@ scripts/
 git clone https://github.com/Wyf841015/tvbox-harmony.git
 cd tvbox-harmony
 
-source /vol2/1000/DevEco/scripts/env.sh
+# 先确保 DEVECO_SDK_HOME、JDK 21 与 hvigorw/ohpm 在 PATH 中
 ohpm install --all          # 按 oh-package-lock.json5 安装 @fellow99/node-runtime 等依赖
-PATH=/usr/bin:$PATH hvigorw assembleHap --no-daemon
+hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-signed.hap`（约 318MB）。
+产物：`entry/build/default/outputs/default/entry-default-signed.hap`（约 339MB；未签名版 `entry-default-unsigned.hap` 约 333MB）。
 已实测干净克隆：`ohpm install --all` 约 8 秒，编译约 5 分钟，输出 `BUILD SUCCESSFUL`。
 
 需要验证构建时可执行：
@@ -239,11 +242,11 @@ ls -lh entry/build/default/outputs/default/entry-default-signed.hap
 sha256sum entry/build/default/outputs/default/entry-default-signed.hap
 ```
 
-按项目约定复制到 `/vol2/1000/DevEco/hap/`，命名 `包名-版本-时间-标签.hap` 并 `chmod 644`。
+发布归档：按约定复制到自建归档目录，命名 `包名-版本-时间-标签.hap` 并 `chmod 644`（GitHub Release 只上传未签名 HAP，命名 `com.wyf.tvbox-X.Y.Z-YYYYMMDD-HHMM-unsigned.hap`）。
 
-> 打包所需的每个原生组件（JVM 运行时、jvm-host、Go dex2jar、dexvm、mbedTLS、AMNS 等）的来源与重建方式见 `HANDOFF-STATE.md §2「打包依赖清单」`；Go dex2jar 的重建脚本在 `tools/go-dex2jar/build.sh`。
+> 打包所需的每个原生组件（JVM 运行时、jvm-host、Go dex2jar、dexvm、mbedTLS、AMNS 等）的来源与重建方式见 `HANDOFF-STATE.md §2「打包依赖清单」`；Go dex2jar 的重建脚本在 `tools/go-dex2jar/build.sh`，jvm-host 宿主类的重建脚本在 `tools/jvm-host/build-host.sh`。
 
-> 不要把 `/vol2/1000/DevEco/scripts/build.sh` 用于本工程：它硬编码了另一个项目的路径。
+> 不要用外部项目的通用构建脚本（硬编码了其他工程的路径）；本工程一律用仓库根目录的 `hvigor` 配置构建。
 
 > `@fellow99/node-runtime` 的 HAR 默认只声明 `tablet / 2in1`；根 `oh-package.json5` 的 `postInstall` 钩子会自动补上 `phone` 声明（`scripts/patch-node-device-types.js`），`ohpm install --all` 后无需手工处理。
 
@@ -285,7 +288,7 @@ sha256sum entry/build/default/outputs/default/entry-default-signed.hap
 
 ### 0.11.0
 
-基线：`v0.10.1` → HEAD，共 122 个提交。
+基线：`v0.10.1` → `v0.11.0`，共 123 个提交。
 
 **新增**
 
@@ -484,11 +487,13 @@ sha256sum entry/build/default/outputs/default/entry-default-signed.hap
 | JSON-java | JSON License | © JSON.org |
 | Protobuf / Brotli / SLF4J / PersistentCookieJar | BSD-3-Clause / MIT / MIT / Apache-2.0 | © Google / QOS.ch / Francisco Montiel |
 | drpy / drpy2 及随附 JS 库（cheerio、crypto-js、crypto-hiker、jinja-js、cat.js 等） | LGPL-3.0 / MIT / BSD-3-Clause | © hjdhnx、Jeff Mott、Cédric Mesnil、sstur 等 |
-| jsoup 接口（Rust 重写） | MIT | © Jonathan Hedley |
+| Rhino 1.7.13（海阔规则 JS 引擎，JVM 宿主 jar） | MPL-2.0 | © Mozilla Foundation / Rhino contributors |
+| jsoup 1.9.2（JVM 宿主 jar，海阔规则 HTML 解析） | MIT | © Jonathan Hedley |
+| jsoup 接口（Rust 重写，dexvm 侧） | MIT | © Jonathan Hedley |
 | libc++_shared.so | Apache-2.0 with LLVM Exception | © LLVM Project |
 | libaki_jsbind.so / libmpv_wrapper.so | MIT | © 2026 ErBW_s（随 mpv-arkts） |
 | 光鸭 / 115 / UC TV 接口 | 依据公开接口协议自研 | 未复制 AGPL / CC 项目源码 |
 | 联通云盘接口协议 | MIT | © 2026 Lumjiel（参考 `Lumjiel/wocloud`） |
 
-新增部分的版权声明与修改说明见 `LICENSE` 末尾；MIT / BSD-3-Clause / JSON License / PSF-2.0 / OpenSSL / zlib 正文见 `licenses/`。
+新增部分的版权声明与修改说明见 `LICENSE` 末尾；MIT / BSD-3-Clause / JSON License / PSF-2.0 / OpenSSL / zlib / MPL-2.0 正文见 `licenses/`。
 完整第三方许可清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)，应用内也可在「设置 → 关于 → 版权与许可」查看。

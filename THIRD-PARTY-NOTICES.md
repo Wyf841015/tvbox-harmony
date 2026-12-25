@@ -48,6 +48,8 @@
 | `gson.jar` | Gson | Apache-2.0 | © Google |
 | `kotlin-stdlib.jar` | Kotlin standard library | Apache-2.0 | © JetBrains |
 | `json.jar` | JSON-java (org.json) | JSON License | © JSON.org |
+| `rhino-1.7.13.jar` | Rhino（海阔规则 JS 引擎） | MPL-2.0（许可正文见 `licenses/MPL-2.0.txt`） | © Mozilla Foundation / Rhino contributors · 采用 HikerView 内置 Android 兼容版（class major 52） |
+| `jsoup-1.9.2.jar` | jsoup（海阔规则 HTML 解析） | MIT（许可正文见 `licenses/MIT.txt`） | © Jonathan Hedley · 与 HikerView 同版本 |
 | `lmw-classes.jar`（内含以下组件） | — | 见下 | — |
 | └ `com.github.catvod.*` | catvod spider 接口 | 公开 TVBox 生态实现（未附许可文件） | catvod 项目及贡献者 |
 | └ `com.google.protobuf` | Protocol Buffers | BSD-3-Clause | © Google |
@@ -136,6 +138,7 @@
 - MIT：`licenses/MIT.txt`
 - BSD-3-Clause：`licenses/BSD-3-Clause.txt`
 - JSON License：`licenses/JSON-License.txt`
+- MPL-2.0：`licenses/MPL-2.0.txt`（Rhino、certifi）
 - dexvm：`scripts/dexvm-poc/vendor/dexvm/LICENSE`
 - OpenJDK：`entry/libs/arm64-v8a/jre/legal/*/LICENSE`（含 `LICENSE`、`ADDITIONAL_LICENSE_INFO` 等）
 - dexlib2 系列 jar：jar 内 `META-INF 下的 LICENSE.txt` / `META-INF 下的 NOTICE.txt`
