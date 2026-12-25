@@ -101,6 +101,8 @@ const BACKUP_PREFIX: string = 'tvbox_backup_';
 const BACKUP_SUFFIX: string = '.json';
 const LEGACY_BACKUP_FILE: string = 'tvbox_backup.json';
 const DEFAULT_WEBDAV_BACKUP_DIR: string = 'hmtvbox';
+/** 本地与 WebDAV 备份最多保留的文件数，超出时按时间倒序删除最早保存的文件 */
+const MAX_BACKUP_FILES: number = 20;
 /** 对齐 legado-harmony 的 PROPFIND 请求体（自定义方法请求体走 body 字段） */
 const DAV_PROPFIND_BODY: string =
   '<?xml version="1.0" encoding="utf-8"?>' +
@@ -366,7 +368,29 @@ export class BackupService {
         try { fileIo.closeSync(file); } catch (_eClose) {}
       }
     }
+    try {
+      await BackupService.pruneLocalBackups(name);
+    } catch (_e) {
+      hilog.warn(0x0001, 'BackupService', 'pruneLocalBackups skipped after backup');
+    }
     return path;
+  }
+
+  /** 本地备份裁剪：仅保留最近 MAX_BACKUP_FILES 个，删除最早保存的文件 */
+  private static async pruneLocalBackups(keepName: string): Promise<void> {
+    const list: BackupFileInfo[] = await BackupService.listLocalBackups();
+    if (list.length <= MAX_BACKUP_FILES) return;
+    const keepInList: boolean = list.some((item: BackupFileInfo): boolean => item.name === keepName);
+    const keepCount: number = MAX_BACKUP_FILES - (keepInList ? 1 : 0);
+    const candidates: BackupFileInfo[] = list.filter((item: BackupFileInfo): boolean => item.name !== keepName);
+    for (let i = keepCount; i < candidates.length; i++) {
+      try {
+        if (fileIo.accessSync(candidates[i].path)) fileIo.unlinkSync(candidates[i].path);
+      } catch (e) {
+        hilog.warn(0x0001, 'BackupService', 'pruneLocalBackups unlink failed: %{public}s',
+          candidates[i].name);
+      }
+    }
   }
 
   /** 列出本地备份，按时间倒序 */
@@ -463,6 +487,28 @@ export class BackupService {
     });
     if (resp.status < 200 || resp.status >= 300) {
       throw new Error('WebDAV 备份失败：HTTP ' + String(resp.status));
+    }
+    try {
+      await BackupService.pruneWebDavBackups(cfg, name);
+    } catch (_e) {
+      hilog.warn(0x0001, 'BackupService', 'pruneWebDavBackups skipped after backup');
+    }
+  }
+
+  /** WebDAV 备份裁剪：仅保留最近 MAX_BACKUP_FILES 个，删除最早保存的文件 */
+  private static async pruneWebDavBackups(cfg: WebDavBackupConfig, keepName: string): Promise<void> {
+    const list: BackupFileInfo[] = await BackupService.listWebDavBackups(cfg);
+    if (list.length <= MAX_BACKUP_FILES) return;
+    const keepInList: boolean = list.some((item: BackupFileInfo): boolean => item.name === keepName);
+    const keepCount: number = MAX_BACKUP_FILES - (keepInList ? 1 : 0);
+    const candidates: BackupFileInfo[] = list.filter((item: BackupFileInfo): boolean => item.name !== keepName);
+    for (let i = keepCount; i < candidates.length; i++) {
+      try {
+        await BackupService.deleteWebDavBackup(candidates[i].name, cfg);
+      } catch (e) {
+        hilog.warn(0x0001, 'BackupService', 'pruneWebDavBackups delete failed: %{public}s',
+          candidates[i].name);
+      }
     }
   }
 
