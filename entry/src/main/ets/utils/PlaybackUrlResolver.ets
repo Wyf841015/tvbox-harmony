@@ -73,6 +73,9 @@ interface TokenCacheEntry {
 }
 
 const tokenCache: Map<string, TokenCacheEntry> = new Map();
+/** 同令牌并发换链去重（singleflight）：避免播放页/详情页/下载链路同时命中同一令牌时
+ *  重复请求网盘接口（夸克等接口有频率与空间限额，重复转存会放大触发概率） */
+const tokenInflight: Map<string, Promise<ResolvedInner>> = new Map<string, Promise<ResolvedInner>>();
 
 function firstText(obj: Record<string, Object>, keys: string[]): string {
   for (const k of keys) {
@@ -443,7 +446,19 @@ export async function resolvePlaybackUrl(
   if (cached !== undefined && Date.now() - cached.at < CACHE_TTL_MS) {
     return { url: cached.value.url, headers: cached.value.headers, converted: true, label: cached.value.label };
   }
-  const resolved: ResolvedInner = await resolveTokenObject(token);
+  let pending: Promise<ResolvedInner> | undefined = tokenInflight.get(trimmed);
+  if (pending === undefined) {
+    const task: Promise<ResolvedInner> = (async (): Promise<ResolvedInner> => {
+      try {
+        return await resolveTokenObject(token);
+      } finally {
+        tokenInflight.delete(trimmed);
+      }
+    })();
+    tokenInflight.set(trimmed, task);
+    pending = task;
+  }
+  const resolved: ResolvedInner = await pending;
   if (!isHttpUrl(resolved.url)) {
     throw new Error(playbackUrlTooLongMessage(resolved.url));
   }
