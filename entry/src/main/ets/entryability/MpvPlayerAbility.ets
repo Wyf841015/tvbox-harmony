@@ -1,7 +1,7 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window, KeyboardAvoidMode } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { setPreferencesContext } from '../utils/PreferencesUtil';
+import { PreferencesUtil, setPreferencesContext } from '../utils/PreferencesUtil';
 import { ColorHex } from '../utils/ColorHex';
 import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 
@@ -62,5 +62,25 @@ export default class MpvPlayerAbility extends UIAbility {
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, 'onDestroy');
     MpvPlayerHolder.stopPlaying();
+  }
+
+  /**
+   * PlayGuard 兜底：独立进程 :mpv 收不到主进程 EntryAbility 的 app-background 事件，
+   * 这里在用户关闭「悬浮/小窗播放」时补一层后台停播，避免 HLS/直播切后台仍出声。
+   * 默认 float_play_enabled=true（允许画中画/后台播放），此时保持原行为不变。
+   */
+  onBackground(): void {
+    hilog.info(DOMAIN, TAG, 'onBackground');
+    try {
+      if (!PreferencesUtil.getBoolSync('float_play_enabled', true)
+        && AppStorage.get<boolean>('pipActiveGlobal') !== true) {
+        MpvPlayerHolder.pauseForBackground();
+      }
+    } catch (_e) {}
+  }
+
+  onForeground(): void {
+    hilog.info(DOMAIN, TAG, 'onForeground');
+    MpvPlayerHolder.resumeFromBackground();
   }
 }

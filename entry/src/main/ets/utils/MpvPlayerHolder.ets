@@ -298,4 +298,31 @@ export class MpvPlayerHolder {
     if (MpvPlayerHolder.instance === null) { return; }
     try { MpvPlayerHolder.instance.stop(); } catch (_e) {}
   }
+
+  /** 后台兜底暂停标记：避免重复暂停、也避免把用户原本手动暂停的播放误恢复 */
+  private static pausedByBackground: boolean = false;
+
+  /** 后台兜底暂停（仅在用户关闭悬浮/小窗播放时调用，保证后台不残留声音） */
+  static pauseForBackground(): void {
+    if (MpvPlayerHolder.instance === null || MpvPlayerHolder.pausedByBackground) { return; }
+    try {
+      MpvPlayerHolder.instance.native.command(['set', 'pause', 'yes']);
+      MpvPlayerHolder.pausedByBackground = true;
+      hilog.info(0x0001, 'MpvPlayerHolder', 'pause for background');
+    } catch (e) {
+      hilog.warn(0x0001, 'MpvPlayerHolder', 'pause for background failed: %{public}s', String(e));
+    }
+  }
+
+  /** 回前台恢复播放（仅恢复被后台兜底暂停的那一次） */
+  static resumeFromBackground(): void {
+    if (MpvPlayerHolder.instance === null || !MpvPlayerHolder.pausedByBackground) { return; }
+    MpvPlayerHolder.pausedByBackground = false;
+    try {
+      MpvPlayerHolder.instance.native.command(['set', 'pause', 'no']);
+      hilog.info(0x0001, 'MpvPlayerHolder', 'resume from background');
+    } catch (e) {
+      hilog.warn(0x0001, 'MpvPlayerHolder', 'resume from background failed: %{public}s', String(e));
+    }
+  }
 }
