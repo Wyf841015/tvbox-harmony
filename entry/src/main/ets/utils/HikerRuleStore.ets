@@ -52,6 +52,8 @@ export interface HikerIndexEntry {
   key: string;
   name: string;
   version: string;
+  /** 规则类别（video/audio/read/...）；旧索引缺省为空，读取规则 JSON 兜底 */
+  type: string;
   enabled: boolean;
   updatedAt: number;
   bytes: number;
@@ -67,6 +69,8 @@ export interface HikerImportResult {
   imported: string[];
   /** 导入成功规则的稳定 key（hiker:<16hex>），用于生成独立线路 */
   keys?: string[];
+  /** 因非视频/音频类别而未写入线路的规则（名称（类别）） */
+  unsupported?: string[];
   skipped: number;
   error: string;
 }
@@ -98,6 +102,8 @@ export interface HikerBatchImportResult {
   keys: string[];
   duplicates: string[];
   failed: HikerBatchFailure[];
+  /** 非视频/音频类别、未写入线路的规则（名称（类别）） */
+  unsupported: string[];
   /** 本次识别到的唯一口令总数 */
   total: number;
   error: string;
@@ -235,6 +241,7 @@ export function loadHikerIndex(): HikerIndexEntry[] {
         key: key,
         name: typeof o['name'] === 'string' ? o['name'] as string : key,
         version: typeof o['version'] === 'string' ? o['version'] as string : '',
+        type: typeof o['type'] === 'string' ? (o['type'] as string).trim().toLowerCase() : '',
         enabled: o['enabled'] !== false,
         updatedAt: typeof o['updatedAt'] === 'number' ? o['updatedAt'] as number : 0,
         bytes: typeof o['bytes'] === 'number' ? o['bytes'] as number : 0,
@@ -268,6 +275,46 @@ function ruleTitle(obj: Record<string, Object>, fallback: string): string {
 function ruleVersion(obj: Record<string, Object>): string {
   const v: Object | undefined = obj['version'];
   return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+}
+
+/** 线路仅保留视频/音频类海阔规则；music 归入音频 */
+const HIKER_LINE_TYPES: string[] = ['video', 'audio', 'music'];
+
+/** 规则类别：缺省按 video 兼容早期无 type 字段的规则 */
+export function hikerRuleTypeOf(obj: Record<string, Object>): string {
+  const t: Object | undefined = obj['type'];
+  const s: string = typeof t === 'string' ? (t as string).trim().toLowerCase() : '';
+  return s.length > 0 ? s : 'video';
+}
+
+/** 该类别是否支持写入海阔线路（视频 / 音频） */
+export function isHikerLineType(type: string): boolean {
+  const t: string = type.trim().toLowerCase();
+  return t.length === 0 || HIKER_LINE_TYPES.indexOf(t) >= 0;
+}
+
+/** 规则是否属于可写入线路的视频/音频类 */
+export function isHikerRuleSupported(obj: Record<string, Object>): boolean {
+  return isHikerLineType(hikerRuleTypeOf(obj));
+}
+
+/** 规则类别显示名 */
+export function hikerRuleTypeLabel(type: string): string {
+  const t: string = type.trim().toLowerCase();
+  if (t.length === 0 || t === 'video') return '视频';
+  if (t === 'audio' || t === 'music') return '音频';
+  if (t === 'read' || t === 'book' || t === 'novel') return '阅读';
+  if (t === 'news') return '新闻';
+  if (t === 'cartoon' || t === 'comic') return '漫画';
+  if (t === 'live') return '直播';
+  if (t === 'all') return '综合';
+  if (t === 'tool') return '工具';
+  return t;
+}
+
+/** 非视频/音频规则提示文本：名称（类别） */
+export function unsupportedHikerRuleLabel(obj: Record<string, Object>, fallback: string): string {
+  return ruleTitle(obj, fallback) + '（' + hikerRuleTypeLabel(hikerRuleTypeOf(obj)) + '）';
 }
 
 /** 提取云口令 ID；云5 未验证，明确报错不猜测映射 */
@@ -713,6 +760,7 @@ function storeOneRule(obj: Record<string, Object>, fallbackName: string): string
     key: key,
     name: ruleTitle(obj, fallbackName),
     version: ruleVersion(obj),
+    type: hikerRuleTypeOf(obj),
     enabled: true,
     updatedAt: Date.now(),
     bytes: json.length,
@@ -721,19 +769,25 @@ function storeOneRule(obj: Record<string, Object>, fallbackName: string): string
   return ruleTitle(obj, fallbackName);
 }
 
-/** 合并落盘一组已解析规则（按内容 key 去重），返回导入结果 */
+/** 合并落盘一组已解析规则（按内容 key 去重），返回导入结果；非视频/音频类规则不写入线路 */
 function storeRulesList(objs: Record<string, Object>[], fallbackName: string): HikerImportResult {
   if (objs.length === 0) {
     return { ok: false, imported: [], skipped: 0, error: '未解析到海阔规则（需含 find_rule/pages/searchFind 字段）' };
   }
   const names: string[] = [];
   const ruleKeys: string[] = [];
+  const unsupported: string[] = [];
   const seen: Record<string, boolean> = {};
   let skipped: number = 0;
   for (const obj of objs) {
-    if (names.length + skipped >= MAX_RULE_IMPORT) break;
+    if (names.length + skipped + unsupported.length >= MAX_RULE_IMPORT) break;
     if (!isRuleObject(obj)) {
       skipped++;
+      continue;
+    }
+    if (!isHikerRuleSupported(obj)) {
+      const label: string = unsupportedHikerRuleLabel(obj, fallbackName);
+      if (unsupported.indexOf(label) < 0) unsupported.push(label);
       continue;
     }
     const json: string = JSON.stringify(obj);
@@ -745,9 +799,15 @@ function storeRulesList(objs: Record<string, Object>[], fallbackName: string): H
     ruleKeys.push(key);
   }
   if (names.length === 0) {
+    if (unsupported.length > 0) {
+      return {
+        ok: false, imported: [], keys: [], skipped: skipped, unsupported: unsupported,
+        error: '非视频类线路不支持（仅支持视频/音频类海阔规则）：' + unsupported.join('、')
+      };
+    }
     return { ok: false, imported: [], skipped: skipped, error: '规则缺少 find_rule/pages/searchFind 字段' };
   }
-  return { ok: true, imported: names, keys: ruleKeys, skipped: skipped, error: '' };
+  return { ok: true, imported: names, keys: ruleKeys, skipped: skipped, unsupported: unsupported, error: '' };
 }
 
 /** 导入文本（单个规则 / base64 口令 / JSON 数组 / 常见合集包装），返回导入结果 */
@@ -1005,16 +1065,22 @@ interface BatchStoreOutcome {
   names: string[];
   keys: string[];
   duplicates: string[];
+  unsupported: string[];
   firstKey: string;
 }
 
-/** 批量导入专用：仅写入尚未存在的规则 key，已存在的归入 duplicates */
+/** 批量导入专用：仅写入尚未存在的规则 key，已存在的归入 duplicates；非视频/音频类不写入线路 */
 function storeFreshRules(rules: Record<string, Object>[], fallback: string,
   indexKeys: Record<string, HikerIndexEntry>): BatchStoreOutcome {
-  const out: BatchStoreOutcome = { names: [], keys: [], duplicates: [], firstKey: '' };
+  const out: BatchStoreOutcome = { names: [], keys: [], duplicates: [], unsupported: [], firstKey: '' };
   const seen: Record<string, boolean> = {};
   for (const obj of rules) {
     if (!isRuleObject(obj)) continue;
+    if (!isHikerRuleSupported(obj)) {
+      const label: string = unsupportedHikerRuleLabel(obj, fallback);
+      if (out.unsupported.indexOf(label) < 0) out.unsupported.push(label);
+      continue;
+    }
     const json: string = JSON.stringify(obj);
     const key: string = hikerRuleKey(json);
     if (seen[key] === true) continue;
@@ -1028,7 +1094,8 @@ function storeFreshRules(rules: Record<string, Object>[], fallback: string,
     if (out.names.length >= MAX_COLLECTION) break;
     const storedName: string = storeOneRule(obj, fallback);
     indexKeys[key] = {
-      key: key, name: storedName, version: ruleVersion(obj), enabled: true, updatedAt: Date.now(), bytes: json.length
+      key: key, name: storedName, version: ruleVersion(obj), type: hikerRuleTypeOf(obj),
+      enabled: true, updatedAt: Date.now(), bytes: json.length
     };
     out.names.push(storedName);
     out.keys.push(key);
@@ -1045,7 +1112,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
   const all: HikerImportEntry[] = extractHikerImportEntries(rawText);
   const entries: HikerImportEntry[] = all.slice(0, MAX_BATCH_CODES);
   const res: HikerBatchImportResult = {
-    ok: false, imported: [], keys: [], duplicates: [], failed: [], total: all.length, error: ''
+    ok: false, imported: [], keys: [], duplicates: [], failed: [], unsupported: [], total: all.length, error: ''
   };
   if (entries.length === 0) {
     res.error = '未识别到海阔口令，支持 云6oooole/xxxxxx/<id> 与 ￥home_rule_url￥URL 等 ￥xxx￥ 导入协议';
@@ -1071,6 +1138,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
           for (const n of o.names) res.imported.push(n);
           for (const k of o.keys) res.keys.push(k);
           for (const d of o.duplicates) res.duplicates.push(d);
+          for (const u of o.unsupported) res.unsupported.push(u);
           if (o.firstKey.length > 0) {
             map[id] = o.firstKey;
             mapDirty = true;
@@ -1086,6 +1154,9 @@ export async function batchImportHikerCloudCodes(rawText: string,
         } else {
           res.failed.push({ code: entry.code, reason: r.error.length > 0 ? r.error : '导入失败' });
         }
+        if (r.unsupported !== undefined) {
+          for (const u of r.unsupported) res.unsupported.push(u);
+        }
       } else if (RULE_IMPORT_KINDS.indexOf(entry.kind) >= 0) {
         const rules: Record<string, Object>[] = await resolveEntryRules(entry);
         if (rules.length === 0) throw fail('未解析到海阔规则（返回内容需为规则 JSON、规则数组或合集索引）');
@@ -1094,6 +1165,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
         for (const n of o.names) res.imported.push(n);
         for (const k of o.keys) res.keys.push(k);
         for (const d of o.duplicates) res.duplicates.push(d);
+        for (const u of o.unsupported) res.unsupported.push(u);
       } else {
         throw fail(unsupportedReason(entry.kind));
       }
@@ -1104,7 +1176,12 @@ export async function batchImportHikerCloudCodes(rawText: string,
   }
   if (mapDirty) await saveHikerCloudCodeMap(map);
   res.ok = res.imported.length > 0 || res.duplicates.length > 0;
-  if (!res.ok) res.error = res.failed.length > 0 ? res.failed[0].reason : '导入失败';
+  if (!res.ok) {
+    res.error = res.failed.length > 0 ? res.failed[0].reason
+      : (res.unsupported.length > 0
+        ? '非视频类线路不支持（仅支持视频/音频类海阔规则）：' + res.unsupported.join('、')
+        : '导入失败');
+  }
   if (all.length > MAX_BATCH_CODES) {
     res.error = '单次最多导入 ' + MAX_BATCH_CODES + ' 条，已处理前 ' + MAX_BATCH_CODES + ' 条'
       + (res.error.length > 0 ? '；' + res.error : '');
@@ -1271,6 +1348,7 @@ export function importHikerRuleFile(uri: string): HikerImportResult {
         if (isCollection) {
           const names: string[] = [];
           const keys: string[] = [];
+          const unsupportedAll: string[] = [];
           let skipped: number = 0;
           const collectFiles: string[] = fs.listFileSync(outDir);
           for (const name of collectFiles) {
@@ -1291,8 +1369,21 @@ export function importHikerRuleFile(uri: string): HikerImportResult {
             } else {
               skipped++;
             }
+            if (r.unsupported !== undefined) {
+              for (const u of r.unsupported) {
+                if (unsupportedAll.indexOf(u) < 0) unsupportedAll.push(u);
+              }
+            }
           }
-          if (names.length > 0) return { ok: true, imported: names, keys: keys, skipped: skipped, error: '' };
+          if (names.length > 0) {
+            return { ok: true, imported: names, keys: keys, skipped: skipped, unsupported: unsupportedAll, error: '' };
+          }
+          if (unsupportedAll.length > 0) {
+            return {
+              ok: false, imported: [], skipped: skipped, unsupported: unsupportedAll,
+              error: '非视频类线路不支持（仅支持视频/音频类海阔规则）：' + unsupportedAll.join('、')
+            };
+          }
           return { ok: false, imported: [], skipped: skipped, error: '合集包内未找到合法海阔规则' };
         }
         const candidates: string[] = [outDir + '/rule.json', outDir + '/rules.json'];
@@ -1349,15 +1440,55 @@ export function readHikerRuleJson(key: string): string {
   return readTextAllowMissing(rulesDir() + '/' + id + '.json');
 }
 
-/** B5：把本地 Hiker 规则映射成内存 SourceBean（绝不写回 config_json） */
+/** 规则 key -> 类别缓存（key 由内容哈希生成，内容变化会换 key，缓存不会陈旧） */
+const HIKER_TYPE_CACHE: Map<string, string> = new Map<string, string>();
+
+/** 读取已存规则的类别：优先索引字段，旧索引缺失时解析规则 JSON 并缓存 */
+function hikerRuleTypeByKey(key: string, hint: string = ''): string {
+  const known: string = hint.trim().toLowerCase();
+  if (known.length > 0) return known;
+  const cached: string | undefined = HIKER_TYPE_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const json: string = readHikerRuleJson(key);
+  if (json.length === 0) return '';
+  const obj: Record<string, Object> | null = parseRuleJson(json);
+  if (obj === null) return '';
+  const t: string = hikerRuleTypeOf(obj);
+  HIKER_TYPE_CACHE.set(key, t);
+  return t;
+}
+
+/** 已导入规则是否属于支持写入线路的视频/音频类（非视频类线路不支持） */
+export function isHikerRuleKeySupported(key: string): boolean {
+  const clean: string = key.trim();
+  const entry: HikerIndexEntry | undefined = loadHikerIndex().find(
+    (e: HikerIndexEntry): boolean => e.key === clean);
+  if (entry === undefined) return false;
+  const t: string = hikerRuleTypeByKey(clean, entry.type);
+  return t.length > 0 && isHikerLineType(t);
+}
+
+/** 可写入线路的海阔规则索引：启用且类别为视频/音频（其余非视频类线路不写入） */
+export function loadSupportedHikerEntries(): HikerIndexEntry[] {
+  const out: HikerIndexEntry[] = [];
+  for (const e of loadHikerIndex()) {
+    if (!e.enabled) continue;
+    const t: string = hikerRuleTypeByKey(e.key, e.type);
+    if (t.length === 0 || !isHikerLineType(t)) continue;
+    out.push(e);
+  }
+  return out;
+}
+
+/** B5：把本地 Hiker 规则映射成内存 SourceBean（绝不写回 config_json）；仅视频/音频类生成线路 */
 export function loadHikerSourceBeans(): SourceBean[] {
   const out: SourceBean[] = [];
-  for (const entry of loadHikerIndex()) {
-    if (!entry.enabled) continue;
+  for (const entry of loadSupportedHikerEntries()) {
     const json: string = readHikerRuleJson(entry.key);
     if (json.length === 0) continue;
     const obj: Record<string, Object> | null = parseRuleJson(json);
     if (obj === null) continue;
+    if (!isHikerRuleSupported(obj)) continue;
     const bean: SourceBean = emptySource();
     bean.key = entry.key;
     bean.name = ruleTitle(obj, entry.name);

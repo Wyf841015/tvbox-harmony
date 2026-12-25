@@ -65,7 +65,8 @@ import { resetAppDataSelective } from '../utils/AppReset';
 import {
   HikerImportResult, HikerIndexEntry, HikerBatchImportResult, deleteHikerRule,
   importHikerCloudCode, importHikerRuleText, loadHikerIndex, detectHikerImportProtocol,
-  extractHikerImportEntries, batchImportHikerCloudCodes
+  extractHikerImportEntries, batchImportHikerCloudCodes, loadSupportedHikerEntries,
+  isHikerRuleKeySupported
 } from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
@@ -85,6 +86,8 @@ interface LineSwitchGroup {
   key: string;
   title: string;
   lines: ConfigLine[];
+  /** 列表版本签名：线路增删改名后变化，驱动外层 ForEach 重建分组内容 */
+  sig: string;
 }
 
 interface SiteBreakerState {
@@ -391,6 +394,8 @@ struct SettingsPage {
   @State lineSwitchKeyword: string = '';
   /** 线路切换弹窗：TAB 与搜索过滤后的分组列表 */
   @State lineSwitchGroups: LineSwitchGroup[] = [];
+  /** 线路切换列表版本号：删除/改名后递增，驱动 ForEach 键变化以刷新列表与 TAB 计数 */
+  private lineSwitchRev: number = 0;
   /** 线路切换弹窗：各类型线路数量（TAB 角标） */
   @State lineSwitchTabs: LineSwitchTabItem[] = [];
   @State lineRecordMap: Record<string, LineScanRecord> = {};
@@ -668,10 +673,10 @@ struct SettingsPage {
     this.historyAutoSwitch = await PreferencesUtil.getBool('history_auto_switch', false);
   }
 
-  /** 将已导入的海阔规则映射为线路切换中的独立海阔线路 */
+  /** 将已导入的海阔规则映射为线路切换中的独立海阔线路（仅视频/音频类，非视频类线路不写入） */
   private mergeHikerLines(lines: ConfigLine[]): ConfigLine[] {
     const out: ConfigLine[] = lines.filter((l: ConfigLine): boolean => l.kind !== LINE_KIND_HIKER);
-    const entries: HikerIndexEntry[] = loadHikerIndex();
+    const entries: HikerIndexEntry[] = loadSupportedHikerEntries();
     for (const e of entries) {
       if (!e.enabled) continue;
       const old: ConfigLine | undefined = lines.find(
@@ -679,7 +684,7 @@ struct SettingsPage {
       out.push(createConfigLine(e.key,
         old !== undefined && old.name.length > 0 ? old.name : e.name, LINE_KIND_HIKER));
     }
-    this.hikerRuleCount = entries.length;
+    this.hikerRuleCount = loadHikerIndex().length;
     return out;
   }
 
@@ -736,8 +741,11 @@ struct SettingsPage {
           && lineKindLabel(l.kind).toLowerCase().indexOf(kw) < 0) continue;
         lines.push(l);
       }
-      if (lines.length > 0) groups.push({ key: k, title: titles[k], lines: lines });
+      if (lines.length > 0) groups.push({ key: k, title: titles[k], lines: lines, sig: '' });
     }
+    this.lineSwitchRev++;
+    const sig: string = String(this.lineSwitchRev);
+    for (const g of groups) g.sig = sig;
     this.lineSwitchGroups = groups;
   }
 
@@ -999,6 +1007,8 @@ struct SettingsPage {
       if (this.activeHikerKey === line) {
         this.activeHikerKey = '';
         this.activeLineKind = LINE_KIND_TVBOX;
+        // 删除的是当前激活海阔线路：持久化重置为 TVBox，避免重启后仍指向已删除规则
+        await setActiveLine(LINE_KIND_TVBOX, '');
       }
     }
     this.setConfigLines(this.configLines.filter((l: ConfigLine): boolean => l.url !== line));
@@ -1919,7 +1929,9 @@ struct SettingsPage {
       }
       const hr: HikerImportResult = await this.importHikerInput(urls[0]);
       if (!hr.ok) {
-        promptAction.showToast({ message: '海阔规则导入失败：' + hr.error } as ToastOptions);
+        const failMsg: string = hr.unsupported !== undefined && hr.unsupported.length > 0
+          ? this.unsupportedLineHint(hr.unsupported) : ('海阔规则导入失败：' + hr.error);
+        promptAction.showToast({ message: failMsg, duration: 4000 } as ToastOptions);
         return;
       }
       if (hr.keys === undefined || hr.keys.length === 0) {
@@ -1933,6 +1945,10 @@ struct SettingsPage {
       this.historyEditList = this.historyList.slice();
       const hikerKey: string = hr.keys[0];
       await this.activateHikerLine(hikerKey);
+      const unsupported: string[] = hr.unsupported !== undefined ? hr.unsupported : [];
+      if (unsupported.length > 0) {
+        promptAction.showToast({ message: this.unsupportedLineHint(unsupported), duration: 4000 } as ToastOptions);
+      }
       return;
     }
     const configKind: string = this.pendingConfigKind.length > 0
@@ -2338,6 +2354,14 @@ struct SettingsPage {
     promptAction.showToast({ message: '已保存 ' + kept.length + ' 个镜像站点' } as ToastOptions);
   }
 
+  /** 非视频类线路不支持提示文案（最多列出前 3 条名称） */
+  private unsupportedLineHint(names: string[]): string {
+    if (names.length === 0) return '';
+    const shown: string[] = names.slice(0, 3);
+    const more: string = names.length > 3 ? ' 等 ' + names.length + ' 条' : '';
+    return '非视频类线路不支持，已跳过：' + shown.join('、') + more;
+  }
+
   /** 统一解析海阔输入：云口令 / base64 口令 / 全部 ￥xxx￥ 导入协议 / rule.json / 已导入的 hiker:<key> */
   private async importHikerInput(text: string): Promise<HikerImportResult> {
     const input: string = normalizeConfigAddress(text);
@@ -2352,6 +2376,12 @@ struct SettingsPage {
       if (found === undefined) {
         return { ok: false, imported: [], skipped: 0, error: '未找到该海阔规则，请先导入云口令或 rule.json' };
       }
+      if (!isHikerRuleKeySupported(found.key)) {
+        return {
+          ok: false, imported: [], skipped: 0, unsupported: [found.name],
+          error: '非视频类线路不支持（仅支持视频/音频类海阔规则）：' + found.name
+        };
+      }
       return { ok: true, imported: [found.name], keys: [found.key], skipped: 0, error: '' };
     }
     return importHikerRuleText(input);
@@ -2359,6 +2389,10 @@ struct SettingsPage {
 
   /** 激活独立海阔线路：仅呈现该规则源，不与 TVBox / 猫源混合 */
   private async activateHikerLine(key: string): Promise<void> {
+    if (!isHikerRuleKeySupported(key)) {
+      promptAction.showToast({ message: '非视频类线路不支持' } as ToastOptions);
+      return;
+    }
     // 通知首页立即清掉旧源数据并进入 loading，避免等待海阔规则加载期间误读老数据
     AppStorage.setOrCreate<boolean>('hiker_line_switching', true);
     this.loading = true;
@@ -2421,16 +2455,19 @@ struct SettingsPage {
         const parts: string[] = [];
         if (r.imported.length > 0) parts.push('新增 ' + r.imported.length + ' 条');
         if (r.duplicates.length > 0) parts.push('跳过重复 ' + r.duplicates.length + ' 条');
+        if (r.unsupported.length > 0) parts.push('非视频类 ' + r.unsupported.length + ' 条不支持（未写入线路）');
         if (r.failed.length > 0) parts.push('失败 ' + r.failed.length + ' 条');
-        const msg: string = '批量导入完成：' + parts.join('、') + '；已全部加入海阔线路';
-        this.inputUrlHint = msg + (r.failed.length > 0
+        const msg: string = '批量导入完成：' + parts.join('、');
+        this.inputUrlHint = msg + (r.unsupported.length > 0
+          ? '（' + this.unsupportedLineHint(r.unsupported) + '）' : '') + (r.failed.length > 0
           ? '（首条失败：' + r.failed[0].code + ' ' + r.failed[0].reason + '）' : '');
         promptAction.showToast({ message: msg } as ToastOptions);
-        hilog.info(0x0001, 'YSC', 'batchImportHikerCodes total=%{public}d imported=%{public}d dup=%{public}d fail=%{public}d',
-          r.total, r.imported.length, r.duplicates.length, r.failed.length);
+        hilog.info(0x0001, 'YSC', 'batchImportHikerCodes total=%{public}d imported=%{public}d dup=%{public}d unsupported=%{public}d fail=%{public}d',
+          r.total, r.imported.length, r.duplicates.length, r.unsupported.length, r.failed.length);
       } else {
-        this.inputUrlHint = '批量导入失败：' + r.error;
-        promptAction.showToast({ message: this.inputUrlHint } as ToastOptions);
+        this.inputUrlHint = r.unsupported.length > 0
+          ? this.unsupportedLineHint(r.unsupported) : ('批量导入失败：' + r.error);
+        promptAction.showToast({ message: this.inputUrlHint, duration: 4000 } as ToastOptions);
       }
     } catch (e) {
       this.hikerBatchProgress = '';
@@ -3755,7 +3792,7 @@ struct SettingsPage {
           this.lineSwitchTab = tab.key;
           this.refreshLineSwitchList();
         })
-      }, (tab: LineSwitchTabItem): string => 'lstab_' + tab.key)
+      }, (tab: LineSwitchTabItem): string => 'lstab_' + tab.key + '_' + tab.count)
     }
     .width('100%')
     .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
@@ -3794,10 +3831,10 @@ struct SettingsPage {
                   .margin({ top: 4, bottom: 2 })
                 ForEach(grp.lines, (item: ConfigLine) => {
                   this.LineSwitchRow(item)
-                }, (item: ConfigLine): string => 'lsw_' + item.kind + '_' + item.url)
+                }, (item: ConfigLine): string => 'lsw_' + grp.sig + '_' + item.kind + '_' + item.url + '_' + item.name)
               }
               .width('100%')
-            }, (grp: LineSwitchGroup): string => 'lswgrp_' + grp.key)
+            }, (grp: LineSwitchGroup): string => 'lswgrp_' + grp.key + '_' + grp.sig)
           }
           .width('100%')
         }

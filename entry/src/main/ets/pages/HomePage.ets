@@ -38,8 +38,8 @@ import { SplashOverlay } from '../components/SplashOverlay';
 import { getSourceScanCosts, formatScanCost, sortSourcesByScanCost } from '../utils/SourceScanCost';
 import { DataCache } from '../utils/DataCache';
 import { BottomSheet } from '../components/BottomSheet';
-import { getActiveLineKind, LINE_KIND_HIKER } from '../utils/ConfigLineStore';
-import { isHikerApi, isHikerRulesEnabledSync } from '../utils/HikerRuleStore';
+import { getActiveLineKind, getActiveHikerKey, LINE_KIND_HIKER } from '../utils/ConfigLineStore';
+import { isHikerApi, isHikerRulesEnabledSync, loadHikerSourceBeans } from '../utils/HikerRuleStore';
 const WEEK_DAYS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 interface RowData {
@@ -86,6 +86,8 @@ struct HomePage {
   /** 切源面板：源数量多时改用可滚动半模态 + 搜索，Menu 对长列表会截断 */
   @State private showSourceSheet: boolean = false;
   @State private sourceSearchText: string = '';
+  /** 切源面板是否处于海阔线路模式（填充全部海阔线路，点击切换海阔规则） */
+  @State private hikerMenuActive: boolean = false;
   /** 全源检测耗时（源 key -> ms），用于菜单显示与按快到慢排序 */
   private sourceCostMap: Map<string, number> = new Map<string, number>();
   @State bootGateVisible: boolean = false;
@@ -1470,8 +1472,33 @@ struct HomePage {
                top: this.topInset })
     .alignItems(VerticalAlign.Center)
   }
+  /** 当前是否处于海阔独立线路模式 */
+  private isHikerLineMode(): boolean {
+    return getActiveLineKind() === LINE_KIND_HIKER && isHikerRulesEnabledSync();
+  }
+
+  /** 海阔线路显示名：按规则 key 查当前可用线路名称，找不到退回 key */
+  private hikerLineName(key: string): string {
+    const hit: SourceBean | undefined = loadHikerSourceBeans().find(
+      (b: SourceBean): boolean => b.key === key);
+    return hit !== undefined && hit.name.length > 0 ? hit.name : key;
+  }
+
   private refreshSourceMenuList(): void {
     try {
+      if (this.isHikerLineMode()) {
+        // 海阔线路模式：首页源切换列表填充全部海阔线路（仅视频/音频类），点击直接切换海阔规则
+        this.hikerMenuActive = true;
+        const list: SourceBean[] = loadHikerSourceBeans();
+        const activeKey: string = getActiveHikerKey();
+        if (activeKey.length > 0 && !list.some((b: SourceBean): boolean => b.key === activeKey)) {
+          const cur: SourceBean | null = getApiConfig().getHomeSource();
+          if (cur !== null) list.unshift(cur);
+        }
+        this.sourceMenuList = list;
+        return;
+      }
+      this.hikerMenuActive = false;
       this.sourceCostMap = getSourceScanCosts();
       this.sourceMenuList = sortSourcesByScanCost(getApiConfig().getSources(), this.sourceCostMap);
       hilog.info(0x0001, 'HomePage', 'source menu sorted: entries=%{public}d top=%{public}s',
@@ -1507,18 +1534,12 @@ struct HomePage {
     });
   }
 
-  async switchHomeSource(key: string): Promise<void> {
-    if (key === this.sourceKey) return;
-    const seq: number = ++this.switchSourceSeq;
-    const config = getApiConfig();
-    await config.setHomeSource(key);
-    if (seq !== this.switchSourceSeq) return;
-    config.clearSpider(key);
+  /** 切源 UI 重置：清掉旧源内容、作废在途请求并进入 loading */
+  private beginSourceSwitchUi(key: string, name: string, hint: string): void {
     this.switchingSource = true;
     this.loadedSortSourceKey = '';
     this.sourceKey = key;
-    const bean = config.getHomeSource();
-    this.sourceName = bean ? bean.name : '';
+    this.sourceName = name;
     // 切换源后立即刷新标题后的运行环境标签（py / 猫源 / JVM）
     this.refreshRuntimeLabel();
     // 作废切源前所有在途首页/分类请求，避免旧源分类内容晚于新源首页返回并覆盖列表
@@ -1527,7 +1548,7 @@ struct HomePage {
     this.loading = true;
     this.hasError = false;
     this.errorMsg = '';
-    this.loadingHint = '正在切换源，请稍候…';
+    this.loadingHint = hint;
     this.isRecommendTab = true;
     this.showFilter = false;
     this.pullDistance = 0;
@@ -1546,6 +1567,54 @@ struct HomePage {
     this.syncSwiperTo(0, false);
     try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
     try { this.categoryScroller.scrollToIndex(0, false, ScrollAlign.START); } catch (_e) {}
+  }
+
+  async switchHomeSource(key: string): Promise<void> {
+    if (key === this.sourceKey) return;
+    const seq: number = ++this.switchSourceSeq;
+    const config = getApiConfig();
+    if (this.isHikerLineMode()) {
+      // 海阔线路：切规则 key 重建源视图，先进入加载态再等待配置重建完成
+      this.beginSourceSwitchUi(key, this.hikerLineName(key), '正在切换海阔线路，请稍候…');
+      let ok: boolean = false;
+      try {
+        ok = await config.loadHikerLine(key);
+      } catch (_e) {
+        ok = false;
+      }
+      if (seq !== this.switchSourceSeq) return;
+      if (!ok) {
+        this.switchingSource = false;
+        this.loading = false;
+        this.hasError = true;
+        this.errorMsg = '海阔规则不可用，请重新导入';
+        promptAction.showToast({ message: '海阔规则不可用，请重新导入' });
+        return;
+      }
+      this.refreshSourceMenuList();
+      this.refreshRuntimeLabel();
+      try {
+        await this.loadHomeWithRuntimeGate();
+      } finally {
+        if (seq === this.switchSourceSeq) {
+          this.switchingSource = false;
+          hilog.info(0x0001, 'YSC', 'switchHomeSource hiker done key=%{public}s sortList=%{public}d',
+            this.sourceKey, this.sortList.length);
+          const syncSeq: number = ++this.swiperSyncSeq;
+          this.swiperSyncing = true;
+          setTimeout((): void => {
+            if (syncSeq === this.swiperSyncSeq) { this.swiperSyncing = false; }
+          }, 220);
+        }
+      }
+      return;
+    }
+    await config.setHomeSource(key);
+    if (seq !== this.switchSourceSeq) return;
+    config.clearSpider(key);
+    const bean = config.getHomeSource();
+    this.beginSourceSwitchUi(key, bean ? bean.name : '', '正在切换源，请稍候…');
+    this.refreshSourceMenuList();
     try {
       await this.loadHomeWithRuntimeGate();
     } finally {
@@ -2418,8 +2487,10 @@ struct HomePage {
       if (this.showSourceSheet) {
         BottomSheet({
           show: true,
-          title: '切换数据源',
-          subtitle: '共 ' + this.sourceMenuList.length + ' 个源 · 按解析耗时从快到慢',
+          title: this.hikerMenuActive ? '切换海阔线路' : '切换数据源',
+          subtitle: this.hikerMenuActive
+            ? ('共 ' + this.sourceMenuList.length + ' 条海阔线路 · 点击切换')
+            : ('共 ' + this.sourceMenuList.length + ' 个源 · 按解析耗时从快到慢'),
           sheetHeight: 520,
           preferType: isWide(this.bp) ? SheetType.CENTER : SheetType.BOTTOM,
           onClose: (): void => {
@@ -2428,7 +2499,7 @@ struct HomePage {
           }
         }) {
           Column() {
-            TextInput({ text: this.sourceSearchText, placeholder: '搜索源名称或标识' })
+            TextInput({ text: this.sourceSearchText, placeholder: this.hikerMenuActive ? '搜索海阔线路名称' : '搜索源名称或标识' })
               .fontSize(DS.bodyFont(this.bp))
               .fontColor(Palette.textPrimary(this.isDark))
               .placeholderColor(Palette.textSecondary(this.isDark))

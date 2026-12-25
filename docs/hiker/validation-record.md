@@ -920,3 +920,20 @@ D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反
 - 单测：新增离线合成规则 `tools/jvm-host/test/UiSubpageCategoryTest.java` 12 项断言全通过；SecurityTest(7)、CompatTest(13)、CryptoTest、RuntimeTest、ParserTest、SelectorTest、StoreTest、ModuleTest、HttpTest 9 套既有单测全部通过；`hiker-import-protocols.test.js` 43/43、`hiker-zip-safety.test.js` 10/10 通过。
 
 **构建与真机冒烟**：`hvigorw.bat assembleHap --no-daemon` 签名编译成功（`BUILD SUCCESSFUL in 48 s 990 ms`）。真机 `4DT0224C18033421` `hdc install -r` 成功、`aa start` 启动成功（进程存活、界面布局正常渲染；当前停留在线路选择弹窗且列表中可见河豚4K）。未自动替用户切换当前线路。全程未 push、未打 tag、未建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### §8.28 海阔线路管理三项修复（删除即时刷新 / 仅保留视频音频类 / 首页源菜单切换海阔线路）
+
+**用户问题**：
+1. 线路切换里点删除不会自动更新 UI；
+2. 海阔线路识别时，只保留视频和音频分类的线路，其他不写入线路，并提示用户非视频类线路不支持；
+3. 采用海阔源时，首页的源切换列表用所有海阔线路填充，点击可切换海阔线路。
+
+**修复内容**：
+- `SettingsPage.ets` 线路切换列表：外层分组 `ForEach` 键加入列表版本签名（`LineSwitchGroup.sig`，由 `lineSwitchRev` 递增生成）、TAB 键加入数量、行键加入线路名，删除/改名后分组与行立即重建刷新；删除当前激活海阔线路时持久化回退 `setActiveLine('tvbox','')`，避免重启后仍指向已删除规则。
+- `HikerRuleStore.ets` 海阔规则类别过滤：新增 `hikerRuleTypeOf / isHikerLineType / isHikerRuleSupported / hikerRuleTypeLabel / unsupportedHikerRuleLabel`，仅保留 `video`/`audio`（`music` 视为音频，缺省 `type` 按 `video` 兼容早期规则），`read/news/cartoon/live/all/other/tool` 等一律不写入线路；索引项记录 `type`；`storeRulesList / storeFreshRules / 合集文件导入` 跳过非视频类规则并在 `HikerImportResult.unsupported`、`HikerBatchImportResult.unsupported` 返回（仅非视频类时直接提示「非视频类线路不支持（仅支持视频/音频类海阔规则）：…」）；新增 `loadSupportedHikerEntries()` / `isHikerRuleKeySupported()`，`loadHikerSourceBeans()` 与 `SettingsPage.mergeHikerLines()` 仅写入启用且受支持的线路；`importHikerInput / activateHikerLine` 拦截非支持规则并提示「非视频类线路不支持，已跳过：…」。
+- `HomePage.ets` 海阔源菜单：海阔线路模式下 `refreshSourceMenuList()` 改用 `loadHikerSourceBeans()` 填充全部海阔线路（弹窗标题「切换海阔线路」、副标题显示线路数、搜索框按线路名称过滤，选中态按 `sourceKey` 勾选）；`switchHomeSource()` 增加海阔分支调用 `ApiConfig.loadHikerLine(key)` 激活所选海阔线路并重建首页加载态，抽出 `beginSourceSwitchUi()` 复用于 TVBox/猫源切源重置。
+
+**验证**：
+- Node 离线：`node scripts/parse-tests/hiker-import-protocols.test.js` 43/43 通过，`node scripts/parse-tests/hiker-zip-safety.test.js` 10/10 通过；新类别函数实测 `video/audio` 支持、`read/all/tool` 拒绝、缺省按 `video`。
+- 构建：`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 37 s 495 ms`（0 ERROR）。
+- 真机：`hdc list targets` 当前为空（设备未连接），本轮未执行真机交互验证；三项交互效果待设备在线后复验。全程未 push、未打 tag、未建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
