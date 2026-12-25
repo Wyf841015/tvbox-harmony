@@ -76,6 +76,10 @@ public class SpiderRunner {
         ChildFirstLoader(java.net.URL[] urls, ClassLoader parent) { super(urls, parent); }
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            // wexguard 的 com.wexfnw.libso.LoadNiMa 依赖 payload assets/libwex_v*.so 原生库，
+            // godex_*.jar 内不含该资源，原版 <clinit> 必然 NPE。对此类走 parent-first，
+            // 使用宿主内置的纯 Java 替身（见 com.wexfnw.libso.LoadNiMa）。
+            if ("com.wexfnw.libso.LoadNiMa".equals(name)) return super.loadClass(name, resolve);
             synchronized (getClassLoadingLock(name)) {
                 Class<?> c = findLoadedClass(name);
                 if (c == null) {
