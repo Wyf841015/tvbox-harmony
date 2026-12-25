@@ -475,7 +475,7 @@ struct SettingsPage {
       const params: Record<string, Object> = router.getParams() as Record<string, Object>;
       if (params !== null && params !== undefined) {
         const tab = params['tab'] as number;
-        if (tab >= 0 && tab <= 5) this.settingsTab = tab;
+        if (tab >= 0 && tab <= 6) this.settingsTab = tab;
       }
     } catch (_e) {}
     this.quietStartAppId = PreferencesUtil.getSync('quietstart_app_id', '774');
@@ -2734,14 +2734,14 @@ struct SettingsPage {
     else if (dx >= 60) { next = this.settingsTab - 1; }
     animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
       this.swipeDx = 0;
-      if (next >= 0 && next <= 5) { this.settingsTab = next; }
+      if (next >= 0 && next <= 6) { this.settingsTab = next; }
     });
   }
 
   @Builder
   SettingsTabBar() {
     Row() {
-      ForEach(['通用', '播放', '数据', '备份', '赞助', '关于'], (label: string, index: number) => {
+      ForEach(['通用', '播放', '数据', '网络', '备份', '赞助', '关于'], (label: string, index: number) => {
         Column() {
           Text(label)
             .fontSize(DS.categoryFont(this.bp))
@@ -4826,21 +4826,6 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                  this.GroupTitle('网络代理')
-                Column() {
-                  this.SettingToggleRow({ label: 'GitHub 镜像加速', subtitle: '开启后 GitHub 请求优先走代理，失败自动回落直连（下载与猫源内部请求）', isOn: this.mirrorEnabled,
-                    onChange: (v: boolean): void => { this.mirrorEnabled = v; PreferencesUtil.putBool('mirror_enabled', v).then((): void => { resetHostBreakers(); getCatVodNodeRuntime().writeMirrorConfig(); }).catch((): void => {}); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '镜像站点', subtitle: '一行一个代理/镜像地址，下载时依次优先尝试', value: this.mirrorSites.split('\n').filter((s: string): boolean => s.trim().length > 0).length + ' 个', isPill: false,
-                    action: (): void => { this.mirrorSitesInput = this.mirrorSites; this.showMirrorDialog = true; } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '自动获取最佳节点', subtitle: this.ghProxyTestProgress.length > 0 ? this.ghProxyTestProgress : '测速内置加速节点，取延迟最短的 5 个写入镜像站点', value: this.ghProxyTesting ? '测速中…' : '开始', isPill: false,
-                    action: (): void => { if (!this.ghProxyTesting) this.autoDetectBestProxies().catch((): void => {}); } })
-                }
-                .backgroundColor(Palette.surface(this.isDark))
-                .borderRadius(16)
-                .margin({ left: 20, right: 20, bottom: 18 })
-
                   this.GroupTitle('数据缓存')
                 Column() {
                   this.SettingSelectRow({ label: '内容缓存容量', subtitle: '缓存首页与分类原始内容，换配置自动失效；不影响详情与播放地址', value: this.cacheTierLabel(), options: ['关闭', '轻量 8MB', '标准 16MB', '宽松 32MB'], onSelect: (index: number): void => { this.setCacheTierByIndex(index); } })
@@ -4873,6 +4858,76 @@ struct SettingsPage {
                   this.SettingToggleRow({ label: 'mpv 硬件解码', subtitle: '开启鸿蒙原生硬解（ohcodec），个别编码异常可关闭改用软解', isOn: this.mpvHwdec, onChange: (v: boolean): void => { this.mpvHwdec = v; PreferencesUtil.putBool('mpv_hwdec', v).catch((): void => {}); PreferencesUtil.putBool('mpv_hwdec_manual', true).catch((): void => {}); MpvPlayerHolder.setHwdec(v); } })
                   this.RowDivider()
                   this.SettingRow({ label: 'mpv 播放器', subtitle: '手动输入地址或使用 mpv 内核播放', value: '打开', isPill: false, action: (): void => { const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext; launchMpvPlayer(ctx, { bundleName: 'com.wyf.tvbox', abilityName: 'MpvPlayerAbility', parameters: { url: '', title: 'mpv 播放器', returnToApp: true, speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1 } }); } })
+                }
+                .backgroundColor(Palette.surface(this.isDark))
+                .borderRadius(16)
+                .margin({ left: 20, right: 20, bottom: 18 })
+
+                  this.GroupTitle('画中画')
+                Column() {
+                  this.SettingToggleRow({ label: '画中画播放', subtitle: '系统播放器退出播放页或回桌面时自动转为 PiP 继续播放', isOn: this.floatPlayEnabled, onChange: (v: boolean): void => { this.floatPlayEnabled = v; PreferencesUtil.putBool('float_play_enabled', v).catch((): void => {}); } })
+                }
+                .backgroundColor(Palette.surface(this.isDark))
+                .borderRadius(16)
+                .margin({ left: 20, right: 20, bottom: 18 })
+
+                } else if (this.settingsTab === 2) {
+                  this.GroupTitle('数据源')
+                Column() {
+                  this.SettingRow({ label: '配置地址', subtitle: '订阅配置的URL', value: this.getConfigUrlDisplay(), isPill: false, action: (): void => { this.openConfigUrlDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '直播地址', subtitle: '直播源URL', value: this.getLiveUrlDisplay(), isPill: false, action: (): void => { this.openLiveDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '线路切换', subtitle: '线路名称与检测结果，切换时确认是否重检', value: this.configLines.length > 0 ? this.configLines.length + '条' : '', isPill: false, action: (): void => { this.openHistoryDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '源过滤', subtitle: this.getSourceFilterSubtitle(), value: this.filterNonVideo ? '已开启' : '未开启', isPill: false, action: (): void => { this.openSourceFilterDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '空源过滤', subtitle: this.getEmptySourceSubtitle(), value: this.hideEmptySources ? '已开启' : '未开启', isPill: false, action: (): void => { this.openEmptySourceDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '首页排序', subtitle: '自定义首页分类顺序', value: '点击配置', isPill: false, action: (): void => { this.openSortDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '解析接口', subtitle: '播放解析线路', value: this.getCurrentParseName(), isPill: false, action: (): void => { this.openParseDialog(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '源状态', subtitle: '查看各源解析成功/失败记录', value: '', isPill: false, action: (): void => { this.openDiag(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '全源状态', subtitle: '列出每个源的解析结果与错误', value: '进入', isPill: false, action: (): void => { this.openStatus(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '源检测', subtitle: '跑一遍 home/category/detail/search', value: '开始', isPill: false, action: (): void => { this.openDiag(); this.runDiag(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '重置引擎缓存', subtitle: '解析全失败时清除 JVM 日志/规则缓存，需重启应用', value: '清除', isPill: false, action: (): void => { this.confirmClearEngineCaches(); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '引擎诊断', subtitle: '查看缓存文件大小与 JVM 日志尾部', value: '查看', isPill: false, action: (): void => { this.showEngineDiagnostics(); } })
+                }
+                .backgroundColor(Palette.surface(this.isDark))
+                .borderRadius(16)
+                .margin({ left: 20, right: 20, bottom: 18 })
+
+                  this.GroupTitle('影片信息')
+                Column() {
+                  this.SettingToggleRow({ label: '联网获取扩展信息', subtitle: '关闭后只显示解析到的内容', isOn: this.metaFetchEnabled,
+                    onChange: (v: boolean): void => { this.metaFetchEnabled = v; this.saveMetaToggle(KEY_META_FETCH, v); } })
+                  this.RowDivider()
+                  this.SettingToggleRow({ label: '豆瓣信息', subtitle: 'doubaninfo.com 中文主源', isOn: this.srcDoubaninfoEnabled,
+                    onChange: (v: boolean): void => { this.srcDoubaninfoEnabled = v; this.saveMetaToggle(KEY_SRC_DOUBANINFO, v); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '豆瓣信息 API Key', subtitle: 'doubaninfo.com 中文主源', value: this.metaKeyDisplay(this.doubaninfoKey), isPill: false, action: (): void => { this.openMetaKeyDialog('douban'); } })
+                  this.RowDivider()
+                  this.SettingToggleRow({ label: 'Bangumi', subtitle: '动画/剧集/三次元资料（免 Key）', isOn: this.srcBangumiEnabled,
+                    onChange: (v: boolean): void => { this.srcBangumiEnabled = v; this.saveMetaToggle(KEY_SRC_BANGUMI, v); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: 'Bangumi Access Token', subtitle: '可选，提高匿名调用限额', value: this.metaKeyDisplay(this.bangumiToken), isPill: false, action: (): void => { this.openMetaKeyDialog('bangumi'); } })
+                  this.RowDivider()
+                  this.SettingToggleRow({ label: 'TMDB', subtitle: '图片/演员/预告/相似作品', isOn: this.srcTmdbEnabled,
+                    onChange: (v: boolean): void => { this.srcTmdbEnabled = v; this.saveMetaToggle(KEY_SRC_TMDB, v); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: 'TMDB API Key', subtitle: '图片/演员/预告/相似作品', value: this.metaKeyDisplay(this.tmdbKey), isPill: false, action: (): void => { this.openMetaKeyDialog('tmdb'); } })
+                  this.RowDivider()
+                  this.SettingToggleRow({ label: 'OMDb', subtitle: 'IMDb/烂番茄/Metacritic 评分', isOn: this.srcOmdbEnabled,
+                    onChange: (v: boolean): void => { this.srcOmdbEnabled = v; this.saveMetaToggle(KEY_SRC_OMDB, v); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: 'OMDb API Key', subtitle: 'IMDb/烂番茄/Metacritic 评分兜底', value: this.metaKeyDisplay(this.omdbKey), isPill: false, action: (): void => { this.openMetaKeyDialog('omdb'); } })
+                  this.RowDivider()
+                  this.SettingRow({ label: '网络可用性检测', subtitle: 'DoH 解析 + 延迟排序，记录最优域名', value: this.metaProbeRunning ? '检测中…' : '开始', isPill: false, action: (): void => { this.runMetaProbe().catch((): void => {}); } })
                 }
                 .backgroundColor(Palette.surface(this.isDark))
                 .borderRadius(16)
@@ -4977,71 +5032,17 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                  this.GroupTitle('画中画')
+                } else if (this.settingsTab === 3) {
+                  this.GroupTitle('网络代理')
                 Column() {
-                  this.SettingToggleRow({ label: '画中画播放', subtitle: '系统播放器退出播放页或回桌面时自动转为 PiP 继续播放', isOn: this.floatPlayEnabled, onChange: (v: boolean): void => { this.floatPlayEnabled = v; PreferencesUtil.putBool('float_play_enabled', v).catch((): void => {}); } })
-                }
-                .backgroundColor(Palette.surface(this.isDark))
-                .borderRadius(16)
-                .margin({ left: 20, right: 20, bottom: 18 })
-
-                } else if (this.settingsTab === 2) {
-                  this.GroupTitle('数据源')
-                Column() {
-                  this.SettingRow({ label: '配置地址', subtitle: '订阅配置的URL', value: this.getConfigUrlDisplay(), isPill: false, action: (): void => { this.openConfigUrlDialog(); } })
+                  this.SettingToggleRow({ label: 'GitHub 镜像加速', subtitle: '开启后 GitHub 请求优先走代理，失败自动回落直连（下载与猫源内部请求）', isOn: this.mirrorEnabled,
+                    onChange: (v: boolean): void => { this.mirrorEnabled = v; PreferencesUtil.putBool('mirror_enabled', v).then((): void => { resetHostBreakers(); getCatVodNodeRuntime().writeMirrorConfig(); }).catch((): void => {}); } })
                   this.RowDivider()
-                  this.SettingRow({ label: '直播地址', subtitle: '直播源URL', value: this.getLiveUrlDisplay(), isPill: false, action: (): void => { this.openLiveDialog(); } })
+                  this.SettingRow({ label: '镜像站点', subtitle: '一行一个代理/镜像地址，下载时依次优先尝试', value: this.mirrorSites.split('\n').filter((s: string): boolean => s.trim().length > 0).length + ' 个', isPill: false,
+                    action: (): void => { this.mirrorSitesInput = this.mirrorSites; this.showMirrorDialog = true; } })
                   this.RowDivider()
-                  this.SettingRow({ label: '线路切换', subtitle: '线路名称与检测结果，切换时确认是否重检', value: this.configLines.length > 0 ? this.configLines.length + '条' : '', isPill: false, action: (): void => { this.openHistoryDialog(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '源过滤', subtitle: this.getSourceFilterSubtitle(), value: this.filterNonVideo ? '已开启' : '未开启', isPill: false, action: (): void => { this.openSourceFilterDialog(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '空源过滤', subtitle: this.getEmptySourceSubtitle(), value: this.hideEmptySources ? '已开启' : '未开启', isPill: false, action: (): void => { this.openEmptySourceDialog(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '首页排序', subtitle: '自定义首页分类顺序', value: '点击配置', isPill: false, action: (): void => { this.openSortDialog(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '解析接口', subtitle: '播放解析线路', value: this.getCurrentParseName(), isPill: false, action: (): void => { this.openParseDialog(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '源状态', subtitle: '查看各源解析成功/失败记录', value: '', isPill: false, action: (): void => { this.openDiag(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '全源状态', subtitle: '列出每个源的解析结果与错误', value: '进入', isPill: false, action: (): void => { this.openStatus(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '源检测', subtitle: '跑一遍 home/category/detail/search', value: '开始', isPill: false, action: (): void => { this.openDiag(); this.runDiag(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '重置引擎缓存', subtitle: '解析全失败时清除 JVM 日志/规则缓存，需重启应用', value: '清除', isPill: false, action: (): void => { this.confirmClearEngineCaches(); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '引擎诊断', subtitle: '查看缓存文件大小与 JVM 日志尾部', value: '查看', isPill: false, action: (): void => { this.showEngineDiagnostics(); } })
-                }
-                .backgroundColor(Palette.surface(this.isDark))
-                .borderRadius(16)
-                .margin({ left: 20, right: 20, bottom: 18 })
-
-                  this.GroupTitle('影片信息')
-                Column() {
-                  this.SettingToggleRow({ label: '联网获取扩展信息', subtitle: '关闭后只显示解析到的内容', isOn: this.metaFetchEnabled,
-                    onChange: (v: boolean): void => { this.metaFetchEnabled = v; this.saveMetaToggle(KEY_META_FETCH, v); } })
-                  this.RowDivider()
-                  this.SettingToggleRow({ label: '豆瓣信息', subtitle: 'doubaninfo.com 中文主源', isOn: this.srcDoubaninfoEnabled,
-                    onChange: (v: boolean): void => { this.srcDoubaninfoEnabled = v; this.saveMetaToggle(KEY_SRC_DOUBANINFO, v); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '豆瓣信息 API Key', subtitle: 'doubaninfo.com 中文主源', value: this.metaKeyDisplay(this.doubaninfoKey), isPill: false, action: (): void => { this.openMetaKeyDialog('douban'); } })
-                  this.RowDivider()
-                  this.SettingToggleRow({ label: 'Bangumi', subtitle: '动画/剧集/三次元资料（免 Key）', isOn: this.srcBangumiEnabled,
-                    onChange: (v: boolean): void => { this.srcBangumiEnabled = v; this.saveMetaToggle(KEY_SRC_BANGUMI, v); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: 'Bangumi Access Token', subtitle: '可选，提高匿名调用限额', value: this.metaKeyDisplay(this.bangumiToken), isPill: false, action: (): void => { this.openMetaKeyDialog('bangumi'); } })
-                  this.RowDivider()
-                  this.SettingToggleRow({ label: 'TMDB', subtitle: '图片/演员/预告/相似作品', isOn: this.srcTmdbEnabled,
-                    onChange: (v: boolean): void => { this.srcTmdbEnabled = v; this.saveMetaToggle(KEY_SRC_TMDB, v); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: 'TMDB API Key', subtitle: '图片/演员/预告/相似作品', value: this.metaKeyDisplay(this.tmdbKey), isPill: false, action: (): void => { this.openMetaKeyDialog('tmdb'); } })
-                  this.RowDivider()
-                  this.SettingToggleRow({ label: 'OMDb', subtitle: 'IMDb/烂番茄/Metacritic 评分', isOn: this.srcOmdbEnabled,
-                    onChange: (v: boolean): void => { this.srcOmdbEnabled = v; this.saveMetaToggle(KEY_SRC_OMDB, v); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: 'OMDb API Key', subtitle: 'IMDb/烂番茄/Metacritic 评分兜底', value: this.metaKeyDisplay(this.omdbKey), isPill: false, action: (): void => { this.openMetaKeyDialog('omdb'); } })
-                  this.RowDivider()
-                  this.SettingRow({ label: '网络可用性检测', subtitle: 'DoH 解析 + 延迟排序，记录最优域名', value: this.metaProbeRunning ? '检测中…' : '开始', isPill: false, action: (): void => { this.runMetaProbe().catch((): void => {}); } })
+                  this.SettingRow({ label: '自动获取最佳节点', subtitle: this.ghProxyTestProgress.length > 0 ? this.ghProxyTestProgress : '测速内置加速节点，取延迟最短的 5 个写入镜像站点', value: this.ghProxyTesting ? '测速中…' : '开始', isPill: false,
+                    action: (): void => { if (!this.ghProxyTesting) this.autoDetectBestProxies().catch((): void => {}); } })
                 }
                 .backgroundColor(Palette.surface(this.isDark))
                 .borderRadius(16)
@@ -5059,9 +5060,9 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                } else if (this.settingsTab === 3) {
-                  BackupRestorePanel({ onRestored: () => { this.afterBackupRestore().catch((): void => {}); } })
                 } else if (this.settingsTab === 4) {
+                  BackupRestorePanel({ onRestored: () => { this.afterBackupRestore().catch((): void => {}); } })
+                } else if (this.settingsTab === 5) {
                   this.SponsorPanel()
                 } else {
                   this.AboutPanel()

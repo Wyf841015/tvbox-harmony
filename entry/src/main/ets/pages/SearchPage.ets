@@ -366,6 +366,27 @@ struct SearchPage {
       .opacity(0)
   }
 
+  @Builder
+  SourceChip(label: string, key: string) {
+    Text(label)
+      .fontSize(13)
+      .fontWeight(this.selectedSourceKey === key ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.selectedSourceKey === key ? $r('app.color.font_on_brand') : Palette.textPrimary(this.isDark))
+      .height(44)
+      .padding({ left: 14, right: 14 })
+      .borderRadius(22)
+      .backgroundColor(this.selectedSourceKey === key ? Palette.accent() : tintFor(GlassScene.FLOATING_PILL))
+      .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+      .accessibilityDescription(label)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .clickEffect({ level: ClickEffectLevel.LIGHT })
+      .onClick(() => {
+        // 与宽屏 SourceCell 一致：切换选中源后必须立即刷新 @State 数据集，LazyForEach 才会重绘
+        this.selectedSourceKey = key;
+        this.refreshFiltered();
+      })
+  }
+
   private narrowSourceKeys(): string[] {
     return [ALL_SOURCE_KEY].concat(this.visibleSourceKeys);
   }
@@ -410,16 +431,7 @@ struct SearchPage {
                 Scroll() {
                   Row({ space: 8 }) {
                     ForEach(this.narrowSourceKeys(), (key: string) => {
-                      Text(key === ALL_SOURCE_KEY ? '全部来源' : (this.sourceNames.get(key) ?? key))
-                        .fontSize(13)
-                        .fontColor(this.selectedSourceKey === key ? $r('app.color.font_on_brand') : Palette.textPrimary(this.isDark))
-                        .height(44)
-                        .padding({ left: 14, right: 14 })
-                        .borderRadius(22)
-                        .backgroundColor(this.selectedSourceKey === key ? Palette.accent() : tintFor(GlassScene.FLOATING_PILL))
-                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-                        .accessibilityRole(AccessibilityRoleType.BUTTON)
-                        .onClick(() => { this.selectedSourceKey = key; })
+                      this.SourceChip(key === ALL_SOURCE_KEY ? '全部来源' : (this.sourceNames.get(key) ?? key), key)
                     }, (key: string): string => 'src_chip_' + key)
                   }
                   .padding({ left: 12, right: 12 })
