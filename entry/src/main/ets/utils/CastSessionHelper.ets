@@ -5,7 +5,7 @@
 import { avSession } from '@kit.AVSessionKit';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { isUnsafePlaybackUrl } from './PlaybackUrlResolver';
+import { isLocalProxyUrl, isUnsafePlaybackUrl } from './PlaybackUrlResolver';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'CastSessionHelper';
@@ -135,9 +135,9 @@ export class CastSessionHelper {
 
   /** 更新媒体元数据（标题 + 封面 + 播放地址），投屏时使用 */
   async updateMetadata(title: string, mediaImage: string, subtitle: string, mediaUri: string): Promise<void> {
-    // 不把 base64 网盘令牌或超长伪直链下发给 DLNA/Cast+ 设备
-    if (mediaUri.length > 0 && isUnsafePlaybackUrl(mediaUri)) {
-      hilog.warn(DOMAIN, TAG, 'skip unsafe cast mediaUri len=%{public}d', mediaUri.length);
+    // 不把 base64 网盘令牌、超长伪直链或 127.0.0.1 本机代理下发给 DLNA/Cast+ 设备
+    if (mediaUri.length > 0 && (isUnsafePlaybackUrl(mediaUri) || isLocalProxyUrl(mediaUri))) {
+      hilog.warn(DOMAIN, TAG, 'skip unsafe or local cast mediaUri len=%{public}d', mediaUri.length);
       return;
     }
     const key: string = `${title}|${mediaImage}|${subtitle}|${mediaUri}`;

@@ -32,8 +32,11 @@ import { QuarkClient } from '../api/pan/QuarkClient';
 import { GuangYaClient } from '../api/pan/GuangYaClient';
 import { WopanClient } from '../api/pan/WopanClient';
 
-/** POSIX PATH_MAX 为 4096，留足余量；超过此长度的 URL 不再直接交给播放器 */
+/** POSIX PATH_MAX 为 4096，留足余量；超过此长度的远程非直链/超长地址不再直接交给播放器 */
 export const MAX_PLAYBACK_URL_LEN: number = 3072;
+/** 设备本机代理（如猫源运行时 127.0.0.1:18988 的夸克代理）会把原始网盘 URL 放在 query 中，
+ *  由本机 HTTP 服务消费而非作为文件路径，放宽到 8192 以容纳 4K 原画长令牌 */
+export const MAX_LOCAL_PROXY_URL_LEN: number = 8192;
 
 const TAG: string = 'PlaybackUrlResolver';
 const DOMAIN: number = 0x0001;
@@ -92,9 +95,16 @@ function asObject(v: Object | undefined): Record<string, Object> {
   return {};
 }
 
+/** 是否为本机 HTTP 代理地址（由设备自身消费，不会被播放器当成文件路径） */
+export function isLocalProxyUrl(url: string): boolean {
+  const s: string = url.trim();
+  return s.startsWith('http://127.0.0.1:') || s.startsWith('http://localhost:') || s.startsWith('http://[::1]:');
+}
+
 function isHttpUrl(url: string): boolean {
   const s: string = url.trim();
-  return (s.startsWith('http://') || s.startsWith('https://')) && s.length <= MAX_PLAYBACK_URL_LEN;
+  if (!s.startsWith('http://') && !s.startsWith('https://')) return false;
+  return s.length <= (isLocalProxyUrl(s) ? MAX_LOCAL_PROXY_URL_LEN : MAX_PLAYBACK_URL_LEN);
 }
 
 function isTokenObject(obj: Record<string, Object>): boolean {
@@ -146,9 +156,12 @@ export function decodePlaybackToken(rawUrl: string): Record<string, Object> | nu
   return null;
 }
 
-/** 同步检查：是否包含会被播放器当成文件名而报错的伪直链 / 超长地址 */
+/** 同步检查：是否包含会被播放器当成文件名而报错的伪直链 / 超长地址
+ *  本机代理 URL 由本机 HTTP 服务消费，按 MAX_LOCAL_PROXY_URL_LEN 判定 */
 export function isUnsafePlaybackUrl(url: string): boolean {
-  return decodePlaybackToken(url) !== null || url.trim().length > MAX_PLAYBACK_URL_LEN;
+  const s: string = url.trim();
+  if (decodePlaybackToken(s) !== null) return true;
+  return s.length > (isLocalProxyUrl(s) ? MAX_LOCAL_PROXY_URL_LEN : MAX_PLAYBACK_URL_LEN);
 }
 
 /** 播放地址过长时的统一可读提示 */
@@ -415,6 +428,10 @@ export async function resolvePlaybackUrl(
   rawUrl: string, baseHeaders?: Map<string, string>
 ): Promise<ResolvedPlaybackUrl> {
   const trimmed: string = rawUrl.trim();
+  // 本机代理地址（含猫源运行时的夸克原画长代理 URL）是合法 HTTP 端点，原样放行
+  if (isLocalProxyUrl(trimmed) && trimmed.length <= MAX_LOCAL_PROXY_URL_LEN) {
+    return { url: trimmed, headers: baseHeaders ?? new Map(), converted: false, label: '' };
+  }
   const token: Record<string, Object> | null = decodePlaybackToken(trimmed);
   if (token === null) {
     if (trimmed.length > MAX_PLAYBACK_URL_LEN) {
