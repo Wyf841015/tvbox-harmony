@@ -1,7 +1,7 @@
 # 鸿视（tvbox-harmony）交接手册（权威版）
 
 > **接手第一件事**：先读本文件全文，再读 `docs/DEV-EXPERIENCE.md`（踩坑与经验），按需要查 `README.md`（产品说明）与 `docs/`（历史审查存档）。
-> 本文件是当前唯一权威交接入口，快照时间 **2026-12-23 21:10 CST**（0.10.1 发布快照）。
+> 本文件是当前唯一权威交接入口，快照时间 **2026-12-25 16:00 CST**（0.11.0 发布快照）。
 >
 > ⚠️ `HANDOFF-STATE.md` / `HANDOFF-VERIFY.md` 是 **v0.8.0 时代的旧文档**（Linux 路径 `/vol3/...`、旧 SHA、旧版本号），
 > 已归档，**不要照它执行**。以本文件为准。
@@ -10,39 +10,31 @@
 
 ## 1. 项目速览
 
-| 项 | 当前值（2026-12-23 实测） |
+| 项 | 当前值（2026-12-25 实测） |
 |---|---|
 | 产品 | 鸿视，`com.wyf.tvbox`，ArkTS / HarmonyOS NEXT（API 26） |
-| 版本 | **0.10.1**（`versionCode=10010000`，`versionName=0.10.1`） |
+| 版本 | **0.11.0**（`versionCode=11000000`，`versionName=0.11.0`） |
 | 工程根 | `D:\HarmonyOS\Workspace\tvbox-harmony` |
 | 本地分支 | `main`，已追踪 `origin/main` |
 | 本地 HEAD | 以 `git log -1` 为准（本次发布提交含版本号与文档升级） |
 | 远端 | `https://github.com/Wyf841015/tvbox-harmony.git`（直连 + `http.sslBackend=schannel`） |
-| tag | `v0.10.1`（指向本次发布提交，推送后与 `origin/main` 一致） |
-| GitHub Release | `v0.10.1`，标题「鸿视 0.10.1（未签名 HAP）」，仅上传未签名 HAP `com.wyf.tvbox-0.10.1-YYYYMMDD-HHMM-unsigned.hap`（以 Release 页面实际资产为准） |
+| tag | `v0.11.0`（指向本次发布提交，推送后与 `origin/main` 一致） |
+| GitHub Release | `v0.11.0`，标题「鸿视 0.11.0（未签名 HAP）」，仅上传未签名 HAP `com.wyf.tvbox-0.11.0-YYYYMMDD-HHMM-unsigned.hap`（以 Release 页面实际资产为准） |
 | 编译状态 | 后台 `--no-daemon` 编译 `BUILD SUCCESSFUL`，0 ERROR；signed / unsigned HAP 均产出 |
 | 真机 | 有线连接，device id `4DT0224C18033421` |
 | 工作区 | 干净（`git status` 无输出）；`origin/main` 与本地 HEAD 一致 |
 
-**一句话**：0.10.1 发布，汇总 0.10.0 后全部改动；默认播放器为 mpv，新增网盘并发加速、配置线路管理、双播放器手势与统一源站策略控制面，修复 Release 运行态、mpv 小窗后台残留与加载图标等问题。
+**一句话**：0.11.0 发布，汇总 0.10.1 后全部改动；海阔（Hiker）规则引擎正式支持并作为独立线路接入，新增冷启动内存压力提醒，修复双播放器锁屏按钮常驻与海阔规则解析/播放链路。
 
-### 1.1 0.10.1 包含的改动（自 0.10.0 起，本版已发布）
+### 1.1 0.11.0 包含的改动（自 0.10.1 起，本版已发布）
 
-- `cc5e506` / `e43883a` / `c837d7b`：mpv 硬解改 `ohcodec` + `mpv_hwdec_manual`；`change-list http-header-fields set` 绕开 `Media.httpHeaders` 编码缺陷；渲染瞬时错误容错；Release 混淆保留 NAPI 导出名与 `libdexvm_bridge.so` 打包修复，恢复 Node/Python/JVM 全源检测。
-- 配置线路管理：新增 `ConfigLineStore.ets`（`config_lines_v1` / `config_line_scan_records_v1`，兼容旧 `config_history` 与 `config_history_names`）；线路仅保存 `url/name`（去掉无法准确判定的类型）；配置地址时弹窗为单仓/多仓逐条命名并与已存线路自动去重；每条线路独立保存检测结果，切换时无记录直接检测、有记录提示上次检测时间并让用户选择「不检测」回放历史或「重新检测」清记录重检（超过 3 天追加建议）；设置页支持编辑线路名称；`AppReset` 同步纳入新键。
-- 真机已验证单仓命名与去重、线路列表去类型显示；多仓命名弹窗未做最终真机确认，后续可补测。
-- mpv 缓存策略 v2（`MpvPlayerHolder.ets` `tvbox-mpv-conf: 2` + `MpvPlayerPage.ets` 缓冲遮罩去抖）：针对「MPV 总是卡缓存，没有 AVPlayer 缓存快」，把 v1 过激的首帧优先参数放宽为预读优先 —— `demuxer-max-bytes` 64MiB→256MiB、`demuxer-max-back-bytes` 32MiB→64MiB（前向可用 192MiB）、`demuxer-readahead-secs` 6→20、新增 `demuxer-hysteresis-secs=20` 与 `cache-pause-wait=2` 抗抖动；`demuxer-lavf-probesize` 256KB→2MiB、`analyzeduration` 0.4→1、`probe-info` 恢复 `auto`，避免大码率容器识别不足引发中途重探。`verifyTuning()` 回读项由 7 项扩到 13 项并自愈；缓冲遮罩起播 warmup 3s→5s、常规阈值 450ms→800ms。后台 `--no-daemon` 编译 0 ERROR；真机确认 13 项参数全部回读一致（无自愈），同一「快映|4K / 夸克原画」4K 原画首帧从 v1 的 7982ms 降至 3382ms / 3322ms（两次独立测量），画面与音轨正常。同资源切系统 AVPlayer 对照：AVPlayer 下载码率约 6.3–7.8 Mbps 且同样在播放 8 秒后触发 `BUFFERING_START`，说明当前 10.7GB 4K 原画在真机网络下两个内核都会周期性缓冲；mpv 瞬时吞吐低于 AVPlayer，若要进一步逼近需评估本地代理多线程分块预取（较大改造，尚未实施）。
-- 统一播放地址规范化（快映|4K / 夸克原画 base64 token 修复）：新增 `PlaybackUrlResolver.ets`，识别 base64 JSON 网盘播放令牌并按 `providerId` 换取真实 HTTP(S) 直链（夸克/UC 优先 `rich_text/preview`，回退 `video/preview` 多通道与已登录 Cookie `/file/download`；其他网盘委托对应 `PanClient`）；`MAX_PLAYBACK_URL_LEN=3072` 拦截超长伪直链并给可读错误，避免 mpv `Filename too long`。接入 `SourceViewModel.getPlayContentRaw()`、`MpvPlayerPage.openMedia()`、`PlayerPage.loadPlayUrl()/applyPanItem()/startPlayback()`、`PanResolver`、`VideoParseRulerManager` 与各 Spider 嗅探旁路、`DetailPage` 下载解析、`CastSessionHelper` 投屏元数据、`PlayerErrorUtil` 错误文案与缓存清理；后台 `--no-daemon` 编译 0 ERROR；本地提交 `a2fd754`（含 HANDOFF 更新）。真机已验证：夸克原画 token 成功换链为 `dl-c-zb-u.drive.quark.cn` 直链，mpv 播 3840×1608 4K H.265/OHCodec 首帧正常出图、音轨 2 / 字幕 1、时长 1:50:11，无 `Filename too long`；重启应用首页加载 96 源无异常。
-- 其他网盘长 token 加固（`PlaybackUrlResolver.ets`）：`decodePlaybackToken()` 原始令牌上限 16384→32768；`isTokenObject()` 不再强制顶层 `providerId`，兼容 `shareId+fileId`、`pickCode`、`fidToken/stoken` 等组合；支持嵌套令牌（顶层仅 `playToken/token` 字符串、内层 JSON 含 provider 与分享字段）；`findNestedUrl()` 扩展 `aliyuncs.com/alipan.com/baidu.com/115.com/guangyapan.com/pan.wo.cn` CDN 域名；`resolveOtherProvider()` 扩展阿里/百度/115/光鸭/我盘别名与错误提示。静态审查确认 `PanResolver` 将 base64 令牌统一转交 `resolvePlaybackUrl()`，其他网盘无绕过路径。
-- 网盘并发加速（4 路 Range 预取）：新增 `PanBoostProxy.ets`（端口 `9981`，仅绑定 `127.0.0.1`，可在 `:mpv` 进程加载、不触碰 JVM），`BOOST_CONCURRENCY=4`、`BLOCK_SIZE=2MiB`、`MAX_PENDING_BLOCKS=8`，顺序输出缓存 + 流式发送 + 首块成功后才发响应头，首块前失败回退单连接。`MpvPlayerPage.openMedia()` 对支持 Range 的网盘 CDN 直链启用 `http://127.0.0.1:9981/boost?id=...`；`LocalProxyServer`（9979）`/pan?id=` 同步接入 `streamPanRange()`（与主进程 `/proxy?`、JVM 桥互不干扰）；设置页新增 `pan_boost_enabled`「网盘并发加速」默认开启。CDN 实测单连接约 1.06–1.11 MB/s，4 路 2.62–3.64 MB/s（2.5–3.3x），6 路 2.96 MB/s、8 路 2.14 MB/s，4 路为最佳点。真机日志确认 `boost proxy listening on 127.0.0.1:9981`、`pan boost enabled`、夸克原画 `stream range=3597479677-11499999792/11499999793 blocks=3769 sent=130023647 fallback=false`（约 3.02 MB/s），无回退；seek/关闭产生的 `send failed at block N` 属客户端中止连接的正常告警。
-- 双播放器竖屏底部按钮：`MpvPlayerPage.ets` 与 `PlayerPage.ets` 均将「音效」「信息」从 `if (isWide(this.bp))` 移到通用区域，竖屏底部显示「重播 / 选集 / 倍速 / 音效 / 信息」且横向 Scroll 不溢出；真机已分别验证 mpv 与 AVPlayer 竖屏。
-- mpv 播放截图修复与用户可见目录保存：`takeScreenshot()` 改为 `command(['screenshot-to-file', ...])` + 200ms 轮询至多 3500ms（修复 4K PNG 编码超过 250ms 被误判失败）；`captureAndDetectCrop()` 增加 `!this.hasStarted` 守卫，消除首帧前 PiP 裁切截图 `Taking screenshot failed` 噪声；播放信息面板增加「画面截图」「含字幕截图」「最近截图」与预览（预览层 `zIndex(1200)`、不透明背景、打开时关闭信息面板并释放 PixelMap）。按用户要求截图不再留在应用私有目录：先落沙箱临时 PNG，随后通过 `photoAccessHelper.showAssetsCreationDialog()` 弹窗授权写入用户可见相册（不申请受限权限 `WRITE_IMAGEVIDEO`），成功后删除沙箱副本，取消则保留沙箱副本供应用内查看。真机端到端验证通过：系统弹窗「允许"鸿视"保存 1 张图片？」→ 允许 → 日志 `screenshot saved to gallery file://media/Photo/.../鸿视截图_20261223_120825.png`，用户可见。注意：公开 API 不能强制写入系统「截图」相册目录，由系统弹窗决定保存位置。AVPlayer 页面目前仍未实现截图能力。
-- 双播放器屏幕左右滑动快进快退（`4416b12`）：`MpvPlayerPage.ets` 补齐水平滑动 seek（`panAxis: 'h'` 锁定、整屏宽度映射全片时长、实时 HUD 与进度预览），`GestureGroup` 改 `GestureMode.Parallel`；`PlayerPage.ets` 加固长按 2x 与滑动互斥（滑动/长按时先结束对方），两页滑动结束 300ms 内忽略单击。真机验证 mpv 右滑/左滑 `commitSeek` 与 HUD、纵向亮度、AVPlayer `SeekTo` 与单击控制栏全部正确，用户确认「都是正确的」。
-- 源解析 P0 优化（`b7ee268`）：统一 `ApiConfig.withSpider(sourceKey, ...)` 与 `KeyedMutex('spider:' + key)` 串行屏障，降低首屏与全源检测并发争抢。
-- 源解析 P1 优化（`4a0f0f2`）：`DataCache.ets` 磁盘索引延迟合并落盘（1.5s debounce / 16 次强制写）、512KB 单条上限、90s detail 短 TTL + stale-while-revalidate，`EntryAbility.onBackground()` 调 `DataCache.flush()`；`SourceViewModel.ets` 抽出 `fetchDetailOnce()` 统一前台与后台 SWR 详情超时；`SearchCapacity.ets` 新增 `engineWeightForApi()/weightedSortKeys()/WeightedSlotPool`，重引擎源占 2 槽；`JsSpider.ets` 新增引擎/站点/ESM 脚本 URL 指纹磁盘缓存（`engine_cache_v1`，4MiB 上限，修复 `let code` 编译错误）；`CspSpider.ets` 按 jar 哈希共享解压目录 + `.done` + `KeyedMutex`；`JvmSpider.clearJvmCaches(true)` 在配置切换时保留仍存在 jar 的 `guardWarmed`；`qjs_napi.cpp` DNS single-flight 跟随者 2.5s 等待上限、TLS 握手收紧与客户端会话复用。后台 `--no-daemon` 编译 0 ERROR。
-- 统一源站请求策略阶段 1（`4f3d0e8`，仅控制面）：新增 `SourceNetPolicy.ets` 集中 GitHub 镜像配置/候选生成、镜像主机连续失败 3 次熔断 120s、源站主机仅观测不阻断、检测期状态与 `policySummary()`；`HttpUtil.ets` 委托策略层并保留 `isGithubUrl/getMirrorSites/downloadCandidates` 同名导出，竞速与串行回退均记录结果并跳过熔断镜像节点；新增 `mirror_race_for_all` 可选开关（默认关闭，保持原串行回退行为）；`SettingsPage.ets` 在主动全源检测、镜像配置/开关变更时清空熔断，检测期同步 `setDetectMode` 并打印策略摘要。仅控制面，不改传输层与 JVM/Python/Node 内部网络栈。后台 `--no-daemon` 编译 0 ERROR；真机安装后 98 源全源检测完成（59 成功 / 39 失败），日志 `source net policy: mirrorCooling=0 originFails=0`，无策略异常与崩溃。
-- 后续阶段（仅评估路线，未授权实施）：阶段 2 native C++ 代理模块先接 ArkTS `HttpUtil` + QuickJS；阶段 3 条件接 CPython/Node；JVM/Guard（含外部 `libdexvm_bridge.so`）默认排除，仅实验开关。播放链路 `PanBoostProxy`(9981) 与 `LocalProxyServer`(9979) 必须排除在通用源代理之外。
-
+- 海阔（Hiker）规则引擎正式支持：JVM 内嵌 Rhino 安全沙箱（类白名单、指令预算可配置、默认 600M、规则脚本超时 20s）、100 项 API 覆盖矩阵、17 类导入协议与规则合集、云口令（含两行式）批量导入去重、配置地址源类型选择与独立线路 `hiker:<key>`、首页源菜单切换海阔线路、运行环境标签「JVM · 海阔」；规则内 UI 分类/下拉筛选接入 TVBox filters、顶栏「分类」下钻真实分类；受控 Java 兼容层（Packages/java 大字节/流式 HTTP/AES/RSA/受控文件/GZIP）与受控媒体流式下载落盘；红果短剧/剧场、河豚4K、275听书等规则解析与播放链路修复。
+- 内存压力提醒（`4a786e2`、`29e415e`）：`MemoryGuard` 冷启动检查 `/proc/meminfo`（native 优先，`sysinfo` 兜底），压力高时在 JVM/mpv 加载前弹窗；新增启动内存门（`close/open/waitMemoryGate`）保证检查与原生加载严格串行；阈值 sysinfo 0.08→0.05；读取失败 fail-open；不新增权限。
+- 播放器与体验：双播放器锁屏后锁屏按钮 5 秒自动隐藏、点屏幕重现解锁按钮（`a987baf`）；mpv 超大选集列表落盘传递避免 Want parcel 超限（`4baf425`）。
+- 设置与首页：线路切换类型 TAB + 搜索过滤；删除线路即时刷新、仅保留视频/音频类海阔线路；赞助二维码全屏放大；备份仅保留最近 20 个文件；豆瓣推荐点击进入跨源搜索。
+- 全源检测性能：并发按机型性能分级、快慢两轮隔离长尾源、同源分类补测预算收紧。
+- 真机已复验：内存提醒正常态/告警路径、红果短剧导入与首页、红果剧场分类过滤（`docs/hiker/validation-record.md` §8.30）；未真机复验：锁屏按钮自动隐藏（`a987baf`）、内存提醒首次安装/fail-open 场景。
+- 发布：`v0.11.0`（`versionCode=11000000`），tag 与 GitHub Release 见下表。
 
 ---
 
@@ -153,7 +145,7 @@ HDC="/d/HarmonyOS/DevEcoStudio/sdk/default/openharmony/toolchains/hdc.exe"
 5. **TLS 推送失败**：已设本地 `http.sslBackend=schannel`；若仍失败可临时用 gh-proxy 克隆/推送。
 6. **git 历史**：早已不是无父提交，本地 `main` 已追踪 `origin/main`，**直接 `git push` 即可，无需隔离目录**。
 7. **tag 与分支**：发布 tag（`v0.10.1`）与 `origin/main` 指向同一发布提交；若移动 tag 需 `git tag -d vX.Y.Z && git tag -a vX.Y.Z -m "..." && git push --force origin vX.Y.Z`。
-8. **测试基线**：`node --test scripts/parse-tests/*.test.js` 当前 26/26 通过（`diagnostic.test.js` 的历史漂移已随实现修正，不要改松断言）。
+8. **测试基线**：`node --test scripts/parse-tests/*.test.js` 当前 27/28 通过（`download-validate.test.js` 存在既有历史断言失败，见 `docs/hiker/validation-record.md` §8.26，不要改松断言）。
 9. **协作节奏**：用户常用单字「继续/已操作」推进；同一 bug 类连续 3 次修补无效就换方案；改动后立即 commit、编译、安装验证。
 10. **ArkUI 高频坑**（详见 `docs/DEV-EXPERIENCE.md`）：
     - `ForEach` key 必须包含影响子组件渲染的状态（如选中态），否则 UI 不刷新；
@@ -228,10 +220,10 @@ fix: 修复猫源切 TVBox 时配置销毁竞态闪退
 
 `AppScope/app.json5`：
 ```json5
-"versionCode": 10010000,  // 0.10.1 示例：主版本*10000000 + 次版本*1000000 + 补丁*10000
-"versionName": "0.10.1",
+"versionCode": 11000000,  // 0.11.0 示例：主版本*10000000 + 次版本*1000000 + 补丁*10000
+"versionName": "0.11.0",
 ```
-命名规则：`X.Y.Z` → `versionCode = X*10000000 + Y*1000000 + Z*10000`（0.9.0 = 9000000，0.10.0 = 10000000，0.10.1 = 10010000）。
+命名规则：`X.Y.Z` → `versionCode = X*10000000 + Y*1000000 + Z*10000`（0.9.0 = 9000000，0.10.0 = 10000000，0.10.1 = 10010000，0.11.0 = 11000000）。
 
 ### 6.3 写三处更新说明（保持一致）
 
@@ -288,7 +280,8 @@ TOKEN=$(printf "protocol=https\nhost=github.com\n" | git credential fill 2>/dev/
 
 | 文档 | 状态 |
 |---|---|
-| `HANDOFF.md`（本文） | ✅ 当前权威交接入口，2026-12-23 21:10（0.10.1） |
+| `HANDOFF.md`（本文） | ✅ 当前权威交接入口，2026-12-25 16:00（0.11.0） |
+| `docs/hiker/validation-record.md` | ✅ 海阔规则逐项验证记录（§8.1–§8.30，含真机复验） |
 | `AGENTS.md` | ✅ Agent 接手入口，指向本文件与经验文档 |
 | `docs/DEV-EXPERIENCE.md` | ✅ 开发经验与踩坑记录（编译/真机/运行时/缓存/ArkUI/播放器） |
 | `HANDOFF-STATE.md` / `HANDOFF-VERIFY.md` | ⚠️ v0.8.0 旧文档，已归档，勿照做 |
