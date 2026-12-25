@@ -51,7 +51,7 @@ export struct PlayerErrorState {
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.font_on_brand'))
-          .backgroundColor(Palette.accent())
+          .backgroundColor(Palette.accentFill())
           .borderRadius(24)
           .width(200)
           .height(48)

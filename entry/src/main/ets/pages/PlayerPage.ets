@@ -4476,7 +4476,7 @@ struct PlayerPage {
                       Button('继续播放')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .backgroundColor(Palette.accent())
+                        .backgroundColor(Palette.accentFill())
                         .borderRadius(8)
                         .layoutWeight(1)
                         .margin({ left: 12 })
@@ -4539,7 +4539,7 @@ struct PlayerPage {
                   style: SliderStyle.OutSet
                 })
                   .width('100%')
-                  .selectedColor(Palette.accent())
+                  .selectedColor(Palette.accentFill())
                   .trackColor($r('app.color.media_border'))
                   .onChange((value: number, mode: SliderChangeMode): void => {
                     if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.End) {

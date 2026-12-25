@@ -3133,7 +3133,7 @@ struct MpvPlayerPage {
                 .fontColor($r('app.color.media_text'))
                 .padding({ left: 28, right: 28, top: 10, bottom: 10 })
                 .borderRadius(8)
-                .backgroundColor($r('app.color.brand'))
+                .backgroundColor(Palette.accentFill())
                 .onClick(() => this.openInputUrl())
             }
             .width('100%')
@@ -3958,7 +3958,7 @@ struct MpvPlayerPage {
                       style: SliderStyle.OutSet
                     })
                       .layoutWeight(1)
-                      .selectedColor(Palette.accent())
+                      .selectedColor(Palette.accentFill())
                       .trackColor($r('app.color.media_border'))
                       .onChange((value: number, mode: SliderChangeMode): void => {
                         if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.End) {
@@ -3999,7 +3999,7 @@ struct MpvPlayerPage {
                 }
                 .width('100%').justifyContent(FlexAlign.SpaceBetween)
                 Slider({ value: this.audioDelaySec, min: -5, max: 5, step: 0.1, style: SliderStyle.OutSet })
-                  .width('100%').selectedColor(Palette.accent()).trackColor($r('app.color.media_border'))
+                  .width('100%').selectedColor(Palette.accentFill()).trackColor($r('app.color.media_border'))
                   .onChange((value: number, mode: SliderChangeMode): void => {
                     if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.End) { this.setAudioDelay(value); }
                   })
@@ -4022,7 +4022,7 @@ struct MpvPlayerPage {
                 }
                 .width('100%').justifyContent(FlexAlign.SpaceBetween)
                 Slider({ value: this.subDelaySec, min: -5, max: 5, step: 0.1, style: SliderStyle.OutSet })
-                  .width('100%').selectedColor(Palette.accent()).trackColor($r('app.color.media_border'))
+                  .width('100%').selectedColor(Palette.accentFill()).trackColor($r('app.color.media_border'))
                   .onChange((value: number, mode: SliderChangeMode): void => {
                     if (mode === SliderChangeMode.Moving || mode === SliderChangeMode.End) { this.setSubDelay(value); }
                   })

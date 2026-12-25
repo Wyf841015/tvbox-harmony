@@ -1207,7 +1207,7 @@ struct DetailPage {
           .fontSize(12)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.font_on_brand'))
-          .backgroundColor(Palette.accent())
+          .backgroundColor(Palette.accentFill())
           .width(18)
           .height(18)
           .borderRadius(999)
@@ -1500,7 +1500,7 @@ struct DetailPage {
       Text('立即播放')
         .fontSize(this.breakpoint === BP_SM ? 16 : 20)
         .fontColor($r('app.color.font_on_brand'))
-        .backgroundColor(Palette.accent())
+        .backgroundColor(Palette.accentFill())
         .borderRadius(8)
         .layoutWeight(1)
         .height(40)
@@ -1920,7 +1920,7 @@ struct DetailPage {
       }
       .height(42)
       .padding({ left: 18, right: 18 })
-      .backgroundColor(Palette.accent())
+      .backgroundColor(Palette.accentFill())
       .borderRadius(21)
       .stateStyles({ pressed: { opacity: 0.7 } })
       .onClick(() => {
@@ -1944,7 +1944,7 @@ struct DetailPage {
       }
       .height(42)
       .padding({ left: 18, right: 18 })
-      .backgroundColor(Palette.accent())
+      .backgroundColor(Palette.accentFill())
       .borderRadius(21)
       .stateStyles({ pressed: { opacity: 0.7 } })
       .onClick(() => {
@@ -1962,7 +1962,7 @@ struct DetailPage {
       }
       .height(42)
       .padding({ left: 18, right: 18 })
-      .backgroundColor(Palette.accent())
+      .backgroundColor(Palette.accentFill())
       .borderRadius(21)
       .stateStyles({ pressed: { opacity: 0.7 } })
       .onClick(() => { this.downloadCurrentVideo().catch((): void => {}); })
@@ -2482,7 +2482,7 @@ struct DetailPage {
           Button('跨源搜索可播版本')
             .fontSize(DS.bodyFont(this.breakpoint))
             .fontColor($r('app.color.font_on_brand'))
-            .backgroundColor(Palette.accent())
+            .backgroundColor(Palette.accentFill())
             .borderRadius(8)
             .height(40)
             .padding({ left: 20, right: 20 })
@@ -2831,7 +2831,7 @@ struct DetailPage {
                   .height(44)
                   .fontSize(16)
                   .fontColor($r('app.color.font_on_brand'))
-                  .backgroundColor(Palette.accent())
+                  .backgroundColor(Palette.accentFill())
                   .borderRadius(8)
                   .onClick(() => { this.chooseCurrentEpisode(); })
                 Button('全部 ' + String(this.pendingDownloadSeries.length) + ' 集')

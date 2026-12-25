@@ -69,8 +69,10 @@ export class Palette {
   static textSecondary(isDark: boolean): Resource { return $r('app.color.font_secondary'); }
   /** 更弱文字/箭头 */
   static textTertiary(isDark: boolean): Resource { return $r('app.color.font_tertiary'); }
-  /** 强调色（品牌蓝，规范 brand） */
+  /** 强调色（品牌蓝，规范 brand，用于文字/图标/指示条） */
   static accent(): Resource { return $r('app.color.brand'); }
+  /** 实心强调底色（与 font_on_brand 白字配对，满足 WCAG AA 4.5:1） */
+  static accentFill(): Resource { return $r('app.color.brand_fill'); }
   /** 顶部栏背景 */
   static topBar(isDark: boolean): Resource { return $r('app.color.top_bar'); }
   /** 悬浮玻璃背景 */

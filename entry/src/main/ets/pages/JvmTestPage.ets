@@ -265,6 +265,8 @@ struct JvmTestPage {
             .fontSize(14).fontColor($r('app.color.font_secondary')).margin({ bottom: 20 })
 
           Button('⓪ 探测 RWX + 运行模式（先测这个）')
+            .accessibilityDescription('⓪ 探测 RWX + 运行模式（先测这个）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
               try {
@@ -277,14 +279,20 @@ struct JvmTestPage {
             })
 
           Button('① 启动 JVM + 跑花卷 home（JIT 优先）')
+            .accessibilityDescription('① 启动 JVM + 跑花卷 home（JIT 优先）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.runTest(0))
 
           Button('② 强制 -Xint（仅诊断，不改启动流程）')
+            .accessibilityDescription('② 强制 -Xint（仅诊断，不改启动流程）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.runTest(1))
 
           Button('③ 读 JVM 启动/致命日志 (vfprintf/hs_err)')
+            .accessibilityDescription('③ 读 JVM 启动/致命日志 (vfprintf/hs_err)')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
               try { this.result = 'JVM 致命/启动日志（读取 jvm_vfprintf.log，回退 jvm_boot.log；非 hs_err_pid 文件）:\n' + jvm.readCrashLog(); }
@@ -292,6 +300,8 @@ struct JvmTestPage {
             })
 
           Button('④ 列出已加载 .so (诊断依赖)')
+            .accessibilityDescription('④ 列出已加载 .so (诊断依赖)')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
               try { this.result = '已加载 .so: ' + jvm.diagSoList(); }
@@ -299,18 +309,24 @@ struct JvmTestPage {
             })
 
           Button('⑤ 探测 JRE 文件可读性 (modules/libjvm)')
+            .accessibilityDescription('⑤ 探测 JRE 文件可读性 (modules/libjvm)')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
               this.result = 'JRE 真实路径探测:\n' + this.probeRealJre();
             })
 
           Button('⑥ jar 缓存诊断（jar → dex → Go 转换产物）')
+            .accessibilityDescription('⑥ jar 缓存诊断（jar → dex → Go 转换产物）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
               this.result = this.probeJarCache();
             })
 
           Button('⑦ Go dex2jar 自测（用已缓存 classes.dex）')
+            .accessibilityDescription('⑦ Go dex2jar 自测（用已缓存 classes.dex）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.testGoDex2Jar())
 
@@ -329,18 +345,24 @@ struct JvmTestPage {
 
           Row() {
             Button(this.lightMode ? '🌙 深色' : '☀️ 浅色')
-              .fontSize(12).height(36).layoutWeight(1)
-              .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+              .fontSize(12).height(44).layoutWeight(1)
+              .accessibilityDescription('切换深浅色')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
               .margin({ right: 6 })
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => { this.lightMode = !this.lightMode; })
             Button('📋 复制结果')
-              .fontSize(12).height(36).layoutWeight(1)
-              .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+              .fontSize(12).height(44).layoutWeight(1)
+              .accessibilityDescription('📋 复制结果')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
               .margin({ right: 6 })
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.copyResult())
             Button('📤 导出诊断')
-              .fontSize(12).height(36).layoutWeight(1)
-              .responseRegion({ x: 0, y: -4, width: '100%', height: 44 })
+              .fontSize(12).height(44).layoutWeight(1)
+              .accessibilityDescription('📤 导出诊断')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.exportDiag())
           }
           .width('100%').margin({ top: 8 })

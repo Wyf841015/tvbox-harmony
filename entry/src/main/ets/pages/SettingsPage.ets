@@ -150,13 +150,15 @@ const TAG: string = 'SettingsPage';
 /** 设置页标签顺序：通用 / 播放 / 播放源 / 拓展 / 网络 / 备份 / 赞助 / 调试 / 关于 */
 const SETTINGS_TABS: string[] = ['通用', '播放', '播放源', '拓展', '网络', '备份', '赞助', '调试', '关于'];
 const SETTINGS_TAB_MAX: number = SETTINGS_TABS.length - 1;
+/** 顶部标签两端等量占位，使首/末标签也能严格居中 */
+const SETTINGS_TAB_PAD: number = 2;
 
 @Extend(Button)
 function btnPrimarySettings(bp: Breakpoint) {
   .fontSize(DS.smallFont(bp))
   .fontWeight(FontWeight.Medium)
   .fontColor($r('app.color.font_on_brand'))
-  .backgroundColor(Palette.accent())
+  .backgroundColor(Palette.accentFill())
   .borderRadius(10)
   .height(40)
 }
@@ -2609,17 +2611,21 @@ struct SettingsPage {
         .backgroundColor($r('app.color.comp_background_chip'))
         .borderRadius(16)
       } else {
-        Text(p.value)
-          .fontSize(DS.smallFont(this.bp))
-          .fontColor(Palette.textSecondary(this.isDark))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: isWide(this.bp) ? 260 : 150 })
-          .margin({ right: 6 })
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(16)
-          .fontColor([Palette.textTertiary(this.isDark)])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        Row({ space: 6 }) {
+          Text(p.value)
+            .fontSize(DS.smallFont(this.bp))
+            .fontColor(Palette.textSecondary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .textAlign(TextAlign.End)
+            .layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(16)
+            .fontColor([Palette.textTertiary(this.isDark)])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width(isWide(this.bp) ? 260 : 150)
+        .justifyContent(FlexAlign.End)
       }
     }
     .width('100%')
@@ -2674,7 +2680,7 @@ struct SettingsPage {
 
       Toggle({ type: ToggleType.Switch, isOn: p.isOn })
         .systemMaterial(materialFor(GlassScene.FLOATING_PILL, this.materialRevision))
-        .selectedColor(Palette.accent())
+        .selectedColor(Palette.accentFill())
         .switchPointColor($r('app.color.font_on_brand'))
         .onChange((v: boolean): void => { p.onChange(v); })
     }
@@ -2682,6 +2688,9 @@ struct SettingsPage {
     .height(DS.settingRowHeight(this.bp))
     .padding({ left: 16, right: 16 })
     .alignItems(VerticalAlign.Center)
+    .clickEffect({ level: ClickEffectLevel.LIGHT })
+    .accessibilityDescription(p.label + '，当前：' + (p.isOn ? '已开启' : '已关闭'))
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
   }
 
   // 带下拉菜单选择的设置行（点击弹出选项）
@@ -2726,6 +2735,9 @@ struct SettingsPage {
     .height(DS.settingRowHeight(this.bp))
     .padding({ left: 16, right: 16 })
     .alignItems(VerticalAlign.Center)
+    .clickEffect({ level: ClickEffectLevel.LIGHT })
+    .accessibilityDescription(p.label + (p.value.length > 0 ? '，当前：' + p.value : ''))
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
   }
 
   /** 设置页左右滑动：跟手位移 + 松手动画切换 Tab */
@@ -2750,13 +2762,15 @@ struct SettingsPage {
   /** 顶部标签跟随内容切换，始终将当前标签滚动到居中位置 */
   private centerSettingsTab(index: number): void {
     try {
-      this.settingsTabScroller.scrollToIndex(index, true, ScrollAlign.CENTER);
+      this.settingsTabScroller.scrollToIndex(index + SETTINGS_TAB_PAD, true, ScrollAlign.CENTER);
     } catch (_e) {}
   }
 
   @Builder
   SettingsTabBar() {
     List({ space: 0, scroller: this.settingsTabScroller }) {
+      ListItem() { Column().width(76).height(48) }
+      ListItem() { Column().width(76).height(48) }
       ForEach(SETTINGS_TABS, (label: string, index: number) => {
         ListItem() {
           Column() {
@@ -2769,7 +2783,7 @@ struct SettingsPage {
               .width(index === this.settingsTab ? DS.indicatorWidth : 0)
               .height(DS.indicatorHeight)
               .borderRadius(DS.indicatorHeight / 2)
-              .backgroundColor(Palette.accent())
+              .backgroundColor(Palette.accentFill())
               .margin({ top: 6 })
           }
           .width(76)
@@ -2786,6 +2800,8 @@ struct SettingsPage {
           })
         }
       }, (label: string, index: number): string => 'settab_' + label)
+      ListItem() { Column().width(76).height(48) }
+      ListItem() { Column().width(76).height(48) }
     }
     .listDirection(Axis.Horizontal)
     .alignListItem(ListItemAlign.Center)
@@ -3813,7 +3829,7 @@ struct SettingsPage {
             .width(tab.key === this.lineSwitchTab ? DS.indicatorWidth : 0)
             .height(DS.indicatorHeight)
             .borderRadius(DS.indicatorHeight / 2)
-            .backgroundColor(Palette.accent())
+            .backgroundColor(Palette.accentFill())
             .margin({ top: 4 })
         }
         .layoutWeight(1)
@@ -4445,7 +4461,7 @@ struct SettingsPage {
         .height(56)
         .borderRadius(16)
         .alignContent(Alignment.Center)
-        .backgroundColor(Palette.accent())
+        .backgroundColor(Palette.accentFill())
 
         Column({ space: 4 }) {
           Text('鸿视')
@@ -4823,7 +4839,7 @@ struct SettingsPage {
     Row({ space: 12 }) {
       Checkbox({ name: title, group: 'clear_data_group' })
         .select(checked)
-        .selectedColor($r('app.color.brand'))
+        .selectedColor(Palette.accentFill())
         .width(22)
         .height(22)
         .onChange((value: boolean): void => { onChange(value); })
@@ -5845,7 +5861,7 @@ struct SettingsPage {
                       .layoutWeight(1)
                       Toggle({ type: ToggleType.Switch, isOn: this.inputFilterNonVideo })
                         .systemMaterial(materialFor(GlassScene.FLOATING_PILL, this.materialRevision))
-                        .selectedColor(Palette.accent())
+                        .selectedColor(Palette.accentFill())
                         .onChange((v: boolean): void => { this.inputFilterNonVideo = v; })
                     }
                     .width('100%')

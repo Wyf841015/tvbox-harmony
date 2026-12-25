@@ -1663,7 +1663,7 @@ struct LivePlayPage {
               Text('重试')
                 .fontSize(14)
                 .fontColor($r('app.color.media_text'))
-                .backgroundColor(Palette.accent())
+                .backgroundColor(Palette.accentFill())
                 .borderRadius(8)
                 .padding({ left: 24, right: 24, top: 10, bottom: 10 })
                 .margin({ top: 12 })
@@ -2122,7 +2122,7 @@ struct LivePlayPage {
                         .layoutWeight(1)
                       Toggle({ type: ToggleType.Switch, isOn: this.timeoutEnabled })
                         .systemMaterial(materialFor(GlassScene.FLOATING_PILL))
-                        .selectedColor(Palette.accent())
+                        .selectedColor(Palette.accentFill())
                         .onChange((isOn: boolean): void => { this.setTimeoutEnabled(isOn); })
                     }
                     .width('100%')

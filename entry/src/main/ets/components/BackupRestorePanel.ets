@@ -187,16 +187,25 @@ export struct BackupRestorePanel {
               Text(file.name).fontSize(12).fontColor(Palette.textSecondary(this.isDark))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
               Row({ space: 10 }) {
-                Text('恢复').fontSize(14).fontColor($r('app.color.font_on_brand')).backgroundColor(Palette.accent())
-                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16)
+                Text('恢复').fontSize(14).fontColor($r('app.color.font_on_brand')).backgroundColor(Palette.accentFill())
+                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16).height(36)
+                  .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+                  .accessibilityDescription('恢复备份 ' + file.name)
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick(() => { this.restoreSelected(file); })
                 Text('下载').fontSize(14).fontColor(Palette.accent())
-                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16)
+                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16).height(36)
+                  .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+                  .accessibilityDescription('下载备份 ' + file.name)
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick(() => { this.downloadSelected(file); })
                 Text('删除').fontSize(14).fontColor($r('app.color.danger'))
-                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16)
+                  .padding({ left: 14, right: 14, top: 6, bottom: 6 }).borderRadius(16).height(36)
+                  .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+                  .accessibilityDescription('删除备份 ' + file.name)
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
                   .onClick(() => { this.deleteSelected(file); })
               }.margin({ top: 8 })
@@ -346,8 +355,9 @@ export struct BackupRestorePanel {
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Toggle({ type: ToggleType.Switch, isOn: this.status.scheduleEnabled })
             .systemMaterial(materialFor(GlassScene.FLOATING_PILL))
-            .selectedColor(Palette.accent())
+            .selectedColor(Palette.accentFill())
             .switchPointColor($r('app.color.font_on_brand'))
+            .accessibilityDescription('定时备份，当前' + (this.status.scheduleEnabled ? '已开启' : '已关闭'))
             .onChange((v: boolean): void => {
               this.status = { scheduleEnabled: v, intervalHours: this.status.intervalHours, hour: this.status.hour, exitEnabled: this.status.exitEnabled, target: this.status.target, lastBackupAt: this.status.lastBackupAt };
               BackupService.setSchedule(v, this.status.intervalHours).catch((): void => {});
@@ -368,6 +378,9 @@ export struct BackupRestorePanel {
           .padding({ left: 14, right: 14, top: 7, bottom: 7 })
           .backgroundColor($r('app.color.comp_background_chip')).borderRadius(16)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+          .accessibilityDescription('备份时间，当前' + this.status.intervalHours + '小时')
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .bindMenu(this.buildMenuElements(
             this.intervalOptions.map((h: number): string => h + '小时'),
             this.status.intervalHours + '小时',
@@ -393,6 +406,9 @@ export struct BackupRestorePanel {
           .padding({ left: 14, right: 14, top: 7, bottom: 7 })
           .backgroundColor($r('app.color.comp_background_chip')).borderRadius(16)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+          .accessibilityDescription('备份目标，当前' + (this.status.target === 'local' ? '本地' : this.status.target === 'webdav' ? 'WebDAV' : '本地+WebDAV'))
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .bindMenu(this.buildMenuElements(
             ['本地', 'WebDAV', '本地+WebDAV'],
             this.status.target === 'local' ? '本地' : this.status.target === 'webdav' ? 'WebDAV' : '本地+WebDAV',
@@ -412,8 +428,9 @@ export struct BackupRestorePanel {
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Toggle({ type: ToggleType.Switch, isOn: this.status.exitEnabled })
             .systemMaterial(materialFor(GlassScene.FLOATING_PILL))
-            .selectedColor(Palette.accent())
+            .selectedColor(Palette.accentFill())
             .switchPointColor($r('app.color.font_on_brand'))
+            .accessibilityDescription('退出应用时备份，当前' + (this.status.exitEnabled ? '已开启' : '已关闭'))
             .onChange((v: boolean): void => {
               this.status = { scheduleEnabled: this.status.scheduleEnabled, intervalHours: this.status.intervalHours, hour: this.status.hour, exitEnabled: v, target: this.status.target, lastBackupAt: this.status.lastBackupAt };
               BackupService.setBackupOnExit(v).catch((): void => {});
@@ -434,6 +451,8 @@ export struct BackupRestorePanel {
           Text('备份').fontSize(14).fontColor(Palette.accent())
         }
         .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .accessibilityDescription('本地备份')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => { this.doLocalBackup(); })
 
         Row() {
@@ -444,6 +463,8 @@ export struct BackupRestorePanel {
           Text(this.localFiles.length + '个备份').fontSize(14).fontColor(Palette.accent())
         }
         .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .accessibilityDescription('本地还原')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => { this.openLocalDialog(); })
 
         Row() {
@@ -455,6 +476,8 @@ export struct BackupRestorePanel {
             .fontColor([Palette.textSecondary(this.isDark)])
         }
         .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .accessibilityDescription('从本地文件恢复')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => { this.restoreFromPickedFile(); })
       }
       .width('calc(100% - 40vp)').margin({ left: 20, right: 20 })
@@ -476,8 +499,11 @@ export struct BackupRestorePanel {
           .fontSize(14).fontColor(Palette.textPrimary(this.isDark)).margin({ top: 8 })
           .onChange((v: string): void => { this.wdDir = v; })
         Row() {
-          Text('保存设置').fontSize(14).fontColor($r('app.color.font_on_brand')).backgroundColor(Palette.accent())
-            .padding({ left: 14, right: 14, top: 7, bottom: 7 }).borderRadius(16)
+          Text('保存设置').fontSize(14).fontColor($r('app.color.font_on_brand')).backgroundColor(Palette.accentFill())
+            .padding({ left: 14, right: 14, top: 7, bottom: 7 }).borderRadius(16).height(36)
+            .responseRegion({ x: -2, y: -6, width: '100%', height: 48 })
+            .accessibilityDescription('保存 WebDAV 设置')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
             .onClick(() => { this.saveWebDavConfig().catch((): void => {}); })
         }.margin({ top: 12 })
       }
@@ -493,6 +519,8 @@ export struct BackupRestorePanel {
           Text('备份').fontSize(14).fontColor(Palette.accent())
         }
         .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .accessibilityDescription('WebDAV 备份')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => { this.doWebDavBackup(); })
 
         Row() {
@@ -503,6 +531,8 @@ export struct BackupRestorePanel {
           Text(this.webdavFiles.length + '个备份').fontSize(14).fontColor(Palette.accent())
         }
         .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .accessibilityDescription('WebDAV 还原')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .onClick(() => { this.openWebDavDialog(); })
       }
       .width('calc(100% - 40vp)').margin({ left: 20, top: 8, right: 20, bottom: 24 })

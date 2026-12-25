@@ -1708,7 +1708,7 @@ struct HomePage {
                 .width(DS.indicatorWidth)
                 .height(DS.indicatorHeight)
                 .borderRadius(DS.indicatorHeight / 2)
-                .backgroundColor(Palette.accent())
+                .backgroundColor(Palette.accentFill())
                 .margin({ top: 6 })
             } else {
               Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
@@ -1746,7 +1746,7 @@ struct HomePage {
                   .width(DS.indicatorWidth)
                   .height(DS.indicatorHeight)
                   .borderRadius(DS.indicatorHeight / 2)
-                  .backgroundColor(Palette.accent())
+                  .backgroundColor(Palette.accentFill())
                   .margin({ top: 6 })
               } else {
                 Row().width(DS.indicatorWidth).height(DS.indicatorHeight).margin({ top: 6 })
@@ -2172,7 +2172,7 @@ struct HomePage {
           .fontSize(DS.smallFont(this.bp))
           .fontWeight(FontWeight.Bold)
           .fontColor(Palette.textPrimary(this.isDark))
-          .backgroundColor(Palette.accent())
+          .backgroundColor(Palette.accentFill())
           .borderRadius(16)
           .padding({ left: 22, right: 22, top: 8, bottom: 8 })
           .onClick(() => { this.applyFilter(); })

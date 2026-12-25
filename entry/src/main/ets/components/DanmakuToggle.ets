@@ -23,7 +23,7 @@ export struct DanmakuToggle {
     .height(32)
     .borderRadius(16)
     .alignContent(Alignment.Center)
-    .backgroundColor(this.isOn ? Palette.accent() : $r('app.color.media_overlay'))
+    .backgroundColor(this.isOn ? Palette.accentFill() : $r('app.color.media_overlay'))
     .border({ width: 1, color: this.isOn ? Palette.accent() : $r('app.color.media_border_light') })
     .responseRegion({ x: -8, y: -8, width: 48, height: 48 })
     .accessibilityDescription(this.isOn ? '关闭弹幕' : '开启弹幕')

@@ -110,6 +110,7 @@ export struct TabBarItem {
     .alignItems(HorizontalAlign.Center)
     .backgroundColor(this.active ? $r('app.color.interactive_select') : Color.Transparent)
     .accessibilityDescription(this.label)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .stateStyles({ pressed: { opacity: 0.85 }, disabled: { opacity: 0.4 } })
     .shadow({ radius: this.active ? 14 : 0, color: $r('app.color.glass_sheen'), offsetX: 0, offsetY: 0 })
     .scale({ x: this.scaleValue, y: this.scaleValue })

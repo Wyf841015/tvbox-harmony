@@ -342,7 +342,7 @@ function MemoryWarnDialogContent(params: MemoryWarnDialogParams): void {
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.font_on_brand'))
-        .backgroundColor($r('app.color.brand'))
+        .backgroundColor($r('app.color.brand_fill'))
         .borderRadius(16)
         .padding({ left: 20, right: 20, top: 10, bottom: 10 })
         .height(44)

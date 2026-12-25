@@ -45,7 +45,7 @@ export struct MpvProgressControl {
         .margin({ left: 10, right: 10 })
         .blockColor($r('app.color.media_text'))
         .trackColor($r('app.color.media_track'))
-        .selectedColor(Palette.accent())
+        .selectedColor(Palette.accentFill())
         .onChange((value: number, mode: SliderChangeMode): void => this.onSeek(value, mode))
       Text(this.formatTime(this.durationSec))
         .fontSize(12)

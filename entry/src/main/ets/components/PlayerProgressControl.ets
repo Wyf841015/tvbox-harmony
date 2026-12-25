@@ -45,7 +45,7 @@ export struct PlayerProgressControl {
         .layoutWeight(1)
         .blockColor($r('app.color.media_text'))
         .trackColor($r('app.color.media_track'))
-        .selectedColor(Palette.accent())
+        .selectedColor(Palette.accentFill())
         .onChange((value: number, mode: SliderChangeMode): void => this.onSliderChange(value, mode))
 
       Text(this.formatTime(this.durationMs))

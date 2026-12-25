@@ -10,7 +10,11 @@
     },
     {
       "name": "brand",
-      "value": "#FF317AF7"
+      "value": "#FF3D86FF"
+    },
+    {
+      "name": "brand_fill",
+      "value": "#FF2569DE"
     },
     {
       "name": "brand_container",
