@@ -829,3 +829,44 @@ Y5影院   home=85 class=6  cate=24 search=26 detailEps=1  detailName=泥面人
 全程不 `git push`、不打 tag、不建 Release，不改版本号（`0.10.1 / versionCode=10010000`），不改 FnDepot，不改已有测试断言，D3 沙箱边界与阶段 2 native 源站代理授权状态保持不变。
 
 签名 HAP 与真机验收（`746130f` 之后）：`DEVECO_SDK_HOME=D:/HarmonyOS/DevEcoStudio/sdk hvigorw.bat assembleHap --no-daemon` 输出 `BUILD SUCCESSFUL in 36 s 34 ms`；`hdc install -r entry-default-signed.hap` 安装至 `4DT0224C18033421` 并启动，`uitest dumpLayout` 确认首页显示 `鸿视` + `JVM · 海阔` 且已加载真实推荐列表，`hilog` 无海阔 JS 运行时错误。
+
+### §8.25 海阔代码全面审查与全项修复（B1–B19）
+
+按用户要求对 JVM 宿主层 20 个 Java 文件 + 3 个 JS 资源（约 16,544 行）与 ArkTS 集成层 13 个文件做全面审查，输出分级 bug 清单 B1–B19，并在「不影响功能」前提下全修，分 4 组小步本地提交：
+
+1. `145dd9f fix(hiker): 修复宿主层 URL 判定、模板改写、Cookie 与原子写等问题`
+   - `HikerUrl`：`VIDEO_EXTS` 扩展名统一补点并大小写不敏感匹配（不再误判 `xmpegallery`），`mime=video%2f` 小写兼容；
+   - `HikerJsCompat`：`rewriteJavaNames()` 跳过模板字符串字面量，插值与代码仍重定向；`readTemplateExpr()` 保留嵌套模板转换结果并跳过正则字面量花括号；`catch {}` 改写为唯一绑定名，不遮蔽外层 `e`；
+   - `HikerHttp`：`fetch0()` 虚拟文件成功路径补 `withHeaders` / `withStatusCode` wrapper；
+   - `HikerCookieJar`：`Domain` 归属请求 host 校验 + 容量上限，拦截跨站 Cookie 污染；
+   - `HikerStore`：原子写临时文件改随机后缀，避免并发同一目标竞态；
+   - `HikerRuntime`：`MY_PARAMS` 容错 JSON 解析（非 JSON 查询串不再令整条规则 `SyntaxError`）、`extractJsonString()` 改 Gson 顶层字段读取、注入 `MY_TITLE`；
+   - `HikerRule`：`CATEGORY_SCHEMAS` 容量上限、`loadRule()` 兼容非 16 位合法文件名。
+   - 注：B13（`parseParams()` 追加 `%xx` 解码）与既有 `RuntimeTest` 规范断言冲突（规范要求 `getParam` 保留百分号编码原值由规则自行解码），按「不改已有测试断言」原则回退。
+2. `1a2bd4c fix(hiker): 对齐 $.log/.b64/.select 与 Java URLConnection 契约`
+   - `Hikerurl.js`：`$.log` 补 `log()` 日志副作用与格式化参数偏移修正；`.b64(quote)` 真正把 js 段包成 `eval(base64Decode(...))`；`.select()` 支持 `$(options, col, title, selectedIndex)` 构造参数；`.image()` 优先读 `$.hiker.MY_RULE` 并兼容词法 `MY_RULE`；
+   - `HikerJavaCompat.js`：`getHeaderFields()` 返回 Java 契约 `Map<String, List<String>>`（含 `null` 状态行键、`get(k).get(i)` 与 `size()`），`getResponseMessage()` 返回标准 HTTP 原因短语，`getHeaderField(null)` 返回状态行。
+3. `c2f4acf fix(hiker): 修复 ArkTS 集成层预热竞态与导入去重等问题`
+   - `JvmSpider.ets`：导出全局唯一 `isHikerRulePlayId()`；`guardWarmup` 先查并 await `warmTasks` 再置 warmed 标记（消除并发预热竞态）；`jvmCall` 成功清零连续超时计数；`convertWithWatchdog` 超时延迟清理残留 `.tmp`；`writeAllBytes` / `downloadFile` 按 `byteLength` 精确写缓冲区；
+   - `SourceViewModel.ets`：复用 `isHikerRulePlayId()`，补齐 `toast://` / `x5Rule://` / `webRule://` 伪播放 ID 拦截；
+   - `SettingsPage.ets`：`importHikerInput()` 将全部 `￥xxx￥` 导入协议统一走 `loadHikerPayload`，修复 URL 型口令无法拉取；
+   - `HikerRuleStore.ets`：`writeTextAtomic()` 随机临时文件；云口令响应大小上限；批量导入按全部规则 key 去重而非只看 `previews[0]`；
+   - `ConfigLineStore.ets`：`detectConfigLineKind()` 识别 `pasteme.tyrantg.com/xxxxxx/<id>` 分享链接；`ApiConfig.ets` 修正 `forcedKind` 注释。
+
+回归结果：
+
+```text
+10 套离线单测：CompatTest ALL PASS (13) / CryptoTest / HttpTest / ModuleTest /
+  ParserTest / RuntimeTest / SecurityTest ALL PASS (7) / SelectorTest /
+  StoreTest / RealSampleTest ALL PASS (13)
+FixVerify（25 项修复专项）：FixVerify ALL PASS (25)
+BulkRuleProbe 14 份云规则：全部 err=/，home/class/cate/search/detail 均正常
+BulkRuleProbe 8 条新增云规则：全部 err=/，home=6~8（α 缺本地 cfg.json 属预期）
+PlayChainProbe：PROBE_SUMMARY pass=19 fail=0
+DevEco Studio hvigorw.bat assembleHap --no-daemon：BUILD SUCCESSFUL in 42 s 897 ms
+真机 4DT0224C18033421：hdc install -r + aa start 成功；uitest dumpLayout 确认
+  首页显示「鸿视 / JVM · 海阔 / Y5影院」与真实推荐列表（泥面人、斗破苍穹剧场版等）
+  及分类入口；hilog 无海阔 JS 运行时错误
+```
+
+D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反射/进程/任意文件）保持有效；不 `git push`、不打 tag、不建 Release，不改版本号（`0.10.1 / versionCode=10010000`），不改 FnDepot，不改已有测试断言，未推进阶段 2 native 源站代理。
