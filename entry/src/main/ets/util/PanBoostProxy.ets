@@ -12,6 +12,8 @@
  *   不影响 /proxy?、DASH→HLS 桥、B站分片与 /pan?id= 的既有契约。
  * - 按 2MiB 分块、最多 4 路并发 http.get，按序流式写回 TCP；内存上限约 16MiB，
  *   避免整文件 ArrayBuffer 峰值；上游失败且尚未输出任何数据时自动回退单连接。
+ * - 上游返回 429/503/418 时全体冷却并并发减半（最低 1 路串行探路），
+ *   冷却结束后随成功块逐步放大恢复至 4 路，避免持续触发网盘限流。
  */
 import { socket } from '@kit.NetworkKit';
 import { http } from '@kit.NetworkKit';
@@ -24,8 +26,43 @@ const DOMAIN: number = 0x0001;
 const HOST: string = '127.0.0.1';
 export const BOOST_PORT: number = 9981;
 
-/** 并发路数：实测 4 路为夸克 CDN 最佳点 */
+/** 并发路数：实测 4 路为夸克 CDN 最佳点（自适应降并发后仍可逐步恢复到此值） */
 export const BOOST_CONCURRENCY: number = 4;
+const BOOST_CONCURRENCY_MIN: number = 1;
+/** 上游 429/503/418 限流后的全体冷却与并发减半，逐步放大恢复 */
+const THROTTLE_COOLDOWN_MS: number = 8000;
+const THROTTLE_MAX_COOLDOWN_MS: number = 30000;
+let throttleCooldownUntil: number = 0;
+let activeConcurrency: number = BOOST_CONCURRENCY;
+let throttleStreak: number = 0;
+
+function isThrottleStatus(code: number): boolean {
+  return code === 429 || code === 503 || code === 418;
+}
+
+function noteUpstreamThrottle(): void {
+  throttleStreak++;
+  const cooldown: number = Math.min(THROTTLE_COOLDOWN_MS * throttleStreak, THROTTLE_MAX_COOLDOWN_MS);
+  throttleCooldownUntil = Date.now() + cooldown;
+  activeConcurrency = Math.max(BOOST_CONCURRENCY_MIN,
+    Math.floor(activeConcurrency <= BOOST_CONCURRENCY_MIN ? BOOST_CONCURRENCY_MIN : activeConcurrency / 2));
+  hilog.warn(DOMAIN, TAG, 'upstream throttled, cooldown=%{public}dms conc=%{public}d',
+    cooldown, activeConcurrency);
+}
+
+function noteUpstreamSuccess(): void {
+  if (Date.now() < throttleCooldownUntil) return;
+  if (activeConcurrency >= BOOST_CONCURRENCY) {
+    throttleStreak = 0;
+    return;
+  }
+  activeConcurrency++;
+  if (activeConcurrency >= BOOST_CONCURRENCY) throttleStreak = 0;
+}
+
+function effectiveConcurrency(): number {
+  return Date.now() < throttleCooldownUntil ? BOOST_CONCURRENCY_MIN : activeConcurrency;
+}
 const BLOCK_SIZE: number = 2 * 1024 * 1024;
 /** 允许预取领先发送的块数上限（背压，控制内存 ~16MiB） */
 const MAX_PENDING_BLOCKS: number = 8;
@@ -195,6 +232,10 @@ export async function probePanTotal(url: string, headers: Map<string, string>): 
       connectTimeout: CONNECT_TIMEOUT_MS,
       readTimeout: READ_TIMEOUT_MS
     });
+    if (isThrottleStatus(resp.responseCode)) {
+      noteUpstreamThrottle();
+      return 0;
+    }
     if (resp.responseCode !== 206) return 0;
     const cr: string = String(resp.header['content-range'] ?? resp.header['Content-Range'] ?? '');
     const slash: number = cr.lastIndexOf('/');
@@ -222,9 +263,14 @@ async function fetchBlock(url: string, headers: Map<string, string>,
       connectTimeout: CONNECT_TIMEOUT_MS,
       readTimeout: READ_TIMEOUT_MS
     });
+    if (isThrottleStatus(resp.responseCode)) {
+      noteUpstreamThrottle();
+      throw new Error('upstream HTTP ' + String(resp.responseCode));
+    }
     if (resp.responseCode < 200 || resp.responseCode >= 300) {
       throw new Error('upstream HTTP ' + String(resp.responseCode));
     }
+    noteUpstreamSuccess();
     return new Uint8Array(resp.result as ArrayBuffer);
   } finally {
     try { client.destroy(); } catch (_e) {}
@@ -332,13 +378,14 @@ export async function streamPanRange(
     }
   };
 
+  const concurrency: number = effectiveConcurrency();
   const workers: Promise<void>[] = [];
-  for (let i: number = 0; i < BOOST_CONCURRENCY; i++) workers.push(worker());
+  for (let i: number = 0; i < concurrency; i++) workers.push(worker());
   await Promise.all(workers);
   await drain();
   hilog.info(DOMAIN, TAG,
-    'stream range=%{public}s-%{public}s/%{public}d blocks=%{public}d sent=%{public}d fallback=%{public}s',
-    String(start), String(end), resolvedTotal, blockCount, sentBytes,
+    'stream range=%{public}s-%{public}s/%{public}d blocks=%{public}d sent=%{public}d conc=%{public}d fallback=%{public}s',
+    String(start), String(end), resolvedTotal, blockCount, sentBytes, concurrency,
     String(upstreamFailed && sentBytes === 0));
   return {
     total: resolvedTotal,
