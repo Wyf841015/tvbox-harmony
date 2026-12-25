@@ -14,12 +14,19 @@
  *   避免整文件 ArrayBuffer 峰值；上游失败且尚未输出任何数据时自动回退单连接。
  * - 上游返回 429/503/418 时全体冷却并并发减半（最低 1 路串行探路），
  *   冷却结束后随成功块逐步放大恢复至 4 路，避免持续触发网盘限流。
+ * - UDF/ISO 蓝光原盘：首次请求时按需解析 UDF 目录树，定位 BDMV/STREAM/*.m2ts，
+ *   剥离每包 4 字节时间戳后以标准 MPEG-TS 的虚拟地址空间对外提供 Range 流，
+ *   非 ISO 视频仍走原有直通预取路径，行为完全不变。
  */
 import { socket } from '@kit.NetworkKit';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import {
+  isUdfIsoHead, parseUdfIsoTrack, mapUdfLogicalRange,
+  UdfExtent, UdfTrack, RangeFetcher
+} from './UdfIsoParser';
 
 const TAG: string = 'PanBoostProxy';
 const DOMAIN: number = 0x0001;
@@ -64,6 +71,11 @@ function effectiveConcurrency(): number {
   return Date.now() < throttleCooldownUntil ? BOOST_CONCURRENCY_MIN : activeConcurrency;
 }
 const BLOCK_SIZE: number = 2 * 1024 * 1024;
+/** UDF 签名探测 64KiB（LBA16/17/18 的 BEA01/NSR03/TEA01）与元数据缓存 1MiB */
+const ISO_SIG_BYTES: number = 64 * 1024;
+const ISO_META_BYTES: number = 1024 * 1024;
+/** M2TS→TS 模式每块 512 个 TS 包 = 96,256 字节，对应 98,304 字节上游 Range */
+const ISO_TS_BLOCK_SIZE: number = 188 * 512;
 /** 允许预取领先发送的块数上限（背压，控制内存 ~16MiB） */
 const MAX_PENDING_BLOCKS: number = 8;
 const ENTRY_TTL_MS: number = 30 * 60 * 1000;
@@ -77,6 +89,11 @@ export interface BoostEntry {
   headers: Map<string, string>;
   total: number;
   expiresAt: number;
+  /** 0=未检测, 1=非 UDF ISO, 2=已定位 UDF 视频轨道, 3=ISO 解析失败 */
+  isoState: number;
+  track: UdfTrack | null;
+  /** 首次探测的去重 Promise（避免 mpv 多个并发 Range 同时解析 ISO） */
+  isoPromise: Promise<UdfTrack | null> | null;
 }
 
 export interface ParsedRange {
@@ -394,6 +411,192 @@ export async function streamPanRange(
   };
 }
 
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out: Uint8Array = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+/** 首次请求时探测 UDF 签名并解析出主视频轨道；普通视频返回 null */
+async function probeUdfTrack(entry: BoostEntry): Promise<UdfTrack | null> {
+  try {
+    if (entry.total <= 0) entry.total = await probePanTotal(entry.url, entry.headers);
+    if (entry.total < ISO_SIG_BYTES) return null;
+    const sig: Uint8Array = await fetchBlock(entry.url, entry.headers, 0, ISO_SIG_BYTES - 1);
+    if (!isUdfIsoHead(sig)) {
+      hilog.info(DOMAIN, TAG, 'not a UDF iso, use direct boost stream');
+      return null;
+    }
+    let head: Uint8Array = sig;
+    if (entry.total >= ISO_META_BYTES) {
+      const rest: Uint8Array = await fetchBlock(entry.url, entry.headers,
+        ISO_SIG_BYTES, ISO_META_BYTES - 1);
+      head = concatBytes(sig, rest);
+    }
+    const fetcher: RangeFetcher = (s: number, e: number): Promise<Uint8Array> =>
+      fetchBlock(entry.url, entry.headers, s, e);
+    const track: UdfTrack | null = await parseUdfIsoTrack(fetcher, entry.total, head);
+    if (track !== null) {
+      hilog.info(DOMAIN, TAG, 'UDF iso resolved: %{public}s', track.path);
+    }
+    return track;
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'UDF probe failed, fallback to direct stream: %{public}s', String(e));
+    return null;
+  }
+}
+
+/**
+ * 读取虚拟字节区间 [start, end]：
+ * M2TS 轨道按 192 字节包拉取并剥离 4 字节 TP_extra_header，对外输出纯净 188 字节 TS；
+ * 其他轨道按 UDF extent 直接拼接。
+ */
+async function fetchIsoBlock(entry: BoostEntry, track: UdfTrack,
+  start: number, end: number): Promise<Uint8Array> {
+  const length: number = end - start + 1;
+  if (track.packetSize === 192) {
+    const p0: number = Math.floor(start / 188);
+    const pin: number = start - p0 * 188;
+    const p1: number = Math.floor(end / 188);
+    const npkt: number = p1 - p0 + 1;
+    const physRuns: UdfExtent[] = mapUdfLogicalRange(track.extents, p0 * 192, npkt * 192);
+    if (physRuns.length === 0) throw new Error('UDF extent map empty');
+    const out: Uint8Array = new Uint8Array(npkt * 188);
+    const pkt: Uint8Array = new Uint8Array(192);
+    let pktLen: number = 0;
+    let outPos: number = 0;
+    for (const r of physRuns) {
+      const raw: Uint8Array = await fetchBlock(entry.url, entry.headers,
+        r.offset, r.offset + r.length - 1);
+      let p: number = 0;
+      while (p < raw.length) {
+        const take: number = Math.min(192 - pktLen, raw.length - p);
+        pkt.set(raw.subarray(p, p + take), pktLen);
+        pktLen += take;
+        p += take;
+        if (pktLen === 192) {
+          out.set(pkt.subarray(4, 192), outPos);
+          outPos += 188;
+          pktLen = 0;
+        }
+      }
+    }
+    if (outPos < out.length) throw new Error('UDF track truncated');
+    return out.subarray(pin, pin + length);
+  }
+  const runs: UdfExtent[] = mapUdfLogicalRange(track.extents, start, length);
+  if (runs.length === 0) throw new Error('UDF extent map empty');
+  if (runs.length === 1) {
+    return fetchBlock(entry.url, entry.headers,
+      runs[0].offset, runs[0].offset + runs[0].length - 1);
+  }
+  const out: Uint8Array = new Uint8Array(length);
+  let pos: number = 0;
+  for (const r of runs) {
+    const raw: Uint8Array = await fetchBlock(entry.url, entry.headers,
+      r.offset, r.offset + r.length - 1);
+    const take: number = Math.min(raw.length, r.length, length - pos);
+    out.set(raw.subarray(0, take), pos);
+    pos += take;
+  }
+  return out;
+}
+
+/** UDF 轨道的并发 Range 流式输出，虚拟地址空间为去时间戳后的 TS 字节 */
+async function streamUdfIsoRange(
+  conn: socket.TCPSocketConnection,
+  entry: BoostEntry,
+  track: UdfTrack,
+  reqRange: string,
+  allowCors: boolean
+): Promise<StreamResult> {
+  const parsed: ParsedRange = parseHttpRange(reqRange, track.virtualSize);
+  const start: number = parsed.start;
+  const end: number = parsed.end;
+  const length: number = end - start + 1;
+  const isRange: boolean = parsed.isRange || start > 0 || end < track.virtualSize - 1;
+  const ct: string = track.packetSize === 192 ? 'video/mp2t' : 'application/octet-stream';
+  const cr: string = isRange
+    ? 'bytes ' + String(start) + '-' + String(end) + '/' + String(track.virtualSize) : '';
+  const head: string = buildHeader(isRange ? 206 : 200, ct, length, cr, allowCors);
+  const blockCount: number = Math.ceil(length / ISO_TS_BLOCK_SIZE);
+
+  const ready: Map<number, Uint8Array> = new Map<number, Uint8Array>();
+  let nextFetch: number = 0;
+  let nextSend: number = 0;
+  let aborted: boolean = false;
+  let upstreamFailed: boolean = false;
+  let sending: boolean = false;
+  let sentBytes: number = 0;
+
+  const drain = async (): Promise<void> => {
+    if (sending) return;
+    sending = true;
+    try {
+      while (!aborted && ready.has(nextSend)) {
+        const data: Uint8Array = ready.get(nextSend) as Uint8Array;
+        ready.delete(nextSend);
+        try {
+          if (nextSend === 0) {
+            await sendHeadAndBody(conn, head, data);
+            sentBytes += head.length + data.length;
+          } else {
+            await conn.send({ data: data.buffer as ArrayBuffer } as socket.TCPSendOptions);
+            sentBytes += data.length;
+          }
+        } catch (e) {
+          hilog.warn(DOMAIN, TAG, 'UDF send failed at block %{public}d: %{public}s',
+            nextSend, String(e));
+          aborted = true;
+          break;
+        }
+        nextSend++;
+      }
+    } finally {
+      sending = false;
+    }
+  };
+
+  const worker = async (): Promise<void> => {
+    while (!aborted && !upstreamFailed) {
+      while (!aborted && nextFetch - nextSend >= MAX_PENDING_BLOCKS) {
+        await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 20); });
+      }
+      if (aborted || upstreamFailed) break;
+      const idx: number = nextFetch++;
+      if (idx >= blockCount) break;
+      const s: number = start + idx * ISO_TS_BLOCK_SIZE;
+      const e: number = Math.min(end, s + ISO_TS_BLOCK_SIZE - 1);
+      try {
+        const bytes: Uint8Array = await fetchIsoBlock(entry, track, s, e);
+        if (bytes.length === 0) { upstreamFailed = true; break; }
+        ready.set(idx, bytes);
+        await drain();
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'UDF fetch block %{public}d failed: %{public}s',
+          idx, String(err));
+        upstreamFailed = true;
+        break;
+      }
+    }
+  };
+
+  const concurrency: number = effectiveConcurrency();
+  const workers: Promise<void>[] = [];
+  for (let i: number = 0; i < concurrency; i++) workers.push(worker());
+  await Promise.all(workers);
+  await drain();
+  hilog.info(DOMAIN, TAG,
+    'UDF stream path=%{public}s range=%{public}s-%{public}s/%{public}d blocks=%{public}d sent=%{public}d conc=%{public}d',
+    track.path, String(start), String(end), track.virtualSize, blockCount, sentBytes, concurrency);
+  return {
+    total: track.virtualSize,
+    fallback: upstreamFailed && sentBytes === 0,
+    sentBytes: sentBytes
+  };
+}
+
 /** :mpv 进程专用的并发预取代理（端口 9981，与 9979 完全隔离） */
 export class PanBoostProxy {
   private server: socket.TCPSocketServer | null = null;
@@ -447,7 +650,10 @@ export class PanBoostProxy {
       url: url,
       headers: headers,
       total: 0,
-      expiresAt: Date.now() + ENTRY_TTL_MS
+      expiresAt: Date.now() + ENTRY_TTL_MS,
+      isoState: 0,
+      track: null,
+      isoPromise: null
     });
     return 'http://' + HOST + ':' + BOOST_PORT + '/boost?id=' + id;
   }
@@ -483,11 +689,25 @@ export class PanBoostProxy {
         return;
       }
       const reqRange: string = headerValue(raw, 'range');
-      const res: StreamResult = await streamPanRange(conn, entry.url, entry.headers,
-        reqRange, entry.total, false);
-      if (res.total > 0) entry.total = res.total;
-      if (res.fallback && res.sentBytes === 0) {
-        // 并发预取在首块前失败：回退单连接顺序透传
+      // UDF/ISO 首次请求时一次性探测并解析（singleflight），后续 Range 复用轨道映射
+      if (entry.isoState === 0) {
+        if (entry.isoPromise === null) {
+          entry.isoPromise = probeUdfTrack(entry).then((track: UdfTrack | null): UdfTrack | null => {
+            entry.track = track;
+            entry.isoState = track !== null ? 2 : 1;
+            entry.isoPromise = null;
+            return track;
+          });
+        }
+        await entry.isoPromise;
+      }
+      const track: UdfTrack | null = entry.track;
+      const res: StreamResult = track !== null
+        ? await streamUdfIsoRange(conn, entry, track, reqRange, false)
+        : await streamPanRange(conn, entry.url, entry.headers, reqRange, entry.total, false);
+      if (res.total > 0 && track === null) entry.total = res.total;
+      if (res.fallback && res.sentBytes === 0 && track === null) {
+        // 并发预取在首块前失败：回退单连接顺序透传（ISO 模式不回退整盘 ISO）
         const h: Record<string, string> = toHeaderRecord(entry.headers);
         if (reqRange.length > 0) h['Range'] = reqRange;
         const client: http.HttpRequest = http.createHttp();
