@@ -326,8 +326,13 @@ export struct BackupRestorePanel {
 
   @Builder
   SectionTitle(text: string) {
-    Text(text).fontSize(14).fontColor(Palette.textSecondary(this.isDark))
-      .margin({ left: 20, top: 14, bottom: 6 })
+    Text(text)
+      .fontSize(14)
+      .fontColor(Palette.textSecondary(this.isDark))
+      .fontWeight(FontWeight.Medium)
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .margin({ top: 14, bottom: 8 })
   }
 
   build() {

@@ -4665,8 +4665,8 @@ struct SettingsPage {
       .fontColor(Palette.textSecondary(this.isDark))
       .fontWeight(FontWeight.Medium)
       .width('100%')
-      .textAlign(TextAlign.Start)
-      .margin({ left: 20, bottom: 8, top: 14 })
+      .textAlign(TextAlign.Center)
+      .margin({ top: 14, bottom: 8 })
   }
 
   /** 清除全部应用数据并重启到初始状态 */
