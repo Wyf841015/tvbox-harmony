@@ -189,9 +189,12 @@ function readTextAllowMissing(path: string): string {
 }
 
 function writeTextAtomic(path: string, text: string): void {
-  const tmp: string = path + '.tmp';
-  const file: fs.File = fs.openSync(tmp, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
+  // 随机后缀避免并发写同一目标时共用 .tmp 造成竞态
+  const tmp: string = path + '.' + Date.now().toString(36) + '.' +
+    Math.floor(Math.random() * 0xffffff).toString(36) + '.tmp';
+  let file: fs.File | null = null;
   try {
+    file = fs.openSync(tmp, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
     const data: Uint8Array = new util.TextEncoder().encodeInto(text);
     let off: number = 0;
     while (off < data.length) {
@@ -199,11 +202,14 @@ function writeTextAtomic(path: string, text: string): void {
       if (n <= 0) throw fail('写入 Hiker 规则失败：短写');
       off += n;
     }
-  } finally {
     fs.closeSync(file);
+    file = null;
+    if (fs.accessSync(path)) fs.unlinkSync(path);
+    fs.renameSync(tmp, path);
+  } finally {
+    if (file !== null) { try { fs.closeSync(file); } catch (_e) {} }
+    if (fs.accessSync(tmp)) { try { fs.unlinkSync(tmp); } catch (_e) {} }
   }
-  if (fs.accessSync(path)) fs.unlinkSync(path);
-  fs.renameSync(tmp, path);
 }
 
 /** 规则 key 只允许 hiker: + 16 位十六进制，杜绝索引污染导致的路径穿越 */
@@ -312,9 +318,11 @@ export async function fetchHikerCloudPayload(id: string): Promise<string> {
     });
     if (resp.responseCode !== 200) throw fail('云口令请求失败 HTTP ' + resp.responseCode);
     const body: string = typeof resp.result === 'string' ? resp.result : String(resp.result);
+    if (body.length > MAX_RULE_BYTES * 2) throw fail('云口令响应超过大小限制');
     const json: Object = JSON.parse(body);
     const data: Object = (json as Record<string, Object>)['data'];
     if (typeof data !== 'string' || data.length === 0) throw fail('云口令响应缺少 data 字段');
+    if (data.length > MAX_RULE_BYTES * 2) throw fail('云口令内容超过大小限制');
     return data;
   } finally {
     client.destroy();
@@ -580,24 +588,31 @@ export async function batchImportHikerCloudCodes(rawText: string,
       if (previews.length === 0) {
         res.failed.push({ code: entry.code, reason: '规则缺少 find_rule/pages/searchFind' });
       } else {
-        const existing: HikerIndexEntry | undefined = indexKeys[previews[0].key];
-        if (existing !== undefined) {
-          res.duplicates.push(existing.name);
+        const fresh: HikerRuleKeyPreview[] = previews.filter(
+          (p: HikerRuleKeyPreview): boolean => indexKeys[p.key] === undefined);
+        if (fresh.length === 0) {
+          // 合集口令中全部规则都已存在时，才算真正重复
+          for (const p of previews) res.duplicates.push(indexKeys[p.key].name);
           map[entry.id] = previews[0].key;
           mapDirty = true;
         } else {
           const r: HikerImportResult = importHikerRuleText(payload);
           if (r.ok && r.keys !== undefined && r.keys.length > 0) {
+            const freshSet: Set<string> = new Set<string>(fresh.map((p: HikerRuleKeyPreview): string => p.key));
             for (let j: number = 0; j < r.keys.length; j++) {
               const k: string = r.keys[j];
+              if (!freshSet.has(k)) continue;
               indexKeys[k] = {
                 key: k, name: r.imported[j], version: '', enabled: true, updatedAt: Date.now(), bytes: 0
               };
               res.keys.push(k);
+              res.imported.push(r.imported[j]);
             }
-            for (const n of r.imported) res.imported.push(n);
             map[entry.id] = r.keys[0];
             mapDirty = true;
+            if (res.imported.length === 0) {
+              res.duplicates.push(previews[0].name);
+            }
           } else {
             res.failed.push({ code: entry.code, reason: r.error.length > 0 ? r.error : '规则落盘失败' });
           }

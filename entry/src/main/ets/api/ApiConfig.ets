@@ -418,7 +418,7 @@ export class ApiConfig {
    *  换配置时由 resetConfigData 清理。 */
   private textCache: Map<string, CachedConfigText> = new Map();
 
-  /** 用户在配置地址弹窗显式选择的源类型（'' / tvbox / catvod / hiker）；优先于后缀推断 */
+  /** 用户在配置地址弹窗显式选择的源类型（'' / tvbox / catvod）；hiker 走 loadHikerLine 独立入口 */
   private forcedKind: string = '';
   /** 显式选择猫源时推导出的 .js.md5 入口，供 Node 运行时下载 index.js 并校验哈希 */
   private forcedCatVodMd5: string = '';

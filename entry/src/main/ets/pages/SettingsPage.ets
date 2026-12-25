@@ -64,7 +64,7 @@ import { APP_ICONS, applyAppIcon, getIconById, isAlternateIconSupported, DEFAULT
 import { resetAppDataSelective } from '../utils/AppReset';
 import {
   HikerImportResult, HikerIndexEntry, HikerBatchImportResult, deleteHikerRule,
-  importHikerCloudCode, importHikerRuleText, loadHikerIndex,
+  importHikerCloudCode, importHikerRuleText, loadHikerIndex, detectHikerImportProtocol,
   extractHikerCloudCodes, batchImportHikerCloudCodes
 } from '../utils/HikerRuleStore';
 import { PageNav } from '../components/PageNav';
@@ -2338,7 +2338,11 @@ struct SettingsPage {
   /** 统一解析海阔输入：云口令 / base64 口令 / rule.json / 已导入的 hiker:<key> */
   private async importHikerInput(text: string): Promise<HikerImportResult> {
     const input: string = normalizeConfigAddress(text);
-    if (/^云[56]oooole\//i.test(input)) return await importHikerCloudCode(input);
+    // 云口令与全部 ￥xxx￥ 导入协议统一走 loadHikerPayload，
+    // 确保 home_rule_url / home_sub 等 URL 型口令也能先拉取再解析
+    if (/^云[56]oooole\//i.test(input) || detectHikerImportProtocol(input).kind.length > 0) {
+      return await importHikerCloudCode(input);
+    }
     if (/^hiker:[0-9a-f]{16}$/i.test(input)) {
       const found: HikerIndexEntry | undefined = loadHikerIndex().find(
         (e: HikerIndexEntry): boolean => e.key === input.toLowerCase());

@@ -56,6 +56,7 @@ const KEY_ACTIVE_HIKER: string = 'active_hiker_key_v1';
 export function detectConfigLineKind(url: string): string {
   const t: string = url.trim();
   if (/^云[56]oooole\/[A-Za-z0-9]+\/[A-Za-z0-9]+/i.test(t)
+    || /^(https?:\/\/)?pasteme\.tyrantg\.com\/xxxxxx\/[A-Za-z0-9]+/i.test(t)
     || /^base64:\/\/@/i.test(t)
     || t.includes('￥home_rule')
     || /^hiker:[0-9a-f]{16}$/i.test(t)

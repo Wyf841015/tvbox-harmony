@@ -16,6 +16,7 @@ import { syncPanCredentialsToJvm } from '../utils/PanCredentialBridge';
 import { recordOk, recordFail, getSourceRecords } from '../api/ParseDiagnostic';
 import { deviceSearchCapacity, engineWeightForApi, weightedSortKeys, WeightedSlotPool } from '../utils/SearchCapacity';
 import { isHikerApi } from '../utils/HikerRuleStore';
+import { isHikerRulePlayId } from '../api/JvmSpider';
 import { DataCache } from '../utils/DataCache';
 import { decodePlaybackToken, isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -662,9 +663,7 @@ export class SourceViewModel {
       const info = await spider.playerContent(flag, id);
       // 兜底防线：任何 spider 都不允许把未解析的海阔伪规则 ID 当成播放地址交给 mpv/AVPlayer，
       // 否则播放器会报 Cannot open file '@lazyRule=...'，用户只看到「无法播放」而看不到真实原因。
-      if (info !== null && info.url.length > 0 && (info.url.startsWith('@lazyRule=') ||
-          info.url.startsWith('@rule=') || info.url.startsWith('hiker://') ||
-          info.url.startsWith('.js:') || info.url.startsWith('js:'))) {
+      if (info !== null && info.url.length > 0 && isHikerRulePlayId(info.url)) {
         throw new Error('播放规则未解析出直链（' + sourceKey + '），请重试或切换线路');
       }
       // 统一播放地址规范化：部分源（如「快映|4K / 夸克原画」）返回 base64 JSON 网盘令牌而非直链，

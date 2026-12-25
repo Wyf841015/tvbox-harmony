@@ -36,8 +36,8 @@ function shortHash(s: string): string {
   return h.toString(16) + '_' + s.length.toString(16);
 }
 
-/** 海阔伪播放 ID：必须由 HikerRule 解析成直链，绝不能当文件/URL 交给播放器 */
-function isHikerRulePlayId(s: string): boolean {
+/** 海阔伪播放 ID：必须由 HikerRule 解析成直链，绝不能当文件/URL 交给播放器（全局唯一判定） */
+export function isHikerRulePlayId(s: string): boolean {
   return s.startsWith('@lazyRule=') || s.startsWith('@rule=') ||
     s.startsWith('hiker://') || s.startsWith('.js:') || s.startsWith('js:') ||
     s.startsWith('toast://') || s.startsWith('x5Rule://') || s.startsWith('webRule://');
@@ -62,6 +62,10 @@ async function convertWithWatchdog(key: string, input: string, output: string): 
   let timer: number = -1;
   const timeout: Promise<string> = new Promise<string>((resolve): void => {
     timer = setTimeout((): void => {
+      // 超时后 native 转换仍可能在后台写 output；延迟清理残留 .tmp，避免被后续误判为已转换
+      setTimeout((): void => {
+        try { fileIo.unlinkSync(output); } catch (_e) {}
+      }, 5000);
       resolve('{"ok":false,"error":"dex2jar timeout 180s"}');
     }, 180000);
   });
@@ -139,9 +143,11 @@ function readAllBytes(path: string): Uint8Array {
 }
 
 function writeAllBytes(path: string, data: Uint8Array): void {
+  const buf: ArrayBuffer = new ArrayBuffer(data.byteLength);
+  new Uint8Array(buf).set(data);
   const f = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
   try {
-    fileIo.writeSync(f.fd, data.buffer as ArrayBuffer);
+    fileIo.writeSync(f.fd, buf);
   } finally {
     fileIo.closeSync(f);
   }
@@ -412,7 +418,9 @@ export class JvmSpider extends Spider {
       try {
         file = fileIo.openSync(dest,
           fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE);
-        fileIo.writeSync(file.fd, bytes.buffer as ArrayBuffer);
+        const buf: ArrayBuffer = new ArrayBuffer(bytes.byteLength);
+        new Uint8Array(buf).set(bytes);
+        fileIo.writeSync(file.fd, buf);
       } finally {
         if (file) { try { fileIo.closeSync(file); } catch (_e) {} }
       }
@@ -434,7 +442,10 @@ export class JvmSpider extends Spider {
       timer = setTimeout((): void => { reject(new Error('JVM 调用超时(' + ms / 1000 + 's)')); }, ms);
     });
     try {
-      return await Promise.race<string>([p, timeoutP]);
+      const r: string = await Promise.race<string>([p, timeoutP]);
+      // 成功即清零连续超时计数，避免偶发超时累积误触发清缓存
+      jvmTimeoutStreak = 0;
+      return r;
     } catch (e) {
       jvmTimeoutStreak++;
       if (jvmTimeoutStreak >= 12) {
@@ -470,36 +481,33 @@ export class JvmSpider extends Spider {
           // 现在换配置调用 clearJvmCaches(true) 保留仍存在的 jar 预热标记；
           // 对未预热的新 jar，仍允许在 Node 活跃时执行 JVM 侧 warmup。
           const nodeBusy: boolean = getCatVodNodeRuntime().isStarted();
-          if (!guardWarmed.has(this.jarPath)) {
+          // 【B1】先查 warmTasks 并 await，再置 warmed 标记：
+          // 旧实现先 guardWarmed.add() 再查 warmTasks，并发源 B 看到 warmed=true 会直接跳过等待。
+          let wt: Promise<string> | undefined = warmTasks.get(this.jarPath);
+          if (wt === undefined) {
             hilog.info(0x0001, 'YSC', 'JvmSpider guardWarmup jar=%{public}s nodeBusy=%{public}s',
               this.jarPath, String(nodeBusy));
             guardWarmed.add(this.jarPath);
             // 【P1-2】single-flight：并发源共享同一个预热 Promise。
-            // 12 并发扫描时多个 Guard 源共享顶层 jar，若各自独立 warmup，
-            // 会出现"预热未完成就进入 callJar"的竞态（检测一部分源后闪退）。
-            const existing: Promise<string> | undefined = warmTasks.get(this.jarPath);
-            let wt: Promise<string>;
-            if (existing === undefined) {
-              wt = jvm.guardWarmupAsync(this.jarPath, interpMode() ? '30000' : '15000')
-                .then((warm: string): string => {
-                  warmTasks.delete(this.jarPath);
-                  // 预热失败要允许下次重试，别永久钉死在 warmed 集合里
-                  if (warm !== 'ready' && warm !== 'cached') guardWarmed.delete(this.jarPath);
-                  return warm;
-                }, (): string => {
-                  warmTasks.delete(this.jarPath);
-                  guardWarmed.delete(this.jarPath);
-                  return '';
-                });
-              warmTasks.set(this.jarPath, wt);
-            } else {
-              wt = existing;
-            }
-            try {
-              await wt;
-            } catch (_e) {
-              guardWarmed.delete(this.jarPath);
-            }
+            const warmP: Promise<string> = jvm.guardWarmupAsync(this.jarPath, interpMode() ? '30000' : '15000')
+              .then((warm: string): string => {
+                warmTasks.delete(this.jarPath);
+                // 预热失败要允许下次重试，别永久钉死在 warmed 集合里
+                if (warm !== 'ready' && warm !== 'cached') guardWarmed.delete(this.jarPath);
+                return warm;
+              }, (): string => {
+                warmTasks.delete(this.jarPath);
+                guardWarmed.delete(this.jarPath);
+                return '';
+              });
+            wt = warmP;
+            warmTasks.set(this.jarPath, warmP);
+          }
+          const waitWarm: Promise<string> = wt as Promise<string>;
+          try {
+            await waitWarm;
+          } catch (_e) {
+            guardWarmed.delete(this.jarPath);
           }
           SourceStage.set(this.siteKey, '加载+测试…');
           r = await this.jvmCall(jvm.callJarAsync(this.jarPath, this.guardClass, method, ext, arg1, arg2, arg3), method);
