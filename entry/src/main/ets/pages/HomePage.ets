@@ -122,6 +122,9 @@ struct HomePage {
   /** 运行环境标签刷新序号：丢弃异步读取 JVM 模式时的过期结果，避免覆盖 py/Node 标签 */
   private runtimeLabelSeq: number = 0;
   @StorageLink('runtime_version') @Watch('onRuntimeVersion') runtimeVersion: number = 0;
+  /** 设置页激活海阔独立线路期间：首页立即清旧数据并显示 loading，避免误读老数据 */
+  @StorageLink('hiker_line_switching') @Watch('onHikerLineSwitching') hikerLineSwitching: boolean = false;
+  @State lineSwitchPending: boolean = false;
   @State showFilter: boolean = false;
   @State filterVersion: number = 0;
   // 面板内暂存的筛选选择，点击 完成 后才会提交到 sd.filterSelect 并触发拉取
@@ -231,6 +234,45 @@ struct HomePage {
 
   onRuntimeVersion(): void {
     this.refreshRuntimeLabel();
+  }
+
+  /** 线路切换信号：进入时立即清掉旧源列表并强制 loading；结束时交给 onPageShow 拉新源数据 */
+  onHikerLineSwitching(): void {
+    if (this.hikerLineSwitching) {
+      this.lineSwitchPending = true;
+      this.clearStaleHomeData('正在切换海阔线路，请稍候…');
+    } else {
+      this.lineSwitchPending = false;
+      if (this.loading) {
+        this.loadingHint = '正在加载海阔线路，请稍候…';
+      }
+    }
+  }
+
+  /** 切换线路/源时立即清空旧数据、作废在途请求并进入加载态 */
+  private clearStaleHomeData(hint: string): void {
+    this.homeLoadSeq++;
+    this.categoryReqSeq++;
+    this.loading = true;
+    this.hasError = false;
+    this.errorMsg = '';
+    this.loadingHint = hint;
+    this.isRecommendTab = true;
+    this.showFilter = false;
+    this.sortList = [];
+    this.onSortListChange();
+    this.doubanCategories = [];
+    this.videoList = [];
+    this.refreshRows();
+    this.homeVideoList = [];
+    this.currentPage = 1;
+    this.pagecount = 0;
+    this.currentTid = '';
+    this.currentTidIndex = 0;
+    this.homeTid = '';
+    this.loadedSortSourceKey = '';
+    this.scrollPos = 0;
+    try { this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
   }
 
   /** 当前主页源是否为 py 脚本源 */
@@ -461,10 +503,16 @@ struct HomePage {
     // 设置页保存了首页分类排序：页面实例还在，onPageShow 原本不会重加载，导致排序不生效
     const sortDirty: boolean = PreferencesUtil.getSync('home_sort_dirty_' + currentKey, '') === '1';
     if (sortDirty) { PreferencesUtil.put('home_sort_dirty_' + currentKey, ''); }
+    if (this.hikerLineSwitching && !this.lineSwitchPending) {
+      this.onHikerLineSwitching();
+    }
     if (keyChanged || notLoaded || sortDirty) {
       try {
         bootJvmAsync(this.getUIContext().getHostContext() as common.UIAbilityContext, 0);
       } catch (e) {}
+      if (!this.lineSwitchPending) {
+        this.clearStaleHomeData(keyChanged ? '正在切换线路，请稍候…' : '正在加载数据，请稍候…');
+      }
       this.configLoaded = true;
       this.hasHomeSource = true;
       this.sourceKey = currentKey;
@@ -1975,7 +2023,8 @@ struct HomePage {
 
   @Builder
   VideoGrid() {
-    if (this.runtimeStarting || (this.loading && this.videoList.length === 0)) {
+    if (this.lineSwitchPending || this.hikerLineSwitching || this.runtimeStarting
+        || (this.loading && this.videoList.length === 0)) {
       LoadingIndicator({ text: this.loadingText() })
         .layoutWeight(1)
     } else if (this.hasError && this.videoList.length === 0) {
@@ -2305,9 +2354,10 @@ struct HomePage {
           .backgroundBlurStyle(blurStyleFor(GlassScene.APP_TOP_BAR, this.materialRevision), blurOptions(this.isDark))
           .systemMaterial(materialFor(GlassScene.APP_TOP_BAR, this.materialRevision))
 
-          // 首页内容加载指示（无内容或运行环境启动中：中央显示高对比浮层，带明确文案）
-          if (this.configLoaded && this.hasHomeSource && (this.runtimeStarting || (this.loading
-              && this.videoList.length === 0 && this.homeVideoList.length === 0))) {
+          // 首页内容加载指示（切换线路中 / 无内容 / 运行环境启动中：中央显示高对比浮层，带明确文案）
+          if (this.lineSwitchPending || this.hikerLineSwitching
+              || (this.configLoaded && this.hasHomeSource && (this.runtimeStarting || (this.loading
+                  && this.videoList.length === 0 && this.homeVideoList.length === 0)))) {
             this.CenterLoadingOverlay()
           }
 

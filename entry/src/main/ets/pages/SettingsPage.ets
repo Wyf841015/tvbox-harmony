@@ -2357,6 +2357,8 @@ struct SettingsPage {
 
   /** 激活独立海阔线路：仅呈现该规则源，不与 TVBox / 猫源混合 */
   private async activateHikerLine(key: string): Promise<void> {
+    // 通知首页立即清掉旧源数据并进入 loading，避免等待海阔规则加载期间误读老数据
+    AppStorage.setOrCreate<boolean>('hiker_line_switching', true);
     this.loading = true;
     this.showRuntimeDialog = true;
     this.waitingText = '正在切换海阔独立线路…';
@@ -2384,6 +2386,7 @@ struct SettingsPage {
         key, this.sourceList.length);
       promptAction.showToast({ message: '已切换至海阔独立线路：' + this.lineDisplayName(key) } as ToastOptions);
     } finally {
+      AppStorage.setOrCreate<boolean>('hiker_line_switching', false);
       this.loading = false;
       this.stopLoadTicker();
       this.showRuntimeDialog = false;
