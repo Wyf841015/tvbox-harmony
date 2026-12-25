@@ -17,6 +17,7 @@
   function asBytes(v) {
     if (Array.isArray(v)) return v;
     if (typeof v === 'string') return jc('utf8Bytes', { s: v });
+    if (typeof JString !== 'undefined' && v instanceof JString) return jc('utf8Bytes', { s: v._s });
     if (v && typeof v.length === 'number' && typeof v.get === 'function') {
       var out = [], i;
       for (i = 0; i < v.length; i++) out.push(Number(v.get(i)) & 0xff);
@@ -55,6 +56,7 @@
   };
   JString.prototype.toString = function () { return this._s; };
   JString.prototype.valueOf = function () { return this._s; };
+  JString.prototype.toJSON = function () { return this._s; };
   JString.prototype.getBytes = function (enc) { return jc('utf8Bytes', { s: this._s }); };
 
   var JInteger = function (v) { this._v = Number(v) | 0; };

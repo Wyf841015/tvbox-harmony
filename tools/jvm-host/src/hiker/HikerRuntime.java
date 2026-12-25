@@ -12,6 +12,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -757,6 +759,16 @@ public class HikerRuntime {
     }
 
     /** 执行一段规则 JS（自动拼接全局变量与结果 API），返回本次会话状态 */
+    /** Rhino 编译结果与执行作用域解耦，可跨全新 global 复用；小容量 LRU 控制内存占用 */
+    private static final int SCRIPT_CACHE_MAX = 8;
+    private static final Map<String, org.mozilla.javascript.Script> SCRIPT_CACHE =
+        Collections.synchronizedMap(new LinkedHashMap<String, org.mozilla.javascript.Script>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, org.mozilla.javascript.Script> eldest) {
+                return size() > SCRIPT_CACHE_MAX;
+            }
+        });
+
     public HikerSession runScript(String js) {
         HikerStore.install();
         session = new HikerSession();
@@ -767,7 +779,12 @@ public class HikerRuntime {
         try {
             HikerSandbox.runInContext((cx, global) -> {
                 ScriptableObject.putProperty(global, "__hiker", new NativeHiker(api));
-                cx.evaluateString(global, script, "hiker-rule", 1, null);
+                org.mozilla.javascript.Script compiled = SCRIPT_CACHE.get(script);
+                if (compiled == null) {
+                    compiled = cx.compileString(script, "hiker-rule", 1, null);
+                    SCRIPT_CACHE.put(script, compiled);
+                }
+                compiled.exec(cx, global);
                 return null;
             }, timeoutMs);
         } catch (IllegalStateException e) {

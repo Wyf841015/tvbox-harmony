@@ -276,6 +276,17 @@ public final class HikerHttp {
         }
     }
 
+    /** 多线路详情重放等纯读取重渲染场景的线程内短时去重缓存，仅窗口存活期内生效 */
+    private static final ThreadLocal<Map<String, String>> WINDOW_CACHE = new ThreadLocal<Map<String, String>>();
+
+    public static void beginWindowCache() {
+        WINDOW_CACHE.set(new LinkedHashMap<String, String>());
+    }
+
+    public static void endWindowCache() {
+        WINDOW_CACHE.remove();
+    }
+
     public static String fetch(String url, Map<String, Object> options) {
         return fetch0(url, options, false);
     }
@@ -372,6 +383,24 @@ public final class HikerHttp {
     // ---------- core ----------
 
     private static String fetch0(String rawUrl, Map<String, Object> options, boolean defaultMobileUa) {
+        String cacheKey = null;
+        Map<String, String> wc = WINDOW_CACHE.get();
+        if (wc != null && rawUrl != null && rawUrl.trim().startsWith("http")) {
+            // 切线状态仅由 JS getMyVar 读取、不影响接口入参，窗口内按 URL+输出格式合并重复请求
+            String method = options == null ? "GET" : String.valueOf(options.get("method"));
+            cacheKey = method + "|" + rawUrl.trim()
+                + "|" + (options != null && boolOpt(options, "withHeaders", false))
+                + "|" + (options != null && boolOpt(options, "onlyHeaders", false))
+                + "|" + (options != null && boolOpt(options, "withStatusCode", false))
+                + "|" + (options != null && boolOpt(options, "toHex", false));
+            String hit = wc.get(cacheKey);
+            if (hit != null) return hit;
+        }
+        return fetch0Inner(rawUrl, options, defaultMobileUa, cacheKey, wc);
+    }
+
+    private static String fetch0Inner(String rawUrl, Map<String, Object> options, boolean defaultMobileUa,
+                                      String cacheKey, Map<String, String> wc) {
         Map<String, Object> op = options == null ? Collections.<String, Object>emptyMap() : options;
         boolean withHeaders = boolOpt(op, "withHeaders", false);
         boolean onlyHeaders = boolOpt(op, "onlyHeaders", false);
@@ -591,10 +620,13 @@ public final class HikerHttp {
             }
         }
 
-        if (withHeaders || withStatusCode) {
-            return wrapper(result, respHeaders, finalUrl, status, error);
+        String out = (withHeaders || withStatusCode)
+            ? wrapper(result, respHeaders, finalUrl, status, error)
+            : (result == null ? "" : result);
+        if (cacheKey != null && wc != null && out != null && !out.isEmpty()) {
+            wc.put(cacheKey, out);
         }
-        return result == null ? "" : result;
+        return out;
     }
 
     private static String wrapper(String body, Map<String, List<String>> headers, String url, int status, String error) {

@@ -28,6 +28,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1314,13 +1315,21 @@ public class HikerRule extends Spider {
             List<HikerItem> items = new ArrayList<HikerItem>();
             boolean handled = false;
             String targetUrl = base;
+            // 记录详情渲染方式与脚本，供多线路详情按切线动作重放其它线路
+            int detailMode = 0;
+            String detailCode = "";
+            String detailRunUrl = base;
+            String detailInput = "";
 
             if (base.startsWith("hiker://page/")) {
                 // 小程序式规则常把详情页写成 hiker://page/<name>?id=...，由规则自身 pages 中的同名页面渲染
                 HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, base, lookup);
                 String pageRule = pr.rule == null ? "" : pr.rule.trim();
                 if (pageRule.startsWith("js:")) {
-                    items = runJsRule(pageRule.substring(3), base, "home", 1, "", "", "", paramsJson, pr.input);
+                    detailCode = pageRule.substring(3);
+                    detailInput = pr.input == null ? "" : pr.input;
+                    items = runJsRule(detailCode, base, "home", 1, "", "", "", paramsJson, detailInput);
+                    detailMode = 1;
                     handled = true;
                 }
             }
@@ -1333,13 +1342,22 @@ public class HikerRule extends Spider {
                     rule = sep >= 0 ? full.substring(sep + 3).trim() : full;
                 }
                 if (rule.startsWith("js:")) {
-                    items = runJsRule(rule.substring(3), base, "home", 1, "", "", "", paramsJson);
+                    detailCode = rule.substring(3);
+                    detailRunUrl = base;
+                    items = runJsRule(detailCode, base, "home", 1, "", "", "", paramsJson);
+                    detailMode = 2;
                     handled = true;
                 } else if (rule.startsWith("hiker://page/")) {
+                    detailCode = rule;
+                    detailRunUrl = base;
                     items = runPageRule(rule, base, paramsJson);
+                    detailMode = 3;
                     handled = true;
                 } else {
+                    detailCode = rule;
+                    detailRunUrl = base;
                     items = runDetailRule(rule, base, paramsJson);
+                    detailMode = 4;
                     handled = true;
                 }
             } else if (!split.lazyRule.isEmpty()) {
@@ -1370,11 +1388,18 @@ public class HikerRule extends Spider {
                     if (HikerProtocol.HTTP.equals(proto)
                         || HikerProtocol.FILES.equals(proto)
                         || jsDetail) {
+                        detailCode = rule;
+                        detailRunUrl = targetUrl;
                         items = runDetailRule(rule, targetUrl, paramsJson);
+                        detailMode = 4;
                     }
                 }
             }
-            Map<String, Object> vod = toDetailVod(items, base, raw);
+            DetailLines detailLines = null;
+            if (detailMode > 0) {
+                detailLines = expandDetailLines(items, base, paramsJson, detailMode, detailCode, detailRunUrl, detailInput);
+            }
+            Map<String, Object> vod = toDetailVod(items, base, raw, detailLines);
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             List<Map<String, Object>> one = new ArrayList<Map<String, Object>>();
             one.add(vod);
@@ -1511,7 +1536,7 @@ public class HikerRule extends Spider {
             return errorPlay("播放解析结果不是可播放地址：" + url.substring(0, Math.min(40, url.length())));
         }
         if (isHtmlPageUrl(url)) {
-            return errorPlay("播放解析结果是网页而非视频直链：" + url.substring(0, Math.min(80, url.length())));
+            return errorPlay("该线路返回网页而非视频直链，请切换其他线路：" + url.substring(0, Math.min(80, url.length())));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("parse", 0);
@@ -1535,10 +1560,20 @@ public class HikerRule extends Spider {
             || u.startsWith("rtsp://") || u.startsWith("file://");
     }
 
-    /** 规则播放函数兜底常误返回 .html 播放页，这类网页地址绝不能交给播放器 */
+    /** 规则播放函数兜底常误返回 .html 播放页或门户视频网页，这类网页地址绝不能交给播放器 */
     private static boolean isHtmlPageUrl(String url) {
         if (url == null) return false;
-        String p = url.toLowerCase(Locale.ROOT);
+        String raw = url.toLowerCase(Locale.ROOT);
+        // 常见视频门户播放页（聚合线路未解码直链时的兜底返回）
+        if (raw.contains("://v.youku.com/v_show/")
+            || raw.contains("://v.qq.com/x/page/") || raw.contains("://v.qq.com/x/cover/")
+            || raw.contains("://www.bilibili.com/video/") || raw.contains("://www.bilibili.com/bangumi/play/")
+            || raw.contains("://b23.tv/") || raw.contains("://www.iqiyi.com/v_") || raw.contains("://m.iqiyi.com/v_")
+            || raw.contains("://www.mgtv.com/b/") || raw.contains("://www.mgtv.com/v/")
+            || raw.contains("://www.le.com/ptv/vplay/") || raw.contains("://v.pptv.com/show/")) {
+            return true;
+        }
+        String p = raw;
         int cut = p.indexOf('?');
         if (cut >= 0) p = p.substring(0, cut);
         cut = p.indexOf('#');
@@ -1749,6 +1784,10 @@ public class HikerRule extends Spider {
 
     /** 把海阔详情页的多组件列表映射为单条 TVBox detail VOD（含线路与集数） */
     private Map<String, Object> toDetailVod(List<HikerItem> items, String baseId, String rawId) {
+        return toDetailVod(items, baseId, rawId, null);
+    }
+
+    private Map<String, Object> toDetailVod(List<HikerItem> items, String baseId, String rawId, DetailLines detailLines) {
         String urlTitle = "";
         String urlPic = "";
         try {
@@ -1763,7 +1802,6 @@ public class HikerRule extends Spider {
         String pic = urlPic;
         String content = "";
         String remarks = "";
-        List<HikerItem> playCandidates = new ArrayList<HikerItem>();
         for (HikerItem it : items) {
             if (it == null) continue;
             String ct = lower(it.colType);
@@ -1792,17 +1830,6 @@ public class HikerRule extends Spider {
                 remarks = it.desc;
                 content = it.content.isEmpty() ? it.desc : it.content;
             }
-            String u = it.url == null ? "" : it.url.trim();
-            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
-            if (isUiControlItem(ct, it.title, u)) continue;
-            if (ct.contains("vertical_pic_blur") || ct.contains("detail_header")
-                || ct.equals("avatar") || ct.startsWith("line")
-                || u.equals(baseId) || u.startsWith(baseId + "#")) continue;
-            if (u.contains("@lazyRule=") || u.contains("@rule=")
-                || HikerUrl.isVideoOrMusic(u)
-                || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
-                playCandidates.add(it);
-            }
         }
         if (name.isEmpty()) {
             for (HikerItem it : items) {
@@ -1818,7 +1845,83 @@ public class HikerRule extends Spider {
         }
         if (name.isEmpty() && model != null) name = getName();
 
-        // 同一 extra.cls 的连续条目通常是当前线路的选集列表；优先取数量最多的一组
+        StringBuilder playFrom = new StringBuilder();
+        StringBuilder playUrl = new StringBuilder();
+        if (detailLines != null && detailLines.names.size() >= 2) {
+            for (int i = 0; i < detailLines.names.size(); i++) {
+                List<HikerItem> chosen = selectDetailPlayItems(detailLines.itemsList.get(i), baseId);
+                if (chosen.isEmpty()) continue;
+                String flag = detailLines.names.get(i).replace("$", " ").replace("#", " ").replace("$$$", " ").trim();
+                if (flag.isEmpty()) flag = "线路" + (i + 1);
+                StringBuilder groupUrl = new StringBuilder();
+                int count = 0;
+                for (HikerItem it : chosen) {
+                    String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
+                    if (u.isEmpty()) continue;
+                    String title = cleanSingleLineTitle(it.title).replace("$", " ").replace("#", " ").trim();
+                    if (title.isEmpty()) title = "第" + (count + 1) + "集";
+                    if (groupUrl.length() > 0) groupUrl.append('#');
+                    groupUrl.append(title).append('$').append(u.replace("#", "%23"));
+                    count++;
+                }
+                if (count == 0) continue;
+                if (playFrom.length() > 0) playFrom.append("$$$");
+                playFrom.append(flag);
+                if (playUrl.length() > 0) playUrl.append("$$$");
+                playUrl.append(groupUrl);
+            }
+        } else {
+            List<HikerItem> chosen = selectDetailPlayItems(items, baseId);
+            int count = 0;
+            for (HikerItem it : chosen) {
+                String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
+                if (u.isEmpty()) continue;
+                String title = cleanSingleLineTitle(it.title).replace("$", " ").replace("#", " ").trim();
+                if (title.isEmpty()) title = "第" + (count + 1) + "集";
+                // 裸 # 是 TVBox vod_play_url 的分集分隔符；选集动作内的 # 统一编码，playerContent 按需还原
+                String safeU = u.replace("#", "%23");
+                if (count > 0) playUrl.append('#');
+                playUrl.append(title).append('$').append(safeU);
+                count++;
+            }
+            // 无选集但详情 id 本身可播时提供单集，避免 TVBox 详情页空播放
+            if (count == 0 && isPlayable(baseId)) {
+                playUrl.append("播放$").append(rawId);
+                count = 1;
+            }
+            if (count > 0) playFrom.append("默认");
+        }
+
+        Map<String, Object> vod = new LinkedHashMap<String, Object>();
+        vod.put("vod_id", rawId);
+        vod.put("vod_name", name);
+        vod.put("vod_pic", HikerHandbook.resolveImageUrl(pic, ruleJson, model == null ? "" : model.getUrl()));
+        vod.put("vod_content", content);
+        vod.put("vod_remarks", remarks);
+        vod.put("vod_play_from", playFrom.toString());
+        vod.put("vod_play_url", playUrl.toString());
+        return vod;
+    }
+
+    /** 从详情组件中挑出选集条目：排除 UI 控件并优先取同一 extra.cls 下数量最多的一组 */
+    private List<HikerItem> selectDetailPlayItems(List<HikerItem> items, String baseId) {
+        List<HikerItem> playCandidates = new ArrayList<HikerItem>();
+        if (items == null) return playCandidates;
+        for (HikerItem it : items) {
+            if (it == null) continue;
+            String ct = lower(it.colType);
+            String u = it.url == null ? "" : it.url.trim();
+            if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            if (isUiControlItem(ct, it.title, u)) continue;
+            if (ct.contains("vertical_pic_blur") || ct.contains("detail_header")
+                || ct.equals("avatar") || ct.startsWith("line")
+                || u.equals(baseId) || u.startsWith(baseId + "#")) continue;
+            if (u.contains("@lazyRule=") || u.contains("@rule=")
+                || HikerUrl.isVideoOrMusic(u)
+                || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
+                playCandidates.add(it);
+            }
+        }
         Map<String, List<HikerItem>> byCls = new LinkedHashMap<String, List<HikerItem>>();
         for (HikerItem it : playCandidates) {
             String cls = HikerSession.itemCls(it.toMap());
@@ -1839,37 +1942,178 @@ public class HikerRule extends Spider {
             }
         }
         if (chosen == null) chosen = playCandidates;
+        return chosen;
+    }
 
-        StringBuilder playFrom = new StringBuilder();
-        StringBuilder playUrl = new StringBuilder();
-        int count = 0;
-        for (HikerItem it : chosen) {
-            String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
-            if (u.isEmpty()) continue;
-            String title = cleanSingleLineTitle(it.title).replace("$", " ").replace("#", " ").trim();
-            if (title.isEmpty()) title = "第" + (count + 1) + "集";
-            // 裸 # 是 TVBox vod_play_url 的分集分隔符；选集动作内的 # 统一编码，playerContent 按需还原
-            String safeU = u.replace("#", "%23");
-            if (count > 0) playUrl.append('#');
-            playUrl.append(title).append('$').append(safeU);
-            count++;
-        }
-        // 无选集但详情 id 本身可播时提供单集，避免 TVBox 详情页空播放
-        if (count == 0 && isPlayable(baseId)) {
-            playUrl.append("播放$").append(rawId);
-            count = 1;
-        }
-        if (count > 0) playFrom.append("默认");
+    private static final class DetailLines {
+        final List<String> names = new ArrayList<String>();
+        final List<List<HikerItem>> itemsList = new ArrayList<List<HikerItem>>();
+    }
 
-        Map<String, Object> vod = new LinkedHashMap<String, Object>();
-        vod.put("vod_id", rawId);
-        vod.put("vod_name", name);
-        vod.put("vod_pic", HikerHandbook.resolveImageUrl(pic, ruleJson, model == null ? "" : model.getUrl()));
-        vod.put("vod_content", content);
-        vod.put("vod_remarks", remarks);
-        vod.put("vod_play_from", playFrom.toString());
-        vod.put("vod_play_url", playUrl.toString());
-        return vod;
+    private static final class DetailLineOpt {
+        String label = "";
+        String key = "";
+        String value = "";
+        boolean current = false;
+    }
+
+    private static boolean isLineSwitchKey(String key) {
+        if (key == null || key.isEmpty()) return false;
+        String k = key.toLowerCase(Locale.ROOT);
+        if (k.contains("sort") || k.contains("order") || k.contains("filter") || k.contains("page")
+            || k.contains("type") || k.contains("cate") || k.contains("class") || k.contains("area")
+            || k.contains("year") || k.contains("lang") || k.contains("size")) return false;
+        return k.contains("line") || k.contains("route") || k.contains("luxian")
+            || k.contains("线路") || k.contains("線路");
+    }
+
+    /** 识别详情页连续按钮行中由 putMyVar 驱动的线路切换组（当前选中项常为无动作的 hiker://empty 按钮） */
+    private static List<DetailLineOpt> findDetailLineOptions(List<HikerItem> items) {
+        if (items == null) return new ArrayList<DetailLineOpt>();
+        int i = 0;
+        while (i < items.size()) {
+            if (items.get(i) == null || !isSwitchButtonCol(items.get(i).colType)) { i++; continue; }
+            int j = i;
+            while (j < items.size() && items.get(j) != null && isSwitchButtonCol(items.get(j).colType)) j++;
+            if (j - i >= 2) {
+                Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+                Map<String, String[]> parsed = new LinkedHashMap<String, String[]>();
+                for (int k = i; k < j; k++) {
+                    HikerItem it = items.get(k);
+                    String u = it.url == null ? "" : it.url.trim();
+                    String act = firstNonEmpty(actionOf(u, "@lazyRule="), actionOf(u, "@rule="));
+                    String[] pa = (isControlAction(u) && !act.isEmpty()) ? parseUiButtonAction(act) : null;
+                    parsed.put(String.valueOf(k), pa);
+                    if (pa != null && isLineSwitchKey(pa[0])) {
+                        Integer c = counts.get(pa[0]);
+                        counts.put(pa[0], c == null ? 1 : c + 1);
+                    }
+                }
+                String bestKey = "";
+                int bestCount = 0;
+                for (Map.Entry<String, Integer> e : counts.entrySet()) {
+                    if (e.getValue() > bestCount) { bestKey = e.getKey(); bestCount = e.getValue(); }
+                }
+                if (!bestKey.isEmpty()) {
+                    List<DetailLineOpt> opts = new ArrayList<DetailLineOpt>();
+                    Set<String> seenLabels = new HashSet<String>();
+                    boolean currentTaken = false;
+                    for (int k = i; k < j; k++) {
+                        String[] pa = parsed.get(String.valueOf(k));
+                        DetailLineOpt opt = new DetailLineOpt();
+                        opt.label = cleanSingleLineTitle(items.get(k).title == null ? "" : items.get(k).title)
+                            .replace("$", " ").replace("#", " ").trim();
+                        if (opt.label.isEmpty() || seenLabels.contains(opt.label)) continue;
+                        opt.key = bestKey;
+                        if (pa != null && bestKey.equals(pa[0])) {
+                            opt.value = pa[1];
+                        } else {
+                            if (currentTaken) continue;
+                            currentTaken = true;
+                            opt.value = "__current__";
+                            opt.current = true;
+                        }
+                        seenLabels.add(opt.label);
+                        opts.add(opt);
+                    }
+                    Set<String> vals = new HashSet<String>();
+                    for (DetailLineOpt o : opts) vals.add(o.value);
+                    if (opts.size() >= 2 && vals.size() >= 2) return opts;
+                }
+            }
+            i = j;
+        }
+        return new ArrayList<DetailLineOpt>();
+    }
+
+    private static boolean isSwitchButtonCol(String colType) {
+        String ct = lower(colType);
+        return ct.equals("scroll_button") || ct.equals("flex_button");
+    }
+
+    private List<HikerItem> rerunDetailItems(int mode, String code, String runUrl, String base,
+                                             String paramsJson, String input) {
+        if (mode == 1) return runJsRule(code, base, "home", 1, "", "", "", paramsJson, input);
+        if (mode == 2) return runJsRule(code, base, "home", 1, "", "", "", paramsJson);
+        if (mode == 3) return runPageRule(code, base, paramsJson);
+        if (mode == 4) return runDetailRule(code, runUrl, paramsJson);
+        return new ArrayList<HikerItem>();
+    }
+
+    /**
+     * 小程序式详情页常只渲染当前线路，切线按钮通过 putMyVar(线路键, 值) + refreshPage 重绘。
+     * 这里在进程变量快照隔离下重放其它线路选项并重新执行详情渲染，映射为 TVBox 多播放源分组；
+     * 各集播放地址自身携带 lazyRule 参数，播放时不依赖当前线路变量。
+     */
+    private static final long DETAIL_LINES_BUDGET_MS = 8000L;
+    private static final long DETAIL_LINES_CACHE_TTL_MS = 60000L;
+    private static final Map<String, Object[]> DETAIL_LINES_CACHE = Collections.synchronizedMap(
+        new LinkedHashMap<String, Object[]>(8, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Object[]> eldest) {
+                return size() > 8;
+            }
+        });
+
+    private DetailLines expandDetailLines(List<HikerItem> currentItems, String base, String paramsJson,
+                                          int mode, String code, String runUrl, String input) {
+        List<DetailLineOpt> opts = findDetailLineOptions(currentItems);
+        if (opts.size() < 2) return null;
+        if (opts.size() > 8) opts = opts.subList(0, 8);
+        String cacheKey = ruleTitleNamespace() + "|" + base + "|" + paramsJson + "|" + input;
+        Object[] cached = DETAIL_LINES_CACHE.get(cacheKey);
+        if (cached != null && System.currentTimeMillis() - (Long) cached[0] < DETAIL_LINES_CACHE_TTL_MS
+            && !((DetailLines) cached[1]).names.isEmpty()
+            && ((DetailLines) cached[1]).itemsList.get(0).size() == currentItems.size()) {
+            return (DetailLines) cached[1];
+        }
+        DetailLines out = new DetailLines();
+        Map<String, String> savedVars = HikerSession.snapshotProcessVars();
+        String ns = ruleTitleNamespace() + "@";
+        long t0 = System.currentTimeMillis();
+        HikerHttp.beginWindowCache();
+        try {
+            for (DetailLineOpt opt : opts) {
+                if (opt.current) {
+                    out.names.add(opt.label);
+                    out.itemsList.add(currentItems);
+                } else {
+                    // 硬性时间预算：慢网/慢机下宁可少展开几条线路，也绝不拖垮详情页 22s 宿主超时
+                    if (System.currentTimeMillis() - t0 > DETAIL_LINES_BUDGET_MS) break;
+                    HikerSession.restoreProcessVars(savedVars);
+                    HikerSession.putProcessVar(ns + opt.key, opt.value);
+                    try {
+                        List<HikerItem> rendered = rerunDetailItems(mode, code, runUrl, base, paramsJson, input);
+                        if (selectDetailPlayItems(rendered, base).isEmpty()) continue;
+                        out.names.add(opt.label);
+                        out.itemsList.add(rendered);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } finally {
+            HikerHttp.endWindowCache();
+            HikerSession.restoreProcessVars(savedVars);
+        }
+        DetailLines result = out.names.size() >= 2 ? out : null;
+        if (result != null) {
+            DETAIL_LINES_CACHE.put(cacheKey, new Object[]{System.currentTimeMillis(), result});
+        }
+        return result;
+    }
+
+    /** 与 HikerApi.ruleTitle 保持一致的过程变量命名空间：优先 displayName，其次 title */
+    private String ruleTitleNamespace() {
+        try {
+            com.google.gson.JsonObject o = GSON.fromJson(ruleJson, com.google.gson.JsonObject.class);
+            if (o != null) {
+                if (o.has("displayName") && !o.get("displayName").isJsonNull()
+                    && !o.get("displayName").getAsString().isEmpty()) return o.get("displayName").getAsString();
+                if (o.has("title") && !o.get("title").isJsonNull()) return o.get("title").getAsString();
+            }
+        } catch (Exception ignored) {
+        }
+        return getName() == null ? "" : getName();
     }
 
     // ---------- helpers ----------

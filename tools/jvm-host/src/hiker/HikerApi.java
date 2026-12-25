@@ -59,7 +59,9 @@ public class HikerApi {
     private Object call(Context cx, Scriptable scope, String name, Object[] a) {
         switch (name) {
             case "compat":
-                return HikerJsCompat.transform(asString(arg(a, 0)));
+                // 动态 eval 源码与主脚本走同一流水线：ES6 兼容转换 + 受限 Java 桥重写（__hikerJC），
+                // 否则规则内 eval(request('hiker://page/xxx').rule) 会因沙箱无全局 java/android 而失败。
+                return HikerJsCompat.rewriteJavaNames(HikerJsCompat.transform(asString(arg(a, 0))));
             case "javacompat":
                 return HikerJavaCompat.call(arg(a, 0), a.length > 1 ? arg(a, 1) : null);
             case "pdfa":
