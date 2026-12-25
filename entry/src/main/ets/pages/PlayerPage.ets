@@ -3995,8 +3995,8 @@ struct PlayerPage {
             .zIndex(20)
           }
 
-          // 锁屏按钮：垂直居中、贴屏幕最右侧（锁屏时自动隐藏，再点屏幕重新显示）
-          if (!this.mpvBridge && this.engineResolved && (!this.screenLocked || this.lockButtonVisible)) {
+          // 锁屏按钮：垂直居中、贴屏幕最右侧（未锁屏随播控一并显隐；锁屏时 5 秒自动隐藏，再点屏幕重新显示）
+          if (!this.mpvBridge && this.engineResolved && ((!this.screenLocked && this.showControls) || (this.screenLocked && this.lockButtonVisible))) {
             Stack() {
               Button() {
                 SymbolGlyph(this.screenLocked ? $r('sys.symbol.lock') : $r('sys.symbol.lock_open'))
