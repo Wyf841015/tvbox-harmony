@@ -110,6 +110,9 @@ interface SystemPlayerFallbackParams {
   speed: number;
 }
 
+/** 锁屏状态下解锁按钮的自动隐藏时长（与系统播放器控制栏 AUTO_HIDE_MS 一致） */
+const LOCK_BUTTON_AUTO_HIDE_MS: number = 5000;
+
 @Entry
 @ComponentV2
 struct MpvPlayerPage {
@@ -145,6 +148,9 @@ struct MpvPlayerPage {
   @Local rightInset: number = 0;
   private safeArea: SafeAreaBinding = new SafeAreaBinding();
   @Local screenLocked: boolean = false;
+  /** 锁屏状态下锁屏按钮是否可见：锁屏后自动隐藏，再点屏幕重新显示解锁按钮 */
+  @Local lockButtonVisible: boolean = true;
+  private lockHideTimerId: number = -1;
   /** 长按临时 2x 倍速（与系统播放器一致，松开恢复） */
   private longPressActive: boolean = false;
   private speedBeforeLongPress: number = 1.0;
@@ -1328,6 +1334,7 @@ struct MpvPlayerPage {
   aboutToDisappear(): void {
     this.disposed = true;
     this.closeScreenshotPreview();
+    this.clearLockButtonTimer();
     if (this.transTimer !== -1) { clearTimeout(this.transTimer); this.transTimer = -1; }
     if (this.surfaceTimerId !== -1) { clearTimeout(this.surfaceTimerId); this.surfaceTimerId = -1; }
     this.clearBufferOverlayTimer();
@@ -2543,8 +2550,29 @@ struct MpvPlayerPage {
     if (this.screenLocked) {
       this.showControls = false;
       this.showEpisodes = false;
+      // 锁屏后锁屏按钮短暂展示后自动隐藏；再次点击屏幕重新显示解锁按钮
+      this.showLockButtonAutoHide();
     } else {
+      this.clearLockButtonTimer();
+      this.lockButtonVisible = true;
       this.showControls = true;
+    }
+  }
+
+  /** 锁屏态：显示解锁按钮并在 LOCK_BUTTON_AUTO_HIDE_MS 后自动隐藏 */
+  private showLockButtonAutoHide(): void {
+    this.lockButtonVisible = true;
+    this.clearLockButtonTimer();
+    this.lockHideTimerId = setTimeout((): void => {
+      this.lockHideTimerId = -1;
+      if (this.screenLocked) { this.lockButtonVisible = false; }
+    }, LOCK_BUTTON_AUTO_HIDE_MS);
+  }
+
+  private clearLockButtonTimer(): void {
+    if (this.lockHideTimerId !== -1) {
+      clearTimeout(this.lockHideTimerId);
+      this.lockHideTimerId = -1;
     }
   }
 
@@ -3469,26 +3497,28 @@ struct MpvPlayerPage {
             .zIndex(20)
           }
 
-          // 锁屏按钮：垂直居中、贴屏幕最右侧
-          Stack() {
-            Button() {
-              SymbolGlyph(this.screenLocked ? $r('sys.symbol.lock') : $r('sys.symbol.lock_open'))
-                .fontSize(20)
-                .fontColor([$r('app.color.media_text')])
-                .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          // 锁屏按钮：垂直居中、贴屏幕最右侧（锁屏时自动隐藏，再点屏幕重新显示）
+          if (!this.screenLocked || this.lockButtonVisible) {
+            Stack() {
+              Button() {
+                SymbolGlyph(this.screenLocked ? $r('sys.symbol.lock') : $r('sys.symbol.lock_open'))
+                  .fontSize(20)
+                  .fontColor([$r('app.color.media_text')])
+                  .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+              }
+              .width(40).height(40).padding(0).borderRadius(20)
+              .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+              .backgroundColor($r('app.color.media_overlay'))
+              .accessibilityDescription(this.screenLocked ? '解锁屏幕' : '锁定屏幕')
+              .onClick(() => this.toggleScreenLock())
             }
-            .width(40).height(40).padding(0).borderRadius(20)
-            .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
-            .backgroundColor($r('app.color.media_overlay'))
-            .accessibilityDescription(this.screenLocked ? '解锁屏幕' : '锁定屏幕')
-            .onClick(() => this.toggleScreenLock())
+            .width('100%')
+            .height('100%')
+            .padding({ right: this.landscapeLayout() ? this.rightInset + 24 : 12 })
+            .alignContent(Alignment.End)
+            .hitTestBehavior(HitTestMode.Transparent)
+            .zIndex(30)
           }
-          .width('100%')
-          .height('100%')
-          .padding({ right: this.landscapeLayout() ? this.rightInset + 24 : 12 })
-          .alignContent(Alignment.End)
-          .hitTestBehavior(HitTestMode.Transparent)
-          .zIndex(30)
 
             BottomSheet({
               show: this.showEpisodes && !this.useSidePanel() && this.episodes.length > 0,
@@ -4312,7 +4342,11 @@ struct MpvPlayerPage {
             this.closeAllToolSheets();
             return;
           }
-          if (this.screenLocked) { return; }
+          if (this.screenLocked) {
+            // 锁屏时点屏幕只重新显示解锁按钮（自动隐藏后恢复），不唤起其他播控
+            this.showLockButtonAutoHide();
+            return;
+          }
           this.showControls = !this.showControls;
         })
         .gesture(

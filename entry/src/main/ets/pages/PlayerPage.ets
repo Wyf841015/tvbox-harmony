@@ -118,6 +118,8 @@ struct PlayerPage {
   @State currentFlagIndex: number = 0;
   @State showControls: boolean = true;
   @State screenLocked: boolean = false;
+  /** 锁屏状态下锁屏按钮是否可见：锁屏后自动隐藏，再点屏幕重新显示解锁按钮 */
+  @State lockButtonVisible: boolean = true;
   @State manualLandscape: boolean = false;
   private avPlayer: media.AVPlayer | null = null;
   private castHelper: CastSessionHelper = new CastSessionHelper();
@@ -283,6 +285,7 @@ struct PlayerPage {
     private foldListener: (s: display.FoldStatus) => void = (_s: display.FoldStatus): void => { this.displayListener(0); };
   private displayListener: (id: number) => void = (id: number) => { this.isLand = isLandscape(); };
   private hideTimerId: number = -1;
+  private lockHideTimerId: number = -1;
   private netTimerId: number = -1;
   private lastRxBytes: number = -1;
   private appUid: number = -1;
@@ -479,7 +482,11 @@ struct PlayerPage {
         clearTimeout(this.hideTimerId);
         this.hideTimerId = -1;
       }
+      // 锁屏后锁屏按钮短暂展示后自动隐藏；再次点击屏幕重新显示解锁按钮
+      this.showLockButtonAutoHide();
     } else {
+      this.clearLockButtonTimer();
+      this.lockButtonVisible = true;
       this.showControlsAutoHide();
     }
     this.showGestureFeedback('', this.screenLocked ? '已锁定屏幕' : '已解锁屏幕');
@@ -727,6 +734,7 @@ struct PlayerPage {
       this.saveHistory(this.progress.currentMs, this.duration);
     }
     if (this.hideTimerId !== -1) { clearTimeout(this.hideTimerId); this.hideTimerId = -1; }
+    this.clearLockButtonTimer();
     if (this.pendingClickTimerId !== -1) { clearTimeout(this.pendingClickTimerId); this.pendingClickTimerId = -1; }
     this.setPiPAutoStart(false);
     try {
@@ -2672,6 +2680,23 @@ struct PlayerPage {
     this.startHideTimer();
   }
 
+  /** 锁屏态：显示解锁按钮并在 AUTO_HIDE_MS 后自动隐藏 */
+  private showLockButtonAutoHide(): void {
+    this.lockButtonVisible = true;
+    this.clearLockButtonTimer();
+    this.lockHideTimerId = setTimeout((): void => {
+      this.lockHideTimerId = -1;
+      if (this.screenLocked) { this.lockButtonVisible = false; }
+    }, AUTO_HIDE_MS);
+  }
+
+  private clearLockButtonTimer(): void {
+    if (this.lockHideTimerId !== -1) {
+      clearTimeout(this.lockHideTimerId);
+      this.lockHideTimerId = -1;
+    }
+  }
+
   startHideTimer() {
     if (this.hideTimerId !== -1) {
       clearTimeout(this.hideTimerId);
@@ -2691,7 +2716,11 @@ struct PlayerPage {
   }
 
   onPlayerClick() {
-    if (this.screenLocked) { return; }
+    if (this.screenLocked) {
+      // 锁屏时点屏幕只重新显示解锁按钮（自动隐藏后恢复），不唤起其他播控
+      this.showLockButtonAutoHide();
+      return;
+    }
     // 双击后 300ms 内忽略单击（双击第二下也会触发 TapGesture count=1）
     if (Date.now() - this.lastDoubleTapTime < 300) {
       return;
@@ -3964,8 +3993,8 @@ struct PlayerPage {
             .zIndex(20)
           }
 
-          // 锁屏按钮：垂直居中、贴屏幕最右侧
-          if (!this.mpvBridge && this.engineResolved) {
+          // 锁屏按钮：垂直居中、贴屏幕最右侧（锁屏时自动隐藏，再点屏幕重新显示）
+          if (!this.mpvBridge && this.engineResolved && (!this.screenLocked || this.lockButtonVisible)) {
             Stack() {
               Button() {
                 SymbolGlyph(this.screenLocked ? $r('sys.symbol.lock') : $r('sys.symbol.lock_open'))
