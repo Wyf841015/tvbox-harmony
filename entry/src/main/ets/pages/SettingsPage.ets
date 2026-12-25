@@ -147,6 +147,10 @@ const MAIL: string = 'wyf1015@qq.com';
 const DOMAIN: number = 0x0007;
 const TAG: string = 'SettingsPage';
 
+/** 设置页标签顺序：通用 / 播放 / 播放源 / 拓展 / 网络 / 备份 / 赞助 / 调试 / 关于 */
+const SETTINGS_TABS: string[] = ['通用', '播放', '播放源', '拓展', '网络', '备份', '赞助', '调试', '关于'];
+const SETTINGS_TAB_MAX: number = SETTINGS_TABS.length - 1;
+
 @Extend(Button)
 function btnPrimarySettings(bp: Breakpoint) {
   .fontSize(DS.smallFont(bp))
@@ -180,9 +184,10 @@ function btnDangerSettings(bp: Breakpoint) {
 @Component
 struct SettingsPage {
   @State settingsTab: number = 0;
+  private settingsTabScroller: Scroller = new Scroller();
   @State scrollY: number = 0;
   @State private navTouching: boolean = false;
-  @State swipeDx: number = 0;  // 0通用 1播放 2数据 3备份还原 4赞助 5关于
+  @State swipeDx: number = 0;  // 0通用 1播放 2播放源 3拓展 4网络 5备份 6赞助 7调试 8关于
   @State quietStartAppId: string = '774';
   private updates: QuietStartUpdate = new QuietStartUpdate();
   @State sponsorTab: number = 0;   // 0支付宝 1微信
@@ -475,9 +480,10 @@ struct SettingsPage {
       const params: Record<string, Object> = router.getParams() as Record<string, Object>;
       if (params !== null && params !== undefined) {
         const tab = params['tab'] as number;
-        if (tab >= 0 && tab <= 6) this.settingsTab = tab;
+        if (tab >= 0 && tab <= SETTINGS_TAB_MAX) this.settingsTab = tab;
       }
     } catch (_e) {}
+    setTimeout((): void => { this.centerSettingsTab(this.settingsTab); }, 120);
     this.quietStartAppId = PreferencesUtil.getSync('quietstart_app_id', '774');
     if (this.quietStartAppId.length === 0 || this.quietStartAppId === '0') this.quietStartAppId = '774';
     this.themeMode = ThemeManager.getSavedMode();
@@ -2734,38 +2740,59 @@ struct SettingsPage {
     else if (dx >= 60) { next = this.settingsTab - 1; }
     animateTo({ duration: 220, curve: Curve.EaseOut }, (): void => {
       this.swipeDx = 0;
-      if (next >= 0 && next <= 6) { this.settingsTab = next; }
+      if (next >= 0 && next <= SETTINGS_TAB_MAX) {
+        this.settingsTab = next;
+        this.centerSettingsTab(next);
+      }
     });
+  }
+
+  /** 顶部标签跟随内容切换，始终将当前标签滚动到居中位置 */
+  private centerSettingsTab(index: number): void {
+    try {
+      this.settingsTabScroller.scrollToIndex(index, true, ScrollAlign.CENTER);
+    } catch (_e) {}
   }
 
   @Builder
   SettingsTabBar() {
-    Row() {
-      ForEach(['通用', '播放', '数据', '网络', '备份', '赞助', '关于'], (label: string, index: number) => {
-        Column() {
-          Text(label)
-            .fontSize(DS.categoryFont(this.bp))
-            .fontColor(index === this.settingsTab ? Palette.accent() : Palette.textSecondary(this.isDark))
-            .fontWeight(index === this.settingsTab ? FontWeight.Medium : FontWeight.Normal)
-            .maxLines(1)
-          Row()
-            .width(index === this.settingsTab ? DS.indicatorWidth : 0)
-            .height(DS.indicatorHeight)
-            .borderRadius(DS.indicatorHeight / 2)
-            .backgroundColor(Palette.accent())
-            .margin({ top: 6 })
+    List({ space: 0, scroller: this.settingsTabScroller }) {
+      ForEach(SETTINGS_TABS, (label: string, index: number) => {
+        ListItem() {
+          Column() {
+            Text(label)
+              .fontSize(DS.categoryFont(this.bp))
+              .fontColor(index === this.settingsTab ? Palette.accent() : Palette.textSecondary(this.isDark))
+              .fontWeight(index === this.settingsTab ? FontWeight.Medium : FontWeight.Normal)
+              .maxLines(1)
+            Row()
+              .width(index === this.settingsTab ? DS.indicatorWidth : 0)
+              .height(DS.indicatorHeight)
+              .borderRadius(DS.indicatorHeight / 2)
+              .backgroundColor(Palette.accent())
+              .margin({ top: 6 })
+          }
+          .width(76)
+          .height(48)
+          .justifyContent(FlexAlign.Center)
+          .padding({ top: 6, bottom: 6 })
+          .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+          .accessibilityDescription(label)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+          .onClick(() => {
+            this.settingsTab = index;
+            this.centerSettingsTab(index);
+          })
         }
-        .layoutWeight(1)
-        .height(48)
-        .justifyContent(FlexAlign.Center)
-        .padding({ top: 6, bottom: 6 })
-        .accessibilityDescription(label)
-        .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-        .onClick(() => { this.settingsTab = index; })
       }, (label: string, index: number): string => 'settab_' + label)
     }
+    .listDirection(Axis.Horizontal)
+    .alignListItem(ListItemAlign.Center)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
     .width('100%')
+    .height(48)
     .padding({ left: 20, right: 20 })
     .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
     .margin({ bottom: 12 })
@@ -4359,15 +4386,94 @@ struct SettingsPage {
   }
 
   @Builder
-  AboutPanel() {
+  DebugPanel() {
     Column({ space: 12 }) {
-      this.GroupTitle('版本')
+      this.GroupTitle('诊断信息')
+      Column({ space: 8 }) {
+        Text('查看运行环境状态、导出诊断报告，或进入 JVM Spider 诊断页。')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textTertiary(this.isDark))
+          .width('100%')
+          .lineHeight(20)
+        Text(this.aboutDiag.length > 0 ? this.aboutDiag : '正在读取…')
+          .fontSize(DS.smallFont(this.bp))
+          .fontColor(Palette.textSecondary(this.isDark))
+          .width('100%')
+          .lineHeight(20)
+      }
+      .width('100%')
+      .padding(16)
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(16)
+      .margin({ left: 20, right: 20 })
+
       Column() {
-        this.AboutRow()
+        this.SettingRow({
+          label: '导出诊断信息',
+          subtitle: '导出版本、源与解析状态（不含 Cookie 与密码）',
+          value: '导出', isPill: false,
+          action: (): void => { this.exportDiagnostics().catch((): void => {}); }
+        })
+        this.RowDivider()
+        this.SettingRow({
+          label: 'JVM Spider 诊断',
+          subtitle: '侧载验证用，查看 JVM 运行环境与规则测试',
+          value: '进入', isPill: false,
+          action: (): void => { router.pushUrl({ url: 'pages/JvmTestPage' }); }
+        })
       }
       .width('100%')
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
+      .margin({ left: 20, right: 20, bottom: 18 })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  AboutPanel() {
+    Column({ space: 12 }) {
+      // 应用品牌头图卡片
+      Row({ space: 14 }) {
+        Stack() {
+          Text('鸿')
+            .fontSize(28)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.font_on_brand'))
+        }
+        .width(56)
+        .height(56)
+        .borderRadius(16)
+        .alignContent(Alignment.Center)
+        .backgroundColor(Palette.accent())
+
+        Column({ space: 4 }) {
+          Text('鸿视')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Palette.textPrimary(this.isDark))
+          Text('TvBoxHarmony · HarmonyOS NEXT')
+            .fontSize(DS.smallFont(this.bp))
+            .fontColor(Palette.textSecondary(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Text('v' + this.appVersion)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Palette.accent())
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .backgroundColor(this.isDark ? $r('app.color.comp_background_chip') : $r('app.color.comp_background_card'))
+          .borderRadius(12)
+      }
+      .width('100%')
+      .padding(16)
+      .backgroundColor(Palette.surface(this.isDark))
+      .borderRadius(20)
+      .margin({ left: 20, right: 20 })
 
       Text(this.releaseNote)
         .fontSize(DS.smallFont(this.bp))
@@ -4377,32 +4483,59 @@ struct SettingsPage {
         .padding(16)
         .backgroundColor(Palette.surface(this.isDark))
         .borderRadius(16)
+        .margin({ left: 20, right: 20 })
 
-      Row({ space: 10 }) {
-        Text('查看版权声明')
-          .fontSize(DS.smallFont(this.bp))
-          .fontColor(Palette.accent())
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .backgroundColor(Palette.surface(this.isDark))
-          .borderRadius(16)
-          .onClick(() => { showTextDialog(this.getUIContext(), '版权声明', FIRST_LICENSE_NOTICE); })
-        Text('查看更新说明')
-          .fontSize(DS.smallFont(this.bp))
-          .fontColor(Palette.accent())
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .backgroundColor(Palette.surface(this.isDark))
-          .borderRadius(16)
-          .onClick(() => { showTextDialog(this.getUIContext(), '更新说明（全部版本）', allReleaseNotes(), true); })
-        Text('检查更新')
-          .fontSize(DS.smallFont(this.bp))
-          .fontColor(Palette.accent())
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-          .backgroundColor(Palette.surface(this.isDark))
-          .borderRadius(16)
-          .onClick(() => { this.updates.check(this.getUIContext(), true); })
+      Row({ space: 8 }) {
+        Column() {
+          Text('版权声明')
+            .fontSize(DS.smallFont(this.bp))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Palette.accent())
+        }
+        .layoutWeight(1)
+        .height(48)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Palette.surface(this.isDark))
+        .borderRadius(12)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityDescription('查看版权声明')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick(() => { showTextDialog(this.getUIContext(), '版权声明', FIRST_LICENSE_NOTICE); })
+
+        Column() {
+          Text('更新说明')
+            .fontSize(DS.smallFont(this.bp))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Palette.accent())
+        }
+        .layoutWeight(1)
+        .height(48)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Palette.surface(this.isDark))
+        .borderRadius(12)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityDescription('查看更新说明')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick(() => { showTextDialog(this.getUIContext(), '更新说明（全部版本）', allReleaseNotes(), true); })
+
+        Column() {
+          Text('检查更新')
+            .fontSize(DS.smallFont(this.bp))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Palette.accent())
+        }
+        .layoutWeight(1)
+        .height(48)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Palette.surface(this.isDark))
+        .borderRadius(12)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityDescription('检查更新')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .onClick(() => { this.updates.check(this.getUIContext(), true); })
       }
       .width('100%')
-      .margin({ top: 8 })
+      .margin({ left: 20, right: 20 })
 
       Row() {
         Text('轻启应用 ID')
@@ -4422,6 +4555,7 @@ struct SettingsPage {
       .padding({ left: 14, right: 14, top: 8, bottom: 8 })
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
+      .margin({ left: 20, right: 20 })
 
         this.GroupTitle('反馈与交流')
       Column({ space: 8 }) {
@@ -4438,6 +4572,7 @@ struct SettingsPage {
       .padding({ top: 16, bottom: 16, left: 16, right: 16 })
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
+      .margin({ left: 20, right: 20 })
 
       this.GroupTitle('版权与许可')
       Column({ space: 10 }) {
@@ -4529,47 +4664,7 @@ struct SettingsPage {
       .backgroundColor(Palette.surface(this.isDark))
       .borderRadius(16)
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-      Column({ space: 8 }) {
-        this.GroupTitle('诊断信息')
-        Text(this.aboutDiag.length > 0 ? this.aboutDiag : '正在读取…')
-          .fontSize(DS.smallFont(this.bp))
-          .fontColor(Palette.textSecondary(this.isDark))
-          .width('100%')
-          .lineHeight(20)
-        Row() {
-          Text('📤 导出诊断信息')
-            .fontSize(DS.bodyFont(this.bp))
-            .fontColor(Palette.accent())
-            .layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(14)
-            .fontColor([Palette.textTertiary(this.isDark)])
-            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-        }
-        .width('100%')
-        .height(DS.settingRowHeight(this.bp))
-        .clickEffect({ level: ClickEffectLevel.LIGHT })
-        .onClick(() => this.exportDiagnostics())
-      }
-      .width('100%')
-      .backgroundColor(Palette.surface(this.isDark))
-      .borderRadius(16)
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-      // JVM Spider 诊断入口（侧载验证用）
-      Column() {
-        Row() {
-          Text('🧪 JVM Spider 诊断').fontSize(DS.bodyFont(this.bp)).fontColor(Palette.textPrimary(this.isDark))
-          Blank()
-          Text('›').fontSize(20).fontColor(Palette.textSecondary(this.isDark))
-        }
-        .width('100%').padding({ top: 12, bottom: 12 })
-        .onClick(() => { router.pushUrl({ url: 'pages/JvmTestPage' }); })
-      }
-      .width('100%')
-      .backgroundColor(Palette.surface(this.isDark))
-      .borderRadius(16)
+      .margin({ left: 20, right: 20, bottom: 18 })
 
     }
     .width('100%')
@@ -4872,7 +4967,7 @@ struct SettingsPage {
                 .margin({ left: 20, right: 20, bottom: 18 })
 
                 } else if (this.settingsTab === 2) {
-                  this.GroupTitle('数据源')
+                  this.GroupTitle('播放源')
                 Column() {
                   this.SettingRow({ label: '配置地址', subtitle: '订阅配置的URL', value: this.getConfigUrlDisplay(), isPill: false, action: (): void => { this.openConfigUrlDialog(); } })
                   this.RowDivider()
@@ -4902,6 +4997,7 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
+                } else if (this.settingsTab === 3) {
                   this.GroupTitle('影片信息')
                 Column() {
                   this.SettingToggleRow({ label: '联网获取扩展信息', subtitle: '关闭后只显示解析到的内容', isOn: this.metaFetchEnabled,
@@ -5032,7 +5128,7 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                } else if (this.settingsTab === 3) {
+                } else if (this.settingsTab === 4) {
                   this.GroupTitle('网络代理')
                 Column() {
                   this.SettingToggleRow({ label: 'GitHub 镜像加速', subtitle: '开启后 GitHub 请求优先走代理，失败自动回落直连（下载与猫源内部请求）', isOn: this.mirrorEnabled,
@@ -5060,10 +5156,12 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                } else if (this.settingsTab === 4) {
-                  BackupRestorePanel({ onRestored: () => { this.afterBackupRestore().catch((): void => {}); } })
                 } else if (this.settingsTab === 5) {
+                  BackupRestorePanel({ onRestored: () => { this.afterBackupRestore().catch((): void => {}); } })
+                } else if (this.settingsTab === 6) {
                   this.SponsorPanel()
+                } else if (this.settingsTab === 7) {
+                  this.DebugPanel()
                 } else {
                   this.AboutPanel()
                 }

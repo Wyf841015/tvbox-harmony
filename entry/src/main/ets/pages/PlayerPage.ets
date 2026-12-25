@@ -47,6 +47,7 @@ import { PlaybackManager } from '../utils/PlaybackManager';
 import { SeriesDataSource } from '../components/SeriesDataSource';
 import { EpisodeSidePanel } from '../components/EpisodeSidePanel';
 import { OrientationToggle } from '../components/OrientationToggle';
+import { DanmakuToggle } from '../components/DanmakuToggle';
 import { PlayerErrorState } from '../components/PlayerErrorState';
 import { appendCrashLog } from '../utils/CrashLog';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -3663,20 +3664,10 @@ struct PlayerPage {
                     .fontColor($r('app.color.media_text_secondary'))
                     .margin({ right: 12 })
                 }
-                Text('弹幕')
-                  .fontSize(12)
-                  .fontColor(this.danmakuEnabled ? Palette.accent() : $r('app.color.media_text'))
-                  .height(44)
-                  .padding({ left: 8, right: 8 })
-                  .textAlign(TextAlign.Center)
-                  .borderRadius(22)
-                  .backgroundColor($r('app.color.media_overlay'))
-                  .border({ width: 1, color: this.danmakuEnabled ? Palette.accent() : $r('app.color.media_text_tertiary') })
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-                  .accessibilityDescription(this.danmakuEnabled ? '关闭弹幕' : '开启弹幕')
-                  .accessibilityRole(AccessibilityRoleType.BUTTON)
-                  .margin({ right: 8 })
-                  .onClick(() => this.toggleDanmaku())
+                DanmakuToggle({
+                  isOn: this.danmakuEnabled,
+                  onToggle: (): void => { this.toggleDanmaku(); }
+                })
 
                 // 横竖屏切换：与投屏按钮放在一起
                 OrientationToggle({

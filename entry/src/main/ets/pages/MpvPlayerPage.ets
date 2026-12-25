@@ -27,6 +27,7 @@ import { DanmakuView } from '../components/DanmakuView';
 import { VerticalBreakpoint, Breakpoint, BP_SM, getBreakpoint, isLandscape, isWide } from '../utils/ScreenAdapter';
 import { EpisodeSidePanel } from '../components/EpisodeSidePanel';
 import { OrientationToggle } from '../components/OrientationToggle';
+import { DanmakuToggle } from '../components/DanmakuToggle';
 import { PlayerErrorState } from '../components/PlayerErrorState';
 import { ArrayDataSource } from '../components/ListDataSource';
 import { ResponsiveWindowObserver } from '../utils/ResponsiveWindowObserver';
@@ -3223,20 +3224,11 @@ struct MpvPlayerPage {
                     .fontColor($r('app.color.media_text_secondary'))
                     .margin({ right: 10 })
                 }
-                Text('弹幕')
-                  .fontSize(12)
-                  .fontColor(this.danmakuEnabled ? $r('app.color.media_focus') : $r('app.color.media_text'))
-                  .height(44)
-                  .padding({ left: 8, right: 8 })
-                  .textAlign(TextAlign.Center)
-                  .borderRadius(22)
-                  .backgroundColor($r('app.color.glass_border'))
-                  .border({ width: 1, color: this.danmakuEnabled ? $r('app.color.media_focus') : $r('app.color.media_border_light') })
-                  .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-                  .accessibilityDescription(this.danmakuEnabled ? '关闭弹幕' : '开启弹幕')
-                  .accessibilityRole(AccessibilityRoleType.BUTTON)
-                  .margin({ left: 8 })
-                  .onClick(() => this.toggleDanmaku())
+                DanmakuToggle({
+                  isOn: this.danmakuEnabled,
+                  marginLeft: true,
+                  onToggle: (): void => { this.toggleDanmaku(); }
+                })
                 OrientationToggle({
                   mode: this.orientationMode,
                   marginLeft: true,
