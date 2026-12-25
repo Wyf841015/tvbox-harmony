@@ -69,7 +69,8 @@ public class HikerRule extends Spider {
         new ConcurrentHashMap<String, HikerCategorySchema>();
     /** 无内容价值的导航项标题，不作为 TVBox 分类 */
     private static final Set<String> MEANINGLESS_NAV_TITLES = new HashSet<String>(Arrays.asList(
-        "收藏", "我的收藏", "搜索", "历史", "播放记录", "观看记录", "下载", "我的下载", "设置", "关于", "反馈"
+        "收藏", "我的收藏", "搜索", "历史", "播放记录", "观看记录", "下载", "我的下载", "设置", "关于", "反馈",
+        "清除缓存", "清理缓存", "清空缓存", "清除数据", "清理数据", "清空数据"
     ));
     /** 导航动作缓存：key=规则标识，value=按合成 class 下标存放的 HikerItem */
     private static final Map<String, List<HikerItem>> NAV_ACTIONS = new ConcurrentHashMap<String, List<HikerItem>>();
@@ -1212,7 +1213,8 @@ public class HikerRule extends Spider {
     /** 通用无意义导航标题判定（繁简与装饰符号兼容） */
     private static boolean isMeaninglessNavTitle(String t) {
         if (t == null || t.isEmpty() || MEANINGLESS_NAV_TITLES.contains(t)) return true;
-        return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多|我的|个人中心|個人中心).*");
+        return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多|我的|个人中心|個人中心"
+            + "|清除缓存|清理缓存|清空缓存|清除数据|清理数据|清空数据|清除记录|清理记录|清空记录|缓存管理).*");
     }
 
     /** 通用非内容项判定：排除搜索入口、纯状态控制动作与无图片的无意义功能行 */
@@ -2139,6 +2141,7 @@ public class HikerRule extends Spider {
         String t = cleanNavTitle(title).replaceAll("\\s+", "");
         // 1) 描述/入口/控件文字（繁简兼容），不承载播放链接
         if (t.matches(".*(收藏|搜索|歷史|历史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|诊断|診斷"
+            + "|清除缓存|清理缓存|清空缓存|清除数据|清理数据|清空数据|清除记录|清理记录|清空记录|缓存管理"
             + "|简介|簡介|剧情|劇情|声明|聲明|免责|免責|猜你喜欢|猜你喜歡|热播榜|熱播榜"
             + "|正序|倒序|切换|切換|更多|选集|選集|播放源|分享|展开|展開|收起|返回|刷新|排序|线路|線路).*")) {
             return true;

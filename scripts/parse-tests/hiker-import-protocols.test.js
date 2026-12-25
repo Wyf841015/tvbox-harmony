@@ -111,4 +111,14 @@ ok('普通 TVBox 地址仍为 tvbox', lineStore.detectConfigLineKind('http://exa
 ok('@import=js: 规范化保留整段', lineStore.normalizeConfigAddress('x\nhttps://xxx.cn/test.json@import=js:fetch(input)')
   === 'x\nhttps://xxx.cn/test.json@import=js:fetch(input)');
 
+console.log('海阔规则类别判定（type=other 且带影视布局按视频处理）:');
+ok('type=other + col_type movie_3 视为视频', store.hikerRuleTypeOf({ type: 'other', col_type: 'movie_3' }) === 'video');
+ok('type=other + sdetail_col_type movie_1 视为视频', store.hikerRuleTypeOf({ type: 'other', sdetail_col_type: 'movie_1' }) === 'video');
+ok('type=other + pages[].col_type movie_1 视为视频', store.hikerRuleTypeOf({ type: 'other', pages: [{ col_type: 'movie_1' }] }) === 'video');
+ok('type=other + 纯文本布局仍为非视频', store.hikerRuleTypeOf({ type: 'other', col_type: 'text_1' }) === 'other');
+ok('type=other 无布局字段仍为非视频', store.hikerRuleTypeOf({ type: 'other' }) === 'other');
+ok('显式 read 不因布局被改写', store.hikerRuleTypeOf({ type: 'read', col_type: 'movie_3' }) === 'read');
+ok('type=other + movie_3 支持写入线路', store.isHikerRuleSupported({ type: 'other', col_type: 'movie_3' }) === true);
+ok('type=other 无影视布局不支持写入线路', store.isHikerRuleSupported({ type: 'other', col_type: 'text_1' }) === false);
+
 console.log(`\n通过 ${pass}/${pass}`);

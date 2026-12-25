@@ -280,11 +280,38 @@ function ruleVersion(obj: Record<string, Object>): string {
 /** 线路仅保留视频/音频类海阔规则；music 归入音频 */
 const HIKER_LINE_TYPES: string[] = ['video', 'audio', 'music'];
 
-/** 规则类别：缺省按 video 兼容早期无 type 字段的规则 */
+/** 视频/剧集类布局样式（Hiker col_type）：movie_* / tv_* 等承载影视卡片 */
+function isVideoColType(value: Object | undefined): boolean {
+  if (typeof value !== 'string') return false;
+  const c: string = (value as string).trim().toLowerCase();
+  if (c.length === 0) return false;
+  return c === 'video' || c.startsWith('movie_') || c.startsWith('tv_') || c.startsWith('video_')
+    || c.startsWith('short_') || c.startsWith('drama_') || c.startsWith('anime_');
+}
+
+/** 规则自身是否带视频布局信号（用于识别 type=other 但实际承载影视内容的规则） */
+function ruleHasVideoLayout(obj: Record<string, Object>): boolean {
+  if (isVideoColType(obj['col_type']) || isVideoColType(obj['sdetail_col_type'])) return true;
+  const pages: Object | undefined = obj['pages'];
+  if (Array.isArray(pages)) {
+    for (const p of pages as Object[]) {
+      if (p !== null && typeof p === 'object') {
+        const rec: Record<string, Object> = p as Record<string, Object>;
+        if (isVideoColType(rec['col_type'])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** 规则类别：缺省按 video 兼容早期无 type 字段的规则；
+ * type=other 但带影视布局（col_type/sdetail_col_type/pages[].col_type）时按 video 处理 */
 export function hikerRuleTypeOf(obj: Record<string, Object>): string {
   const t: Object | undefined = obj['type'];
   const s: string = typeof t === 'string' ? (t as string).trim().toLowerCase() : '';
-  return s.length > 0 ? s : 'video';
+  if (s.length === 0) return 'video';
+  if (s === 'other' && ruleHasVideoLayout(obj)) return 'video';
+  return s;
 }
 
 /** 该类别是否支持写入海阔线路（视频 / 音频） */
@@ -1445,17 +1472,19 @@ const HIKER_TYPE_CACHE: Map<string, string> = new Map<string, string>();
 
 /** 读取已存规则的类别：优先索引字段，旧索引缺失时解析规则 JSON 并缓存 */
 function hikerRuleTypeByKey(key: string, hint: string = ''): string {
-  const known: string = hint.trim().toLowerCase();
-  if (known.length > 0) return known;
   const cached: string | undefined = HIKER_TYPE_CACHE.get(key);
   if (cached !== undefined) return cached;
+  // 以规则 JSON 实际内容为准重新判定（旧索引可能把 type=other 但影视布局的规则记成 other）
   const json: string = readHikerRuleJson(key);
-  if (json.length === 0) return '';
-  const obj: Record<string, Object> | null = parseRuleJson(json);
-  if (obj === null) return '';
-  const t: string = hikerRuleTypeOf(obj);
-  HIKER_TYPE_CACHE.set(key, t);
-  return t;
+  if (json.length > 0) {
+    const obj: Record<string, Object> | null = parseRuleJson(json);
+    if (obj !== null) {
+      const t: string = hikerRuleTypeOf(obj);
+      HIKER_TYPE_CACHE.set(key, t);
+      return t;
+    }
+  }
+  return hint.trim().toLowerCase();
 }
 
 /** 已导入规则是否属于支持写入线路的视频/音频类（非视频类线路不支持） */

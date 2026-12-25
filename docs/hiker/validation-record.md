@@ -956,3 +956,21 @@ D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反
 - 短剧：`detail ms=2350 len=128816`，`play ms=3761 => {"parse":0,"url":"file://.../files/_cache/rg_7716029213534325784_1080p.mp4","header":{}}`；解密缓存 6,075,733 字节，`encv=0 / tenc=0 / hvc1=1`，首帧样本为合法 HEVC VPS NAL（`0000001d4001...`）。
 - 离线单测：新增 `tools/jvm-host/test/PackagesCompatTest.java` 21 项全过（Packages/Base64/Build/byte[] 句柄/System.arraycopy/File+Files+Paths+FileOutputStream/GZIP/AES-CTR 5 参原地 doFinal 与 update+final/parsePage decodedUrl/`_cache/*.mp4` 9MB 流式下载与路径拦截）。既有 `SecurityTest(7) / CompatTest(13) / CryptoTest / RuntimeTest / ParserTest / SelectorTest / StoreTest / ModuleTest / HttpTest / UiSubpageCategoryTest(12) / DynamicEvalBridgeTest(39)` 全部通过；`hiker-import-protocols.test.js 43/43`、`hiker-zip-safety.test.js 10/10` 通过。
 - 真机：`hdc list targets` 当前为空（设备未连接），本轮未执行真机安装验证；待设备在线后复验两条规则首页/分类/详情/播放。全程未 push、未打 tag、未建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
+
+### §8.30 红果短剧误判非视频类 / 红果剧场多出「清除缓存」分类修复
+
+**用户问题**：`云6oooole/xxxxxx/qh6zdtgo7nrmbvsi`（红果短剧）被判为非视频类无法写入线路；`云6oooole/xxxxxx/p2chepkfkknevvdl`（红果剧场）首页分类多解析出「清除缓存」。
+
+**根因**：
+1. 红果短剧规则 JSON 声明 `type:"other"`，但 `col_type:"movie_3"`、`sdetail_col_type:"movie_1"`、`pages[].col_type:"movie_1"`，实际为影视规则；`HikerRuleStore` 此前对 `other` 一律按非视频拒绝。
+2. 红果剧场首页 `find_rule` 的 `icon_small_3` 导航项含 `历史/收藏/清除缓存`；前两者在 `MEANINGLESS_NAV_TITLES` 中被过滤，`清除缓存` 不在标题过滤名单且动作脚本超过 `isControlAction` 的 500 字符阈值，被 `extractNavItems` 当成导航分类合成 `hiker_nav:0`。
+
+**修复**：
+- `HikerRuleStore.ets`：`hikerRuleTypeOf` 对 `type=other` 增加影视布局判定（`col_type` / `sdetail_col_type` / `pages[].col_type` 为 `movie_*`、`tv_*`、`video`、`video_*`、`short_*`、`drama_*`、`anime_*` 时按 `video` 处理）；显式 `read/news/cartoon/live/all/tool` 不受影响；`hikerRuleTypeByKey` 改为优先按规则 JSON 重新判定并缓存，修正旧索引中残留的 `other` 类别。
+- `HikerRule.java`：`MEANINGLESS_NAV_TITLES`、`isMeaninglessNavTitle`、`isUiControlItem` 增加 `清除缓存/清理缓存/清空缓存/清除数据/清理数据/清空数据/清除记录/清理记录/清空记录/缓存管理` 标题过滤，避免纯功能按钮合成分类或视频卡片。
+
+**验证**：
+- Node 离线：`hiker-import-protocols.test.js` 51/51 通过（新增 8 项类别断言：`type=other` + 影视布局支持、纯文本/无布局仍拒绝、显式 `read` 不被改写）；真实规则校验：红果短剧 `other -> video supported=true`，红果剧场 `video supported=true`。
+- Java 宿主：`build-host.sh` 重编译 0 error；新增 `NavControlFilterTest` 5 项全过（仅保留真实导航分类「短剧」，清除缓存不出现在分类与列表）；既有 `UiSubpageCategoryTest` 12/12 通过；真实红果剧场规则 `homeContent` 分类由 12 个降为 11 个，`清除缓存` 已消失，列表 50 条正常。
+- 构建：`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 48 s 819 ms`（0 ERROR）。
+- 真机：构建完成后设备已断开（`hdc` 无连接），本轮未执行真机导入复验；待设备在线后复验两条口令导入与首页分类。全程未 push、未打 tag、未改版本号（保持 `0.10.1 / versionCode=10010000`）。
