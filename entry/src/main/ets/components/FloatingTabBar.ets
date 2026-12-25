@@ -24,6 +24,9 @@ export struct FloatingTabBar {
   @Prop rightInset: number = 0;
   @Prop bottomInset: number = 0;
   @Prop show: boolean = true;
+  /** 为 true 时由宿主接管所有 Tab 点击（通过 onTabTap），用于首页保留自身导航语义 */
+  @Prop interceptTabTap: boolean = false;
+  onTabTap: (tab: string) => void = (): void => {};
 
   /** 胶囊底色：深色接近不透明压住模糊后的浅灰，浅色保留玻璃感（对齐 legado navBackgroundAlpha） */
   private barBackground(rev: number): ResourceColor {
@@ -41,6 +44,10 @@ export struct FloatingTabBar {
   }
 
   private go(tab: string): void {
+    if (this.interceptTabTap) {
+      this.onTabTap(tab);
+      return;
+    }
     if (tab === this.active) return;
     let url: string = '';
     if (tab === 'home') { url = 'pages/HomePage'; }

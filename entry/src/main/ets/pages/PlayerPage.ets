@@ -47,8 +47,10 @@ import { PlaybackManager } from '../utils/PlaybackManager';
 import { SeriesDataSource } from '../components/SeriesDataSource';
 import { EpisodeSidePanel } from '../components/EpisodeSidePanel';
 import { OrientationToggle } from '../components/OrientationToggle';
+import { PlayerErrorState } from '../components/PlayerErrorState';
 import { appendCrashLog } from '../utils/CrashLog';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { showPlayerGestureHintOnce } from '../utils/PlayerGestureHint';
 import { VideoSkipConfig, loadVideoSkipConfig as loadSkipCfg, saveVideoSkipConfig as saveSkipCfg } from '../utils/VideoSkipConfig';
 import { FloatPlayerService, FloatPlayParams, FloatEpisode } from '../utils/FloatPlayerService';
 import { registerPanProxy, getLocalProxyServer } from '../util/LocalProxyServer';
@@ -355,6 +357,7 @@ struct PlayerPage {
     this.timerBag.reset();
     this.pageVisible = true;
     this.loadPlaybackModePrefs();
+    showPlayerGestureHintOnce();
     try { this.responsiveObserver.attach(this.getUIContext().getHostContext() as common.UIAbilityContext); } catch (_eResp) {}
     AppStorage.setOrCreate<boolean>('pipSuppressed', false);
     this.startPipStopWatcher();
@@ -3591,48 +3594,17 @@ struct PlayerPage {
           }
 
           if (this.hasError) {
-            Column() {
-              Text('播放失败')
-                .fontSize(16)
-                .fontColor($r('app.color.warning'))
-              Text(this.errorMsg)
-                .fontSize(12)
-                .fontColor($r('app.color.media_text_secondary'))
-                .margin({ top: 8 })
-              Text('重试')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor(Palette.accent())
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 16 })
-                .stateStyles({
-                  pressed: { opacity: 0.6 },
-                  disabled: { opacity: 0.4 }
-                })
-                .onClick(() => this.loadPlayUrl())
-              Text('搜索')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor(Palette.accent())
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 10 })
-                .stateStyles({
-                  pressed: { opacity: 0.6 },
-                  disabled: { opacity: 0.4 }
-                })
-                .onClick(() => this.searchCurrentMovie())
-              Text('用 mpv 播放')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor(Palette.accent())
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 10 })
-                // 手动点击必须绕过自动回退去重标记，否则已尝试过 mpv 时按钮会失效
-                .onClick(() => this.openMpvPage(true))
-            }
+            PlayerErrorState({
+              title: '播放失败',
+              message: this.errorMsg,
+              primaryText: '重试',
+              secondaryText: '用 mpv 播放',
+              tertiaryText: '搜索同名影片',
+              onPrimary: (): void => { this.loadPlayUrl().catch((): void => {}); },
+              // 手动点击必须绕过自动回退去重标记，否则已尝试过 mpv 时按钮会失效
+              onSecondary: (): void => this.openMpvPage(true),
+              onTertiary: (): void => this.searchCurrentMovie()
+            })
           }
 
           Column() {
@@ -3644,14 +3616,15 @@ struct PlayerPage {
                     .fontColor([$r('app.color.media_text')])
                     .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                 }
-                .width(40)
-                .height(40)
-                .borderRadius(20)
+                .width(48)
+                .height(48)
+                .borderRadius(24)
                 .backgroundColor($r('app.color.media_overlay'))
                 .justifyContent(FlexAlign.Center)
                 .alignItems(VerticalAlign.Center)
-                .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+                .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                 .accessibilityDescription('返回上一页')
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .stateStyles({
                   pressed: { opacity: 0.6 },
                   disabled: { opacity: 0.4 }
@@ -3693,12 +3666,15 @@ struct PlayerPage {
                 Text('弹幕')
                   .fontSize(12)
                   .fontColor(this.danmakuEnabled ? Palette.accent() : $r('app.color.media_text'))
-                  .height(32)
+                  .height(44)
                   .padding({ left: 8, right: 8 })
                   .textAlign(TextAlign.Center)
-                  .borderRadius(16)
+                  .borderRadius(22)
                   .backgroundColor($r('app.color.media_overlay'))
                   .border({ width: 1, color: this.danmakuEnabled ? Palette.accent() : $r('app.color.media_text_tertiary') })
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+                  .accessibilityDescription(this.danmakuEnabled ? '关闭弹幕' : '开启弹幕')
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .margin({ right: 8 })
                   .onClick(() => this.toggleDanmaku())
 
@@ -3726,6 +3702,9 @@ struct PlayerPage {
                 })
                   .width(24)
                   .height(24)
+                  .responseRegion({ x: -12, y: -12, width: 48, height: 48 })
+                  .accessibilityDescription('投屏')
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .margin({ right: 8 })
                   .onTouch((e: TouchEvent): void => { if (e.type === TouchType.Down) { this.showControlsAutoHide(); } })
                 if (!this.isNarrowScreen()) {
@@ -3760,11 +3739,12 @@ struct PlayerPage {
                 Row() {
                   Scroll() {
                     Row() {
-                      Text('重播')
+                        Text('重播')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3780,8 +3760,9 @@ struct PlayerPage {
                       Text('选集')
                         .fontSize(14)
                         .fontColor(this.showEpisodes ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showEpisodes ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3795,8 +3776,9 @@ struct PlayerPage {
                       Text(this.getSpeedText())
                         .fontSize(14)
                         .fontColor(this.showSpeedMenu ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showSpeedMenu ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3811,8 +3793,9 @@ struct PlayerPage {
                       Text('音效')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3823,8 +3806,9 @@ struct PlayerPage {
                       Text('信息')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3836,8 +3820,9 @@ struct PlayerPage {
                       Text(this.getScaleModeText())
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3851,8 +3836,9 @@ struct PlayerPage {
                       Text('音轨')
                         .fontSize(14)
                         .fontColor(this.showAudioMenu ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showAudioMenu ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3863,8 +3849,9 @@ struct PlayerPage {
                       Text('字幕')
                         .fontSize(14)
                         .fontColor(this.showSubtitleMenu || this.subtitlePath.length > 0 ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showSubtitleMenu || this.subtitlePath.length > 0 ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3875,8 +3862,9 @@ struct PlayerPage {
                       Text('片头/片尾')
                         .fontSize(14)
                         .fontColor(this.showSkipSettings || this.videoSkipEnabled ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showSkipSettings || this.videoSkipEnabled ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3890,8 +3878,9 @@ struct PlayerPage {
                       Text(this.abLoopB > 0 ? 'A-B·循环中' : (this.abLoopA > 0 ? 'A-B·待设B' : 'A-B'))
                         .fontSize(14)
                         .fontColor(this.abLoopA > 0 ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.abLoopA > 0 ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3904,8 +3893,9 @@ struct PlayerPage {
                         : '循环')
                         .fontSize(14)
                         .fontColor((this.loopMode !== '不循环' || this.shuffleEnabled) ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: (this.loopMode !== '不循环' || this.shuffleEnabled) ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3918,6 +3908,18 @@ struct PlayerPage {
                   .scrollable(ScrollDirection.Horizontal)
                   .scrollBar(BarState.Off)
                   .align(Alignment.Center)
+                  .layoutWeight(1)
+                  // 宽屏横向功能胶囊较多，右侧渐隐提示可继续滑动
+                  if (isWide(this.bp)) {
+                    Row()
+                      .width(28)
+                      .height(48)
+                      .linearGradient({
+                        angle: 90,
+                        colors: [[$r('app.color.transparent'), 0], [$r('app.color.media_scrim'), 1]]
+                      })
+                      .hitTestBehavior(HitTestMode.None)
+                  }
                 }
                 .width('100%')
                 .justifyContent(FlexAlign.Center)
@@ -4002,12 +4004,14 @@ struct PlayerPage {
                   .fontColor([$r('app.color.media_text')])
                   .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               }
-              .width(40)
-              .height(40)
+              .width(48)
+              .height(48)
               .padding(0)
-              .borderRadius(20)
+              .borderRadius(24)
+              .responseRegion({ x: 0, y: 0, width: '100%', height: '100%' })
               .backgroundColor($r('app.color.media_overlay'))
               .accessibilityDescription(this.screenLocked ? '解锁屏幕' : '锁定屏幕')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
               .onClick(() => this.toggleScreenLock())
             }
@@ -4319,7 +4323,7 @@ struct PlayerPage {
                     .justifyContent(this.isLand ? FlexAlign.Center : FlexAlign.Start)
                     Row({ space: 6 }) {
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroMin(-1))
                     TextInput({ text: String(this.videoSkipIntroMin) })
@@ -4339,12 +4343,12 @@ struct PlayerPage {
                           this.commitIntroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroMin(1))
                       Text('分').fontSize(12).fontColor($r('app.color.media_text_secondary'))
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroSec(-1))
                     TextInput({ text: String(this.videoSkipIntroSecPart) })
@@ -4364,7 +4368,7 @@ struct PlayerPage {
                           this.commitIntroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroSec(1))
                       Text('秒').fontSize(12).fontColor($r('app.color.media_text_secondary'))
@@ -4391,7 +4395,7 @@ struct PlayerPage {
                     .justifyContent(this.isLand ? FlexAlign.Center : FlexAlign.Start)
                     Row({ space: 6 }) {
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroMin(-1))
                     TextInput({ text: String(this.videoSkipOutroMin) })
@@ -4411,12 +4415,12 @@ struct PlayerPage {
                           this.commitOutroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroMin(1))
                       Text('分').fontSize(12).fontColor($r('app.color.media_text_secondary'))
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroSec(-1))
                     TextInput({ text: String(this.videoSkipOutroSecPart) })
@@ -4436,7 +4440,7 @@ struct PlayerPage {
                           this.commitOutroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroSec(1))
                       Text('秒').fontSize(12).fontColor($r('app.color.media_text_secondary'))

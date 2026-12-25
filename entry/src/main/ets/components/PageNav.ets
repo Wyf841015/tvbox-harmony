@@ -69,10 +69,11 @@ export struct PageNav {
             .fontColor([Palette.textPrimary(this.isDark)])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
-        .width(44)
-        .height(44)
+        .width(48)
+        .height(48)
         .justifyContent(FlexAlign.Center)
         .accessibilityDescription('返回上一页')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => { this.onBack(); })
       }
@@ -101,6 +102,10 @@ export struct PageNav {
           .fontSize(14)
           .fontColor(Palette.accent())
           .padding({ left: 8, right: 16 })
+          .height(48)
+          .align(Alignment.Center)
+          .accessibilityDescription(this.actionText)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
           .onClick(() => { this.onAction(); })
       }

@@ -45,8 +45,8 @@ export class DS {
   static cardBadgeFont(bp: Breakpoint): number { return pick(bp, 10, 10, 10); }
   /** 顶部栏高度(不含安全区) */
   static topBarHeight(bp: Breakpoint): number { return pick(bp, 36, 38, 40); }
-  /** 分类栏高度 */
-  static categoryBarHeight(bp: Breakpoint): number { return pick(bp, 40, 42, 45); }
+  /** 分类栏高度（HarmonyOS 7 触控热区 ≥48vp） */
+  static categoryBarHeight(bp: Breakpoint): number { return 48; }
   /** 设置行高度 */
   static settingRowHeight(bp: Breakpoint): number { return pick(bp, 48, 50, 54); }
   /** 通用正文字号 */

@@ -366,6 +366,10 @@ struct SearchPage {
       .opacity(0)
   }
 
+  private narrowSourceKeys(): string[] {
+    return [ALL_SOURCE_KEY].concat(this.visibleSourceKeys);
+  }
+
   build() {
     Stack() {
       PageNav({ hideTitleBar: true, showBack: false, isDark: this.isDark }) {
@@ -373,7 +377,7 @@ struct SearchPage {
           Column().width('100%').height(this.topSafe)
 
           Row() {
-            if (this.hasSearched && this.sourceKeys.length > 0) {
+            if (this.hasSearched && this.sourceKeys.length > 0 && isWide(this.bp)) {
               Column() {
                 Text('搜索来源')
                   .fontSize(12)
@@ -402,6 +406,30 @@ struct SearchPage {
             }
 
             Column() {
+              if (this.hasSearched && this.sourceKeys.length > 0 && !isWide(this.bp)) {
+                Scroll() {
+                  Row({ space: 8 }) {
+                    ForEach(this.narrowSourceKeys(), (key: string) => {
+                      Text(key === ALL_SOURCE_KEY ? '全部来源' : (this.sourceNames.get(key) ?? key))
+                        .fontSize(13)
+                        .fontColor(this.selectedSourceKey === key ? $r('app.color.font_on_brand') : Palette.textPrimary(this.isDark))
+                        .height(44)
+                        .padding({ left: 14, right: 14 })
+                        .borderRadius(22)
+                        .backgroundColor(this.selectedSourceKey === key ? Palette.accent() : tintFor(GlassScene.FLOATING_PILL))
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+                        .accessibilityRole(AccessibilityRoleType.BUTTON)
+                        .onClick(() => { this.selectedSourceKey = key; })
+                    }, (key: string): string => 'src_chip_' + key)
+                  }
+                  .padding({ left: 12, right: 12 })
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
+                .height(48)
+                .border({ width: { bottom: 0.5 }, color: Palette.glassBorder(this.isDark) })
+              }
               if (this.loading && this.searchResults.length === 0) {
                 LoadingIndicator()
               } else if (this.hasSearched && this.filteredList.length === 0) {
@@ -485,7 +513,10 @@ struct SearchPage {
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .constraintSize({ maxWidth: 160 })
-                        .height(30)
+                        .height(44)
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+                        .accessibilityDescription('搜索热词：' + kw)
+                        .accessibilityRole(AccessibilityRoleType.BUTTON)
                         .padding({ left: 12, right: 12 })
                         .backgroundColor(tintFor(GlassScene.FLOATING_PILL))
                         .backgroundBlurStyle(blurStyleFor(GlassScene.FLOATING_PILL), blurOptions(this.isDark))
@@ -502,7 +533,7 @@ struct SearchPage {
                 .scrollable(ScrollDirection.Horizontal)
                 .scrollBar(BarState.Off)
                 .layoutWeight(1)
-                .height(30)
+                .height(44)
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -527,11 +558,14 @@ struct SearchPage {
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .constraintSize({ maxWidth: 140 })
-                        .height(32)
+                        .height(44)
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+                        .accessibilityDescription('搜索历史：' + kw)
+                        .accessibilityRole(AccessibilityRoleType.BUTTON)
                         .padding({ left: 12, right: 12 })
                         .backgroundColor(tintFor(GlassScene.FLOATING_PILL))
                         .backgroundBlurStyle(blurStyleFor(GlassScene.FLOATING_PILL), blurOptions(this.isDark))
-                        .borderRadius(16)
+                        .borderRadius(22)
                         .border({ width: 1, color: Palette.glassBorder(this.isDark) })
                         .textAlign(TextAlign.Center)
                         .animation({ duration: 180, curve: Curve.EaseOut })
@@ -544,7 +578,7 @@ struct SearchPage {
                 .scrollable(ScrollDirection.Horizontal)
                 .scrollBar(BarState.Off)
                 .layoutWeight(1)
-                .height(32)
+                .height(44)
 
                 Row() {
                   SymbolGlyph($r('sys.symbol.trash'))
@@ -552,14 +586,16 @@ struct SearchPage {
                     .fontColor([Palette.textSecondary(this.isDark)])
                     .renderingStrategy(SymbolRenderingStrategy.SINGLE)
                 }
-                .width(32)
-                .height(32)
+                .width(48)
+                .height(48)
                 .justifyContent(FlexAlign.Center)
                 .alignItems(VerticalAlign.Center)
                 .backgroundColor(tintFor(GlassScene.FLOATING_PILL))
                 .backgroundBlurStyle(blurStyleFor(GlassScene.FLOATING_PILL), blurOptions(this.isDark))
-                .borderRadius(16)
+                .borderRadius(24)
                 .border({ width: 1, color: Palette.glassBorder(this.isDark) })
+                .accessibilityDescription('清空搜索历史')
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .margin({ left: 8 })
                 .clickEffect({ level: ClickEffectLevel.LIGHT })
                 .onClick(() => this.clearSearchHistory())
@@ -586,6 +622,8 @@ struct SearchPage {
               .borderRadius(999)
               .border({ width: 1, color: Palette.glassBorder(this.isDark) })
               .shadow({ radius: 24, color: $r('app.color.shadow_soft'), offsetX: 0, offsetY: 8 })
+              .accessibilityDescription('返回上一页')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => this.goBack())
 

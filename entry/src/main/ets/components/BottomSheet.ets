@@ -4,6 +4,7 @@
  * 遮罩、圆角、拖拽条、关闭按钮、安全区与系统材质由框架负责。
  */
 import { Palette } from '../utils/ThemeManager';
+import { BP_KEY, BP_SM, BP_XS, Breakpoint } from '../utils/ScreenAdapter';
 
 @Component
 export struct BottomSheet {
@@ -17,12 +18,22 @@ export struct BottomSheet {
   @Prop showClose: boolean = true;
   /** 半模态形态：手机用底部弹窗，宽屏用居中弹窗，跟随 HarmonyOS 响应式弹窗规范 */
   @Prop preferType: SheetType = SheetType.BOTTOM;
+  /** 为 true 时按窗口断点自动切换 preferType（sm 底部 / md+ 居中），显式传 false 可锁定 preferType */
+  @Prop responsiveSheet: boolean = true;
   /** 为 false 时隐藏关闭按钮、禁用拖拽手势，并拦截系统 dismiss（用于检测中不可中断的场景） */
   @Prop cancelable: boolean = true;
   @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp(BP_KEY) bp: Breakpoint = BP_SM;
   @State sheetVisible: boolean = false;
   onClose: () => void = (): void => {};
   @BuilderParam content: () => void;
+
+  private sheetType(): SheetType {
+    if (!this.responsiveSheet) {
+      return this.preferType;
+    }
+    return (this.bp === BP_XS || this.bp === BP_SM) ? SheetType.BOTTOM : SheetType.CENTER;
+  }
 
   private showTimer: number = -1;
 
@@ -76,9 +87,11 @@ export struct BottomSheet {
       Text('×')
         .fontSize(24)
         .fontColor($r('app.color.media_text'))
-        .width(44)
-        .height(44)
+        .width(48)
+        .height(48)
         .textAlign(TextAlign.Center)
+        .accessibilityDescription('关闭面板')
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .stateStyles({ pressed: { opacity: 0.6 } })
         .onClick(() => { this.onClose(); })
     }
@@ -149,9 +162,11 @@ export struct BottomSheet {
             Text('×')
               .fontSize(24)
               .fontColor(this.mediaStyle ? $r('app.color.media_text') : Palette.textPrimary(this.isDark))
-              .width(44)
-              .height(44)
+              .width(48)
+              .height(48)
               .textAlign(TextAlign.Center)
+              .accessibilityDescription('关闭面板')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .stateStyles({ pressed: { opacity: 0.6 } })
               .onClick(() => { this.onClose(); })
           }
@@ -200,7 +215,7 @@ export struct BottomSheet {
         dragBar: this.cancelable,
         title: this.title.length > 0 && !this.mediaStyle ? { title: this.title, subtitle: this.subtitle } : undefined,
         showClose: this.cancelable ? (this.mediaStyle ? false : this.showClose) : false,
-        preferType: this.preferType,
+        preferType: this.sheetType(),
         backgroundColor: this.mediaStyle ? $r('app.color.media_panel') : Palette.surface(this.isDark),
         // 检测进行中（cancelable=false）拦截下拉、返回键、点击遮罩等所有系统关闭路径；
         // 只有 cancelable=true 时才真正执行 dismiss，避免 onDisappear 反向触发 onClose。

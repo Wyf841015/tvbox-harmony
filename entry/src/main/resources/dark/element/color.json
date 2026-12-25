@@ -26,11 +26,11 @@
     },
     {
       "name": "font_secondary",
-      "value": "#A9FFFFFF"
+      "value": "#CCFFFFFF"
     },
     {
       "name": "font_tertiary",
-      "value": "#B3FFFFFF"
+      "value": "#A9FFFFFF"
     },
     {
       "name": "font_fourth",

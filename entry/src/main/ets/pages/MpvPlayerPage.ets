@@ -14,6 +14,7 @@ import { MpvPlayerEventHub, MpvEventSink, MpvVideoParams } from '../utils/MpvEve
 import { OrientationManager } from '../utils/OrientationManager';
 import { Palette } from '../utils/ThemeManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { showPlayerGestureHintOnce } from '../utils/PlayerGestureHint';
 import { VideoSkipConfig, loadVideoSkipConfig as loadSkipCfg, saveVideoSkipConfig as saveSkipCfg } from '../utils/VideoSkipConfig';
 import { FloatPlayerService, FloatPlayParams, FloatEpisode } from '../utils/FloatPlayerService';
 import { SourceViewModel } from '../viewmodel/SourceViewModel';
@@ -26,6 +27,7 @@ import { DanmakuView } from '../components/DanmakuView';
 import { VerticalBreakpoint, Breakpoint, BP_SM, getBreakpoint, isLandscape, isWide } from '../utils/ScreenAdapter';
 import { EpisodeSidePanel } from '../components/EpisodeSidePanel';
 import { OrientationToggle } from '../components/OrientationToggle';
+import { PlayerErrorState } from '../components/PlayerErrorState';
 import { ArrayDataSource } from '../components/ListDataSource';
 import { ResponsiveWindowObserver } from '../utils/ResponsiveWindowObserver';
 import { SafeAreaBinding } from '../utils/SafeAreaHelper';
@@ -355,6 +357,7 @@ struct MpvPlayerPage {
     this.loadAudioEffectPrefs();
     this.subStylePreset = MpvPlayerHolder.subStylePreset();
     this.loadPlaybackModePrefs();
+    showPlayerGestureHintOnce();
     this.forceBlackSystemBars().catch((): void => {});
     try { this.responsiveObserver.attach(this.getUIContext().getHostContext() as common.UIAbilityContext); } catch (_eResp) {}
     this.safeArea.init(this.getUIContext().getHostContext() as common.UIAbilityContext, {
@@ -3032,6 +3035,15 @@ struct MpvPlayerPage {
       .onClick(action)
   }
 
+  /** 顶栏副标题：承载播放内核与实时网速，避免长标题独占一行被截断 */
+  private subtitleForTopBar(): string {
+    const parts: string[] = ['mpv'];
+    if (this.showNetSpeed && !isWide(this.bp)) {
+      parts.push(this.netSpeed);
+    }
+    return parts.join(' · ');
+  }
+
   // 统一页面转场：淡入淡出替代系统默认滑动，消除大屏切换跳切感
   pageTransition() {
     PageTransitionEnter({ type: RouteType.None, duration: 150, curve: Curve.EaseOut })
@@ -3093,56 +3105,16 @@ struct MpvPlayerPage {
                 .height('100%')
             }
           } else if (this.url.length > 0) {
-            Column() {
-              Text('mpv 播放失败')
-                .fontSize(16)
-                .fontColor($r('app.color.media_error_text'))
-              Text(this.error)
-                .fontSize(14)
-                .fontColor($r('app.color.media_text_secondary'))
-                .margin({ top: 8 })
-                .textAlign(TextAlign.Center)
-              Text('重试')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor($r('app.color.brand'))
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 16 })
-                .stateStyles({
-                  pressed: { opacity: 0.6 },
-                  disabled: { opacity: 0.4 }
-                })
-                .onClick(() => { this.retryMpvPlayback(true).catch((): void => {}); })
-              Text('搜索')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor($r('app.color.brand'))
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 10 })
-                .stateStyles({
-                  pressed: { opacity: 0.6 },
-                  disabled: { opacity: 0.4 }
-                })
-                .onClick(() => this.searchCurrentMovie())
-              Text('用系统内核播放')
-                .fontSize(14)
-                .fontColor($r('app.color.media_text'))
-                .backgroundColor($r('app.color.brand'))
-                .borderRadius(8)
-                .padding({ left: 20, right: 20, top: 8, bottom: 8 })
-                .margin({ top: 10 })
-                .stateStyles({
-                  pressed: { opacity: 0.6 },
-                  disabled: { opacity: 0.4 }
-                })
-                .onClick(() => this.fallbackToSystemPlayer())
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
+            PlayerErrorState({
+              title: 'mpv 播放失败',
+              message: this.error,
+              primaryText: '重试',
+              secondaryText: '用系统内核播放',
+              tertiaryText: '搜索同名影片',
+              onPrimary: (): void => { this.retryMpvPlayback(true).catch((): void => {}); },
+              onSecondary: (): void => this.fallbackToSystemPlayer(),
+              onTertiary: (): void => this.searchCurrentMovie()
+            })
           } else {
             Column({ space: 12 }) {
               Text('mpv 播放器')
@@ -3214,40 +3186,55 @@ struct MpvPlayerPage {
           if (this.showControls && !this.screenLocked && !this.showSpeedMenu && !this.showSubtitleMenu && !this.showAudioMenu && !this.showAudioEffectMenu && !this.showDelayMenu && !this.showInfoPanel && !this.showAbLoopMenu && !this.showLoopMenu && !this.showSkipSettings && !(this.useSidePanel() && this.showEpisodes) && this.url.length > 0 && this.error.length === 0) {
             Column() {
               Row() {
-                Text('‹')
-                  .fontSize(30)
-                  .fontColor($r('app.color.media_text'))
-                  .width(44)
-                  .height(44)
-                  .textAlign(TextAlign.Center)
-                  .onClick(() => this.exitWithFloat())
+                Row() {
+                SymbolGlyph($r('sys.symbol.chevron_left'))
+                  .fontSize(24)
+                  .fontColor([$r('app.color.media_text')])
+                  .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+              }
+              .width(48)
+              .height(48)
+              .borderRadius(24)
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor($r('app.color.media_overlay'))
+              .accessibilityDescription('返回上一页')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .onClick(() => this.exitWithFloat())
+              Column() {
                 Text(this.title)
                   .fontSize(16)
                   .fontColor($r('app.color.media_text'))
-                  .layoutWeight(1)
+                  .fontWeight(FontWeight.Medium)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(this.subtitleForTopBar())
+                  .fontSize(12)
+                  .fontColor($r('app.color.media_text_secondary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .margin({ top: 2 })
+              }
+              .layoutWeight(1)
+              .margin({ left: 8 })
+              .alignItems(HorizontalAlign.Start)
                 if (isWide(this.bp) && this.showNetSpeed) {
                   Text(this.netSpeed)
                     .fontSize(14)
                     .fontColor($r('app.color.media_text_secondary'))
                     .margin({ right: 10 })
                 }
-                Text('mpv')
-                  .fontSize(12)
-                  .fontColor($r('app.color.media_focus'))
-                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                  .borderRadius(8)
-                  .backgroundColor($r('app.color.glass_border'))
                 Text('弹幕')
                   .fontSize(12)
                   .fontColor(this.danmakuEnabled ? $r('app.color.media_focus') : $r('app.color.media_text'))
-                  .height(32)
+                  .height(44)
                   .padding({ left: 8, right: 8 })
                   .textAlign(TextAlign.Center)
-                  .borderRadius(16)
+                  .borderRadius(22)
                   .backgroundColor($r('app.color.glass_border'))
                   .border({ width: 1, color: this.danmakuEnabled ? $r('app.color.media_focus') : $r('app.color.media_border_light') })
+                  .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+                  .accessibilityDescription(this.danmakuEnabled ? '关闭弹幕' : '开启弹幕')
+                  .accessibilityRole(AccessibilityRoleType.BUTTON)
                   .margin({ left: 8 })
                   .onClick(() => this.toggleDanmaku())
                 OrientationToggle({
@@ -3271,6 +3258,9 @@ struct MpvPlayerPage {
               })
                 .width(24)
                 .height(24)
+                .responseRegion({ x: -12, y: -12, width: 48, height: 48 })
+                .accessibilityDescription('投屏')
+                .accessibilityRole(AccessibilityRoleType.BUTTON)
                 .margin({ left: 8 })
               }
               .width('100%')
@@ -3299,8 +3289,9 @@ struct MpvPlayerPage {
                       Text('重播')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3311,8 +3302,9 @@ struct MpvPlayerPage {
                       Text('选集')
                         .fontSize(14)
                         .fontColor(this.showEpisodes ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showEpisodes ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3323,8 +3315,9 @@ struct MpvPlayerPage {
                       Text('x' + this.speed.toFixed(1))
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3336,8 +3329,9 @@ struct MpvPlayerPage {
                       Text('音效')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3348,8 +3342,9 @@ struct MpvPlayerPage {
                       Text('信息')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3361,8 +3356,9 @@ struct MpvPlayerPage {
                       Text(this.scaleNames[this.scaleMode])
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3373,8 +3369,9 @@ struct MpvPlayerPage {
                       Text('音轨')
                         .fontSize(14)
                         .fontColor(this.showAudioMenu ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showAudioMenu ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3385,8 +3382,9 @@ struct MpvPlayerPage {
                       Text('字幕')
                         .fontSize(14)
                         .fontColor(this.showSubtitleMenu || this.subtitlePath.length > 0 ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showSubtitleMenu || this.subtitlePath.length > 0 ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3397,8 +3395,9 @@ struct MpvPlayerPage {
                       Text('片头/片尾')
                         .fontSize(14)
                         .fontColor(this.showSkipSettings || this.videoSkipEnabled ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.showSkipSettings || this.videoSkipEnabled ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3409,8 +3408,9 @@ struct MpvPlayerPage {
                       Text((this.audioDelaySec !== 0 || this.subDelaySec !== 0) ? '延迟·已调' : '延迟')
                         .fontSize(14)
                         .fontColor(this.audioDelaySec !== 0 || this.subDelaySec !== 0 ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.audioDelaySec !== 0 || this.subDelaySec !== 0 ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3421,8 +3421,9 @@ struct MpvPlayerPage {
                       Text('截图')
                         .fontSize(14)
                         .fontColor($r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: $r('app.color.media_text_tertiary') })
@@ -3433,8 +3434,9 @@ struct MpvPlayerPage {
                       Text(this.abLoopB > 0 ? 'A-B·循环中' : (this.abLoopA > 0 ? 'A-B·待设B' : 'A-B'))
                         .fontSize(14)
                         .fontColor(this.abLoopA > 0 ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: this.abLoopA > 0 ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3447,8 +3449,9 @@ struct MpvPlayerPage {
                         : '循环')
                         .fontSize(14)
                         .fontColor((this.loopMode !== '不循环' || this.shuffleEnabled) ? Palette.accent() : $r('app.color.media_text'))
-                        .height(36)
+                        .height(44)
                         .padding({ left: 12, right: 12 })
+                        .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
                         .borderRadius(999)
                         .backgroundColor($r('app.color.media_overlay'))
                         .border({ width: 1, color: (this.loopMode !== '不循环' || this.shuffleEnabled) ? Palette.accent() : $r('app.color.media_text_tertiary') })
@@ -3461,6 +3464,18 @@ struct MpvPlayerPage {
                   .scrollable(ScrollDirection.Horizontal)
                   .scrollBar(BarState.Off)
                   .align(Alignment.Center)
+                  .layoutWeight(1)
+                  // 宽屏横向功能胶囊较多，右侧渐隐提示可继续滑动
+                  if (isWide(this.bp)) {
+                    Row()
+                      .width(28)
+                      .height(48)
+                      .linearGradient({
+                        angle: 90,
+                        colors: [[$r('app.color.transparent'), 0], [$r('app.color.media_scrim'), 1]]
+                      })
+                      .hitTestBehavior(HitTestMode.None)
+                  }
                 }
                 .width('100%')
                 .justifyContent(FlexAlign.Center)
@@ -3493,6 +3508,7 @@ struct MpvPlayerPage {
               .width(52).height(52).padding(0).borderRadius(999)
               .backgroundColor($r('app.color.media_overlay'))
               .accessibilityDescription('上一集')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .onClick(() => this.openEpisode(this.epIndex - 1))
 
               Button() {
@@ -3504,6 +3520,7 @@ struct MpvPlayerPage {
               .width(64).height(64).padding(0).borderRadius(32)
               .backgroundColor($r('app.color.media_gradient_start'))
               .accessibilityDescription(this.playing ? '暂停' : '播放')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .onClick(() => this.togglePlay())
 
               Button() {
@@ -3515,6 +3532,7 @@ struct MpvPlayerPage {
               .width(52).height(52).padding(0).borderRadius(999)
               .backgroundColor($r('app.color.media_overlay'))
               .accessibilityDescription('下一集')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .onClick(() => this.openEpisode(this.epIndex + 1))
             }
             .zIndex(20)
@@ -3529,10 +3547,11 @@ struct MpvPlayerPage {
                   .fontColor([$r('app.color.media_text')])
                   .renderingStrategy(SymbolRenderingStrategy.SINGLE)
               }
-              .width(40).height(40).padding(0).borderRadius(20)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+              .width(48).height(48).padding(0).borderRadius(24)
+              .responseRegion({ x: 0, y: 0, width: '100%', height: '100%' })
               .backgroundColor($r('app.color.media_overlay'))
               .accessibilityDescription(this.screenLocked ? '解锁屏幕' : '锁定屏幕')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
               .onClick(() => this.toggleScreenLock())
             }
             .width('100%')
@@ -3771,7 +3790,7 @@ struct MpvPlayerPage {
                     .justifyContent(this.landscapeLayout() ? FlexAlign.Center : FlexAlign.Start)
                     Row({ space: 6 }) {
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroMin(-1))
                     TextInput({ text: String(this.videoSkipIntroMin) })
@@ -3791,12 +3810,12 @@ struct MpvPlayerPage {
                           this.commitIntroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroMin(1))
                       Text('分').fontSize(12).fontColor($r('app.color.media_text_secondary'))
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroSec(-1))
                     TextInput({ text: String(this.videoSkipIntroSecPart) })
@@ -3816,7 +3835,7 @@ struct MpvPlayerPage {
                           this.commitIntroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustIntroSec(1))
                       Text('秒').fontSize(12).fontColor($r('app.color.media_text_secondary'))
@@ -3843,7 +3862,7 @@ struct MpvPlayerPage {
                     .justifyContent(this.landscapeLayout() ? FlexAlign.Center : FlexAlign.Start)
                     Row({ space: 6 }) {
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroMin(-1))
                     TextInput({ text: String(this.videoSkipOutroMin) })
@@ -3863,12 +3882,12 @@ struct MpvPlayerPage {
                           this.commitOutroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroMin(1))
                       Text('分').fontSize(12).fontColor($r('app.color.media_text_secondary'))
                       Text('−').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroSec(-1))
                     TextInput({ text: String(this.videoSkipOutroSecPart) })
@@ -3888,7 +3907,7 @@ struct MpvPlayerPage {
                           this.commitOutroTime();
                         })
                       Text('+').fontSize(16).fontColor($r('app.color.media_text')).width(26).height(28)
-                      .responseRegion({ x: 0, y: -8, width: '100%', height: 44 })
+                      .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
                         .textAlign(TextAlign.Center).borderRadius(8).backgroundColor($r('app.color.media_overlay'))
                         .onClick(() => this.adjustOutroSec(1))
                       Text('秒').fontSize(12).fontColor($r('app.color.media_text_secondary'))

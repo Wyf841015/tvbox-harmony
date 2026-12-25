@@ -7,7 +7,7 @@ import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { Palette } from '../utils/ThemeManager';
 import { GlassScene, blurStyleFor, blurOptions, tintFor } from '../utils/MaterialSpec';
-import { getTopSafeAreaVp, getBottomSafeAreaVp, getLeftSafeAreaVp, getRightSafeAreaVp } from '../utils/ScreenAdapter';
+import { BP_KEY, BP_XS, Breakpoint, getTopSafeAreaVp, getBottomSafeAreaVp, getLeftSafeAreaVp, getRightSafeAreaVp } from '../utils/ScreenAdapter';
 import { createUcTvQr, pollUcTvCode, exchangeUcTvCode, UcTvQrResult, UcTvTokenResult } from '../api/pan/UcTvAuth';
 import { PanConfig, PanCredential } from '../utils/PanConfig';
 import { syncUcTvTokensToBackend } from '../util/BackendSync';
@@ -20,6 +20,7 @@ interface ToastOpt { message: string; duration?: number; }
 @Component
 struct UcTvLoginPage {
   @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp(BP_KEY) bp: Breakpoint = BP_XS;
   @State qrPixel: image.PixelMap | null = null;
   @State status: string = '正在获取二维码…';
   @State busy: boolean = false;
@@ -162,6 +163,11 @@ struct UcTvLoginPage {
       .opacity(0)
   }
 
+  /** xs 窄屏分屏下缩小二维码卡片，避免固定宽度溢出 */
+  private qrBoxSize(): number {
+    return this.bp === BP_XS ? 220 : 284;
+  }
+
   build() {
     Stack() {
       PageNav({ title: 'UC TV Token 登录', topInset: this.topSafe, isDark: this.isDark, onBack: () => { router.back(); } }) {
@@ -176,8 +182,8 @@ struct UcTvLoginPage {
             Stack() {
               if (this.qrPixel !== null) {
                 Image(this.qrPixel)
-                  .width(260)
-                  .height(260)
+                  .width('92%')
+                  .height('92%')
                   .objectFit(ImageFit.Contain)
               } else {
                 LoadingProgress()
@@ -186,8 +192,9 @@ struct UcTvLoginPage {
                   .color(Palette.textPrimary(this.isDark))
               }
             }
-            .width(284)
-            .height(284)
+            .width(this.qrBoxSize())
+            .height(this.qrBoxSize())
+            .constraintSize({ maxWidth: '100%' })
             .backgroundColor($r('app.color.font_on_brand'))
             .borderRadius(16)
             .alignContent(Alignment.Center)
@@ -210,8 +217,8 @@ struct UcTvLoginPage {
                 .fontColor(Palette.textPrimary(this.isDark))
                 .backgroundColor($r('app.color.comp_background_chip'))
                 .borderRadius(8)
-                .height(42)
-                .responseRegion({ x: 0, y: -1, width: '100%', height: 44 })
+                .height(48)
+                .responseRegion({ x: 0, y: 0, width: '100%', height: '100%' })
                 .layoutWeight(1)
                 .enabled(!this.busy)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => { this.startQr().catch((): void => {}); })
@@ -221,8 +228,8 @@ struct UcTvLoginPage {
                 .fontColor(Palette.textPrimary(this.isDark))
                 .backgroundColor($r('app.color.comp_background_chip'))
                 .borderRadius(8)
-                .height(42)
-                .responseRegion({ x: 0, y: -1, width: '100%', height: 44 })
+                .height(48)
+                .responseRegion({ x: 0, y: 0, width: '100%', height: '100%' })
                 .layoutWeight(1)
                 .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => { router.back(); })
             }

@@ -26,11 +26,11 @@
     },
     {
       "name": "font_secondary",
-      "value": "#99000000"
+      "value": "#B3000000"
     },
     {
       "name": "font_tertiary",
-      "value": "#99000000"
+      "value": "#A6000000"
     },
     {
       "name": "font_fourth",
@@ -66,7 +66,7 @@
     },
     {
       "name": "alert",
-      "value": "#FFED6F21"
+      "value": "#FFB34700"
     },
     {
       "name": "success",

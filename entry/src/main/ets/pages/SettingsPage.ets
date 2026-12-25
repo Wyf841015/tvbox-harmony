@@ -2621,6 +2621,8 @@ struct SettingsPage {
     .padding({ left: 16, right: 16 })
     .alignItems(VerticalAlign.Center)
     .clickEffect({ level: ClickEffectLevel.LIGHT })
+    .accessibilityDescription(p.label + (p.value.length > 0 ? '，当前：' + p.value : ''))
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
     .onClick(() => p.action())
   }
 
@@ -2754,8 +2756,11 @@ struct SettingsPage {
             .margin({ top: 6 })
         }
         .layoutWeight(1)
+        .height(48)
+        .justifyContent(FlexAlign.Center)
         .padding({ top: 6, bottom: 6 })
         .accessibilityDescription(label)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .onClick(() => { this.settingsTab = index; })
       }, (label: string, index: number): string => 'settab_' + label)
@@ -4656,21 +4661,12 @@ struct SettingsPage {
   @Builder
   GroupTitle(t: string) {
     Text(t)
-      .fontSize(DS.smallFont(this.bp))
-      .fontColor(Palette.textSecondary(this.isDark))
-      .fontWeight(FontWeight.Medium)
-      .width('100%')
-      .textAlign(TextAlign.Center)
-      .margin({ bottom: 8, top: 4 })
-  }
-
-  @Builder
-  SectionTitle(t: string) {
-    Text(t)
       .fontSize(14)
       .fontColor(Palette.textSecondary(this.isDark))
       .fontWeight(FontWeight.Medium)
-      .margin({ left: 20, top: 14, bottom: 6 })
+      .width('100%')
+      .textAlign(TextAlign.Start)
+      .margin({ left: 20, bottom: 8, top: 14 })
   }
 
   /** 清除全部应用数据并重启到初始状态 */
@@ -4990,7 +4986,7 @@ struct SettingsPage {
                 .margin({ left: 20, right: 20, bottom: 18 })
 
                 } else if (this.settingsTab === 2) {
-                  this.SectionTitle('数据源')
+                  this.GroupTitle('数据源')
                 Column() {
                   this.SettingRow({ label: '配置地址', subtitle: '订阅配置的URL', value: this.getConfigUrlDisplay(), isPill: false, action: (): void => { this.openConfigUrlDialog(); } })
                   this.RowDivider()
@@ -5020,7 +5016,7 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                  this.SectionTitle('影片信息')
+                  this.GroupTitle('影片信息')
                 Column() {
                   this.SettingToggleRow({ label: '联网获取扩展信息', subtitle: '关闭后只显示解析到的内容', isOn: this.metaFetchEnabled,
                     onChange: (v: boolean): void => { this.metaFetchEnabled = v; this.saveMetaToggle(KEY_META_FETCH, v); } })
@@ -5051,7 +5047,7 @@ struct SettingsPage {
                 .borderRadius(16)
                 .margin({ left: 20, right: 20, bottom: 18 })
 
-                  this.SectionTitle('网盘')
+                  this.GroupTitle('网盘')
                 Column() {
                   this.SettingRow({ label: 'Cookie 配置', subtitle: '阿里 / 夸克 / UC / 115 / 百度 / 光鸭 / 联通 / AList / WebDAV / 哔哩', value: '进入配置', isPill: false, action: (): void => { router.pushUrl({ url: 'pages/PanConfigPage' }); } })
                   this.RowDivider()
