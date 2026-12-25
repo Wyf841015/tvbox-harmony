@@ -141,6 +141,8 @@ public class HikerRule extends Spider {
         String rowModule = "";
         String rowStateKey = "";
         String uiContextAction = "";
+        /** UI 分组来自「分类」导航子页面（hiker://page/...）时的子页地址（不含 query 与 #tag），回放后执行该子页渲染 */
+        String uiPageUrl = "";
 
         boolean available() {
             return !zones.isEmpty();
@@ -667,21 +669,61 @@ public class HikerRule extends Spider {
             pageItems = runHomeItems(1, "", "");
         }
         List<HikerUiGroup> groups = extractUiGroups(pageItems);
+        String pageContextUrl = "";
+        List<HikerUiGroup> pageGroups = new ArrayList<HikerUiGroup>();
         // 存在「分类」导航时始终采集一次其页内筛选按钮，合并到首页采集结果
         if (navItems != null) {
             for (HikerItem nav : navItems) {
                 String title = cleanNavTitle(nav.title);
                 if (!title.contains("分类") && !title.contains("频道")) continue;
-                String action = stripRefresh(uiActionFromUrl(nav.url == null ? "" : nav.url));
-                if (action.isEmpty()) continue;
+                String rawNavUrl = nav.url == null ? "" : nav.url.trim();
+                String action = stripRefresh(uiActionFromUrl(rawNavUrl));
                 Map<String, String> saved = saveUiVars(action);
                 try {
-                    runJsRule(action, "hiker://empty##cate##1", "home", 1, "", "", "", paramsJson());
-                    List<HikerItem> cateItems = runHomeItems(1, title, "");
-                    List<HikerUiGroup> cateGroups = extractUiGroups(cateItems);
-                    if (!cateGroups.isEmpty()) {
-                        mergeUiGroups(groups, cateGroups);
-                        contextAction = action;
+                    if (!action.isEmpty()) {
+                        runJsRule(action, "hiker://empty##cate##1", "home", 1, "", "", "", paramsJson());
+                        List<HikerItem> cateItems = runHomeItems(1, title, "");
+                        List<HikerUiGroup> cateGroups = extractUiGroups(cateItems);
+                        if (!cateGroups.isEmpty()) {
+                            mergeUiGroups(groups, cateGroups);
+                            contextAction = action;
+                        }
+                    } else if (rawNavUrl.startsWith("hiker://page/")) {
+                        // 「分类」按钮直接跳转子页（hiker://page/fen?...）时，子页本身渲染分类与筛选按钮行
+                        String pageWithQuery = stripPageFragment(rawNavUrl);
+                        runPageRule(pageWithQuery, "", paramsJson(), 1);
+                        // 子页首次渲染常顺带拉取并缓存上游分类目录，二次渲染才能拿到完整分类列表
+                        List<HikerItem> subItems = runPageRule(pageWithQuery, "", paramsJson(), 1);
+                        pageGroups = extractUiGroups(subItems);
+                        // 展开页内「筛选 ▾」按钮以采集折叠的排序/地区/年份等下拉筛选
+                        for (HikerItem it : subItems) {
+                            if (it == null || it.title == null) continue;
+                            if (!cleanNavTitle(it.title).contains("筛选")) continue;
+                            String[] openAct = parseUiButtonAction(uiActionFromUrl(it.url));
+                            if (openAct == null) continue;
+                            runJsRule(openAct[2], "hiker://empty##cate##1", "home", 1, "", "", "", paramsJson());
+                            List<HikerItem> openItems = runPageRule(pageWithQuery, "", paramsJson(), 1);
+                            mergeUiGroups(pageGroups, extractUiGroups(openItems));
+                            // 维度切换子标签（排序/地区/年份等）仅在激活时渲染对应选项行，逐个切换采集一次
+                            Set<String> seenDims = new HashSet<String>();
+                            for (HikerItem dimIt : openItems) {
+                                if (dimIt == null || dimIt.title == null) continue;
+                                String lbl = cleanNavTitle(dimIt.title)
+                                    .replaceFirst("^[🟢🟡🔘●•·✓✔√\\s]+", "")
+                                    .replaceAll("[\\s●]+$", "").trim();
+                                if (!"排序".equals(lbl) && !"地区".equals(lbl) && !"年份".equals(lbl)
+                                    && !"语言".equals(lbl) && !"类型".equals(lbl)) continue;
+                                if (!seenDims.add(lbl)) continue;
+                                String[] dimAct = parseUiButtonAction(uiActionFromUrl(dimIt.url));
+                                if (dimAct == null) continue;
+                                runJsRule(dimAct[2], "hiker://empty##cate##1", "home", 1, "", "", "", paramsJson());
+                                List<HikerItem> dimItems = runPageRule(pageWithQuery, "", paramsJson(), 1);
+                                mergeUiGroups(pageGroups, extractUiGroups(dimItems));
+                            }
+                            break;
+                        }
+                        if (!pageGroups.isEmpty()) mergeUiGroups(groups, pageGroups);
+                        if (contextAction.isEmpty()) pageContextUrl = stripPageFragment(pageWithQuery);
                     }
                 } catch (Exception ignored) {
                 } finally {
@@ -703,6 +745,10 @@ public class HikerRule extends Spider {
         }
         if (!main.options.isEmpty()) schema.defaultChannel = main.options.get(0).label;
         schema.uiContextAction = contextAction;
+        if (contextAction.isEmpty() && !pageContextUrl.isEmpty() && hasUiGroupKey(pageGroups, main.key)) {
+            int qi = pageContextUrl.indexOf('?');
+            schema.uiPageUrl = qi >= 0 ? pageContextUrl.substring(0, qi) : pageContextUrl;
+        }
         schema.uiGroups.add(new HikerUiGroup(main.key, main.name, true));
         schema.uiGroups.get(0).options.addAll(main.options);
         for (HikerUiGroup g : groups) {
@@ -715,9 +761,18 @@ public class HikerRule extends Spider {
     }
 
     private List<HikerItem> runHomeItems(int page, String className, String classUrl) {
+        return runHomeItems(page, className, classUrl, 0);
+    }
+
+    private List<HikerItem> runHomeItems(int page, String className, String classUrl, int timeoutMs) {
         try {
             String url = HikerSelector.parsePageClassUrl(model.getUrl(), page, classUrl, "", "", "", "");
-            return runListRule(model.getFindRule(), url, "home", page, "", className, classUrl, paramsJson());
+            String rule = model.getFindRule();
+            if (rule != null && rule.trim().startsWith("js:") && timeoutMs > 0) {
+                return runJsRule(rule.trim().substring(3), url, "home", page, "", className, classUrl,
+                    paramsJson(), "", timeoutMs);
+            }
+            return runListRule(rule, url, "home", page, "", className, classUrl, paramsJson());
         } catch (Exception ignored) {
             return new ArrayList<HikerItem>();
         }
@@ -737,10 +792,12 @@ public class HikerRule extends Spider {
         return rest.trim();
     }
 
-    /** 去掉 refreshPage(...) 副作用，仅保留状态写入动作 */
+    /** 去掉 refreshPage(...) 与 Date.now() 重置戳副作用，仅保留状态写入动作，避免分页被强制重置回第 1 页 */
     private static String stripRefresh(String js) {
         if (js == null || js.isEmpty()) return "";
-        return js.replaceAll("refreshPage\\s*\\([^)]*\\)", ";").trim();
+        return js.replaceAll("refreshPage\\s*\\([^)]*\\)", ";")
+            .replaceAll("putMyVar\\s*\\(\\s*['\"][^'\"]+['\"]\\s*,\\s*(?:decodeURIComponent\\s*\\(\\s*)?['\"]?1\\d{12}['\"]?\\s*\\)?\\s*\\)\\s*;?", ";")
+            .trim();
     }
 
     private static final Pattern UI_PUT_VAR = Pattern.compile(
@@ -749,6 +806,21 @@ public class HikerRule extends Spider {
         "\\)\\s*\\(\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'([^']*)'|([^)]*?))\\s*\\)\\s*$");
 
     /** 从按钮动作 JS 中解析 (状态键, 状态值, 可执行动作) */
+    private static final Pattern UI_DECODE_URI = Pattern.compile(
+        "decodeURIComponent\\s*\\(\\s*(['\"])(.*?)\\1\\s*\\)");
+
+    private static String stripPageFragment(String url) {
+        if (url == null) return "";
+        String u = url.trim();
+        int hash = u.indexOf('#');
+        return hash >= 0 ? u.substring(0, hash) : u;
+    }
+
+    private static boolean hasUiGroupKey(List<HikerUiGroup> groups, String key) {
+        for (HikerUiGroup g : groups) if (g.key.equals(key)) return true;
+        return false;
+    }
+
     private static String[] parseUiButtonAction(String js) {
         if (js == null || js.isEmpty()) return null;
         Matcher pm = UI_PUT_VAR.matcher(js);
@@ -756,7 +828,12 @@ public class HikerRule extends Spider {
         String key = pm.group(1).trim();
         String raw = pm.group(2).trim();
         String val = "";
-        if (raw.length() >= 2 && (raw.startsWith("\"") && raw.endsWith("\"")
+        if (raw.startsWith("decodeURIComponent")) {
+            // UI_PUT_VAR 的值正则在 ')' 处截断，故从原始 JS 重新完整匹配 decodeURIComponent('...') 并解码
+            Matcher dm = UI_DECODE_URI.matcher(js);
+            if (!dm.find() || dm.start() < pm.start(2) || dm.start() > pm.end()) return null;
+            val = urlDecode(dm.group(2));
+        } else if (raw.length() >= 2 && (raw.startsWith("\"") && raw.endsWith("\"")
             || raw.startsWith("'") && raw.endsWith("'"))) {
             val = raw.substring(1, raw.length() - 1);
         } else if (raw.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
@@ -810,7 +887,7 @@ public class HikerRule extends Spider {
             String key = parsed[0];
             String val = parsed[1];
             String action = parsed[2];
-            String label = cleanNavTitle(it.title).replaceFirst("^[●•·✓✔√\\s]+", "").trim();
+            String label = cleanNavTitle(it.title).replaceFirst("^[🟢🟡🔘●•·✓✔√\\s]+", "").trim();
             if (label.isEmpty() || action.isEmpty() || isMeaninglessNavTitle(label)) {
                 current = null;
                 continue;
@@ -842,7 +919,8 @@ public class HikerRule extends Spider {
 
     private static String uiGroupName(String key, String lastLabel) {
         String k = key.toLowerCase(Locale.ROOT);
-        if (k.contains("type") || k.contains("cls") || k.contains("cate")) return "分类";
+        if (k.contains("type") || k.contains("cls") || k.contains("cate")
+            || k.equals("c") || k.endsWith("_c") || k.endsWith("_cat")) return "分类";
         if (k.contains("area")) return "地区";
         if (k.contains("year")) return "年份";
         if (k.contains("sort")) return "排序";
@@ -858,7 +936,8 @@ public class HikerRule extends Spider {
         String n = g.name;
         int score = 0;
         if (k.contains("subtype") || k.contains("type") || k.contains("cls")
-            || k.contains("cate") || k.contains("channel")) score += 5;
+            || k.contains("cate") || k.contains("channel")
+            || k.equals("c") || k.endsWith("_c")) score += 5;
         if (n.contains("分类") || n.contains("类型") || n.contains("频道")) score += 3;
         if (g.options.size() >= 3) score += 1;
         return score;
@@ -977,7 +1056,13 @@ public class HikerRule extends Spider {
         if (!schema.uiContextAction.isEmpty()) js.append(schema.uiContextAction).append(";");
         for (HikerUiGroup g : schema.uiGroups) {
             String selected = g.primary ? zoneId : firstNonEmpty(ext.get(uiFilterKey(g.key, g.name)));
-            if (selected.isEmpty()) continue;
+            if (selected.isEmpty()) {
+                // 子页模式下未选中的下拉组显式重置为空（默认），避免其他变量或上次状态残留
+                if (!g.primary && !schema.uiPageUrl.isEmpty()) {
+                    js.append("putMyVar(").append(jsStr(g.key)).append(",\"\");");
+                }
+                continue;
+            }
             for (HikerUiOption opt : g.options) {
                 if (selected.equals(opt.value)) {
                     js.append(opt.action).append(";");
@@ -985,16 +1070,23 @@ public class HikerRule extends Spider {
                 }
             }
         }
+        Map<String, String> savedVars = HikerSession.snapshotProcessVars();
         try {
             String act = js.toString().trim();
             if (!act.isEmpty()) {
                 runJsRule(act, "hiker://empty##cate##" + page, "home", page,
                     "", "", CATE_PREFIX + zoneId, paramsJson());
             }
-            List<HikerItem> items = runHomeItems(page, "", "");
+            // UI 筛选子页一次渲染常串行请求列表/banner/筛选元数据，10s 默认脚本预算偏紧；
+            // 此处放宽至 18s，仍留在外层 category 22s JVM 调用硬超时之内
+            List<HikerItem> items = !schema.uiPageUrl.isEmpty()
+                ? runPageRule(schema.uiPageUrl, "", paramsJson(), page, 18000)
+                : runHomeItems(page, "", "", 18000);
             return listJson(filterContentItems(items), page);
         } catch (Exception e) {
             return emptyList(page);
+        } finally {
+            restoreUiVars(savedVars);
         }
     }
 
@@ -1529,9 +1621,15 @@ public class HikerRule extends Spider {
 
     private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
                                       String className, String classUrl, String paramsJson, String input) {
+        return runJsRule(js, url, type, page, keyword, className, classUrl, paramsJson, input, 0);
+    }
+
+    private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
+                                      String className, String classUrl, String paramsJson, String input, int timeoutMs) {
         String html = fetchPageHtml(url);
         HikerRuntime rt = HikerRuleParser.runtime(ruleJson, url, type, String.valueOf(page), keyword,
             className, classUrl, paramsJson, null);
+        if (timeoutMs > 0) rt.setTimeoutMs(timeoutMs);
         rt.setRuleLookup(lookup);
         rt.setResCode(html);
         if (input != null && !input.isEmpty()) rt.setInput(input);
@@ -1557,11 +1655,19 @@ public class HikerRule extends Spider {
     }
 
     private List<HikerItem> runPageRule(String pageUrl, String fallbackUrl, String paramsJson) {
+        return runPageRule(pageUrl, fallbackUrl, paramsJson, 1);
+    }
+
+    private List<HikerItem> runPageRule(String pageUrl, String fallbackUrl, String paramsJson, int page) {
+        return runPageRule(pageUrl, fallbackUrl, paramsJson, page, 0);
+    }
+
+    private List<HikerItem> runPageRule(String pageUrl, String fallbackUrl, String paramsJson, int page, int timeoutMs) {
         HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, pageUrl, lookup);
         String url = pr.url == null || pr.url.isEmpty() ? fallbackUrl : pr.url;
         String rule = pr.rule == null ? "" : pr.rule.trim();
         if (rule.startsWith("js:")) {
-            return runJsRule(rule.substring(3), url, "home", 1, "", "", "", paramsJson, pr.input);
+            return runJsRule(rule.substring(3), url, "home", page, "", "", "", paramsJson, pr.input, timeoutMs);
         }
         if (rule.isEmpty()) return new ArrayList<HikerItem>();
         String html = fetchPageHtml(url);

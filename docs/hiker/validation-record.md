@@ -901,3 +901,22 @@ D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反
 离线回归：新增 `scripts/parse-tests/hiker-import-protocols.test.js`，43/43 通过（17 类协议识别与载荷、`$` 兼容、长标识优先级、`@import=js:` input/script、混合批量提取顺序与去重、合集 8 种包装形态、配置地址类型识别）。既有 `hiker-zip-safety` 10/10 通过；`download-validate.test.js` 存在与本轮无关的既有断言失败（未打包第三方脚本目录存在性检查）。
 
 构建：DevEco `hvigorw.bat assembleHap --no-daemon`：`BUILD SUCCESSFUL in 39 s 412 ms`。真机 `4DT0224C18033421` 已 `hdc install -r` 安装并启动，`uitest dumpLayout` 确认首页正常显示 `鸿视 / JVM · 海阔 / 推荐`，进程存活；未自动操作真机导入流程，避免改动真机现有线路与偏好。
+
+### §8.27 顶栏「分类」伪分类下钻为真实分类（河豚4K / 咸鱼影视等）
+
+**用户问题**：部分海阔源顶部分类有一项显示的就是「分类」，能否继续分解为真实分类（如河豚4K）。
+
+**根因与验证结论**：可以分解。河豚4K 的「分类」按钮是纯页面跳转 `hiker://page/fen?c=&sort=hot&p=1#fypage`（非 `@lazyRule=`/`@rule=`），原 `probeUiFilterSchema` 仅识别 `@lazyRule/@rule` 动作而直接跳过；且 chip 动作为 `putMyVar("key",decodeURIComponent("..."))`，原 `parseUiButtonAction` 不支持该包装值、`uiGroupName` 不识别 `dd_fen_c` 这类 `_c` 键名，子页筛选回放后又固定跑首页 `find_rule` 而非子页规则。
+
+**通用修复（不按规则名硬编码、不放宽 D3 沙箱）**：
+- `HikerRule.java` 下钻纯 `hiker://page/` 的「分类/频道」子页：二次渲染补全首次请求缓存的真实分类目录（冷缓存首跑 2 类 → 二跑 8 类），展开「筛选 ▾」面板并逐个切换排序/地区/年份/语言/类型维度子标签采集折叠下拉项；探测与分类回放均用 `snapshotProcessVars/restoreProcessVars` 隔离进程状态。
+- `parseUiButtonAction` 支持 `decodeURIComponent('...')` 值并 URL 解码；label 清理选中态圆点前缀（🟢 等）；`uiGroupName`/`uiPrimaryScore` 识别 `_c`/`_cat` 分类键后缀。
+- 新增 `schema.uiPageUrl`：分类请求回放各组选中按钮状态后执行对应 `hiker://page` 子页渲染（`runPageRule` 支持传入 `page` 页码），未选中下拉组显式重置为空；`stripRefresh` 额外剔除 `Date.now()` 13 位毫秒时间戳 `putMyVar` 重置戳，避免回放把第 2 页强制重置回第 1 页。
+- `categoryUiFilterContent` 的列表渲染脚本预算放宽至 18s（仍在外层 `category` 22s JVM 硬超时内），解决多请求子页渲染 10s 脚本超时导致偶发空列表的问题；其余脚本仍默认 10s。
+
+**离线端到端验证（宿主 JVM 实测）**：
+- 河豚4K（真机规则 `068f845e7cc9da45`）：顶栏由「分类/最新」2 个导航项变为 8 个真实分类（电影/剧集/动漫/综艺/短剧/漫剧/直播/纪录片），各分类列表实测非空且互不重复（常规分类 21 条/页，直播 4 个 CCTV/卫视频道入口）；下拉筛选含排序 3（热门/最新/高分）、地区 10、年份 10。动漫+日本 返回《死神》《火影忍者》等日漫，排序 `score`/`time` 列表不同，第 2 页返回第 2 页数据。
+- 14 个云口令规则回归：河豚4K `class 2→8, list 0→21`；咸鱼影视 `class 2→8` 且 8 个分类全部返回非空真实影片（修复前测得 2 个超时项，调至 18s 后复测全通过）；疯狂影视由 16 个导航项收敛为 12 个真实电影子分类（每个 36 条真实列表）；其余源分类与筛选结构无退化（Y5影院「体育直播」为规则本身只输出独立直播页入口的设计，非本次回归）。
+- 单测：新增离线合成规则 `tools/jvm-host/test/UiSubpageCategoryTest.java` 12 项断言全通过；SecurityTest(7)、CompatTest(13)、CryptoTest、RuntimeTest、ParserTest、SelectorTest、StoreTest、ModuleTest、HttpTest 9 套既有单测全部通过；`hiker-import-protocols.test.js` 43/43、`hiker-zip-safety.test.js` 10/10 通过。
+
+**构建与真机冒烟**：`hvigorw.bat assembleHap --no-daemon` 签名编译成功（`BUILD SUCCESSFUL in 48 s 990 ms`）。真机 `4DT0224C18033421` `hdc install -r` 成功、`aa start` 启动成功（进程存活、界面布局正常渲染；当前停留在线路选择弹窗且列表中可见河豚4K）。未自动替用户切换当前线路。全程未 push、未打 tag、未建 Release，版本号保持 `0.10.1 / versionCode=10010000`。
