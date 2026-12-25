@@ -268,6 +268,7 @@ struct MpvPlayerPage {
   private isSeeking: boolean = false;
   private resumePlayAfterSeek: boolean = false;
   private autoRetryKey: string = '';
+  private probeRetryKey: string = '';
   private lastHwdecLogKey: string = '';
   private currentPositionSec: number = 0;
   private currentDurationSec: number = 0;
@@ -491,6 +492,7 @@ struct MpvPlayerPage {
       }
       if (this.autoRetryKey.length > 0 && this.stablePlaySince > 0 && Date.now() - this.stablePlaySince >= 10000) {
         this.autoRetryKey = '';
+        this.probeRetryKey = '';
         this.stablePlaySince = Date.now();
       }
       if (this.isSeeking) { return; }
@@ -564,6 +566,20 @@ struct MpvPlayerPage {
           PreferencesUtil.putBool('mpv_hwdec', false).catch((): void => {});
           hilog.warn(0x0001, 'MpvPlayerPage', 'hwdec error, fall back to software decode: %{public}s', this.pendingError);
           promptAction.showToast({ message: '硬解异常，已切换软解重试' });
+          this.retryMpvPlayback().catch((): void => {});
+          return;
+        }
+        // 探测窗口不足导致未识别出 codec（codec 为空）：放宽 lavf 探测窗口后定向重试一次，
+        // 仅在失败路径触发，正常视频仍使用 2MiB/1s 快速探测
+        const probeFail: boolean = lowerPending.indexOf("failed to initialize a decoder for codec ''") >= 0
+          || lowerPending.indexOf('could not find codec parameters') >= 0
+          || lowerPending.indexOf('unknown codec') >= 0;
+        if (probeFail && this.probeRetryKey !== retryKey) {
+          this.probeRetryKey = retryKey;
+          MpvPlayerHolder.armDeepProbeForNextOpen();
+          hilog.warn(0x0001, 'MpvPlayerPage', 'codec probe failed, retry with deep lavf probe: %{public}s',
+            this.pendingError);
+          promptAction.showToast({ message: '视频探测失败，已放宽探测重试' });
           this.retryMpvPlayback().catch((): void => {});
           return;
         }
@@ -707,6 +723,7 @@ struct MpvPlayerPage {
       this.pendingError = '';
       this.clearErrorTimer();
       this.autoRetryKey = '';
+      this.probeRetryKey = '';
       this.stablePlaySince = 0;
       this.clearSeekDebounce();
       this.clearSeekBuffering();
@@ -984,6 +1001,10 @@ struct MpvPlayerPage {
     this.updateCastMetadata();
     try {
       MpvPlayerHolder.setHttpHeaders(safeHeaders);
+      const deepProbe: boolean = MpvPlayerHolder.consumeDeepProbe();
+      if (deepProbe) {
+        hilog.info(0x0001, 'MpvPlayerPage', 'open with deep lavf probe');
+      }
       this.player.open(new Media(mediaUrl));
       this.resetDelays();
       this.applyAudioEffect();
@@ -2858,6 +2879,7 @@ struct MpvPlayerPage {
         this.resumeSec = 0;
         this.showEpisodes = false;
         this.autoRetryKey = '';
+        this.probeRetryKey = '';
         this.stablePlaySince = 0;
         this.isSeeking = false;
         this.resumePlayAfterSeek = false;
@@ -2884,6 +2906,7 @@ struct MpvPlayerPage {
     this.resumeSec = 0;
     this.showEpisodes = false;
     this.autoRetryKey = '';
+    this.probeRetryKey = '';
     this.stablePlaySince = 0;
     this.pipCropDetected = false;
     this.videoDisplayAspect = 0;

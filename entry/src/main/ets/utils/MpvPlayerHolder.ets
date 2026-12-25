@@ -44,6 +44,12 @@ const CONF_TEXT: string = [
   'hr-seek=no'
 ].join('\n');
 
+/** 编解码参数探测失败后的一次性兜底探测窗口（仅重试生效，不影响常规首帧速度） */
+const DEEP_PROBE_PROBESIZE: string = '8388608';
+const DEEP_PROBE_ANALYZEDURATION: string = '5';
+const DEFAULT_PROBE_PROBESIZE: string = '2097152';
+const DEFAULT_PROBE_ANALYZEDURATION: string = '1';
+
 /** 需要在 onReady 回读并自愈的运行期参数 */
 const TUNING_EXPECT: Map<string, string> = new Map<string, string>([
   ['cache', 'yes'],
@@ -263,6 +269,35 @@ export class MpvPlayerHolder {
     try {
       MpvPlayerHolder.instance.native.setProperty('hwdec', enabled ? MpvPlayerHolder.HWDEC_OHOS : 'no');
     } catch (_e) {}
+  }
+
+  /** 下一次 open 单发启用放宽后的 lavf 探测窗口（默认仍为 2MiB/1s） */
+  private static deepProbeArmed: boolean = false;
+
+  static armDeepProbeForNextOpen(): void {
+    MpvPlayerHolder.deepProbeArmed = true;
+    hilog.info(0x0001, 'MpvPlayerHolder', 'deep lavf probe armed for next open');
+  }
+
+  /** openMedia 在 player.open 前调用：消费一次性深度探测标记，并恢复默认探测窗口 */
+  static consumeDeepProbe(): boolean {
+    const deep: boolean = MpvPlayerHolder.deepProbeArmed;
+    MpvPlayerHolder.deepProbeArmed = false;
+    MpvPlayerHolder.setLavfProbe(deep ? DEEP_PROBE_PROBESIZE : DEFAULT_PROBE_PROBESIZE,
+      deep ? DEEP_PROBE_ANALYZEDURATION : DEFAULT_PROBE_ANALYZEDURATION);
+    return deep;
+  }
+
+  private static setLavfProbe(probesize: string, analyzeduration: string): void {
+    if (MpvPlayerHolder.instance === null) { return; }
+    try {
+      MpvPlayerHolder.instance.native.command(['set', 'demuxer-lavf-probesize', probesize]);
+      MpvPlayerHolder.instance.native.command(['set', 'demuxer-lavf-analyzeduration', analyzeduration]);
+      hilog.info(0x0001, 'MpvPlayerHolder',
+        'lavf probe probesize=%{public}s analyzeduration=%{public}s', probesize, analyzeduration);
+    } catch (e) {
+      hilog.warn(0x0001, 'MpvPlayerHolder', 'set lavf probe failed: %{public}s', String(e));
+    }
   }
 
   /**
