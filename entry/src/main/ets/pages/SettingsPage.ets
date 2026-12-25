@@ -183,6 +183,7 @@ struct SettingsPage {
   @State quietStartAppId: string = '774';
   private updates: QuietStartUpdate = new QuietStartUpdate();
   @State sponsorTab: number = 0;   // 0支付宝 1微信
+  @State sponsorPreview: boolean = false;  // 赞助二维码全屏预览：点击放大，再点击收回
   @State showClearDataDialog: boolean = false;
   @State clearingData: boolean = false;
   // 清除数据对话框：用户勾选要清除的类别
@@ -4206,15 +4207,18 @@ struct SettingsPage {
             .height(220)
             .objectFit(ImageFit.Contain)
             .alt('赞助二维码')
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick((): void => { this.sponsorPreview = true; })
         }
         .width('100%')
         .padding(12)
         .backgroundColor($r('app.color.font_on_brand'))
         .borderRadius(16)
+        .onClick((): void => { this.sponsorPreview = true; })
 
         Text(this.sponsorTab === 0
-          ? '支付宝扫一扫 · 长按图片可保存'
-          : '微信扫一扫 · 长按图片可保存')
+          ? '支付宝扫一扫 · 点击放大 / 长按图片可保存'
+          : '微信扫一扫 · 点击放大 / 长按图片可保存')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textSecondary(this.isDark))
       }
@@ -4244,6 +4248,38 @@ struct SettingsPage {
       .borderRadius(20)
       .clickEffect({ level: ClickEffectLevel.LIGHT })
       .onClick(() => { this.sponsorTab = idx; })
+  }
+
+  /** 赞助二维码全屏预览：点击任意处收回，白底保证扫码器可识别 */
+  @Builder
+  SponsorPreviewOverlay() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.media_overlay'))
+      Column() {
+        Image(this.sponsorTab === 0
+          ? $r('app.media.sponsor_alipay')
+          : $r('app.media.sponsor_wechat'))
+          .width('88%')
+          .height('88%')
+          .objectFit(ImageFit.Contain)
+          .alt('赞助二维码')
+          .padding(16)
+          .backgroundColor($r('app.color.font_on_brand'))
+          .borderRadius(16)
+          .onClick((): void => { this.sponsorPreview = false; })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .onClick((): void => { this.sponsorPreview = false; })
+    }
+    .width('100%')
+    .height('100%')
+    .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
   }
 
   @Builder
@@ -6100,6 +6136,9 @@ struct SettingsPage {
       }
       if (this.showIconPicker) {
         this.IconPickerDialog()
+      }
+      if (this.sponsorPreview) {
+        this.SponsorPreviewOverlay()
       }
     }
     .width('100%')
