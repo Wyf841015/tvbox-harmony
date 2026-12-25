@@ -564,6 +564,7 @@ public class HikerRuntime {
         "  try {\n" +
         "    if (typeof __hikerJavaCompat === 'function') {\n" +
         "      var __jcf = __hikerJavaCompat();\n" +
+        "      try { var __hcsrc = __hiker('compat', String(code)); if (typeof __hcsrc === 'string' && __hcsrc.length) code = __hcsrc; } catch (eHc) {}\n" +
         "      (function (java, javax, android) { eval(code); })(__jcf.java, __jcf.javax, __jcf.android);\n" +
         "    } else {\n" +
         "      __globalEval(code);\n" +

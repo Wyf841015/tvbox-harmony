@@ -365,17 +365,13 @@ public class HikerRule extends Spider {
             String[][] classes = classEntries();
             String className = "";
             String classUrl = "";
-            int idx = indexOfColumn(classes[1], tid == null ? "" : tid);
-            if (idx < 0 && tid != null && tid.matches("\\d+")) {
-                int numeric = parseInt(tid, -1);
-                if (numeric >= 0 && numeric < classes.length) idx = numeric;
-            }
+            int idx = findClassIndex(classes, tid);
             if (idx >= 0) {
-                classUrl = classes[1][idx];
-                className = classes[0][idx];
+                classUrl = classes[idx][1];
+                className = classes[idx][0];
             } else {
                 className = tid == null ? "" : tid;
-                classUrl = classes[1].length > 0 ? classes[1][Math.max(0, idx)] : className;
+                classUrl = className;
             }
             HashMap<String, String> ext = extend == null ? new HashMap<String, String>() : extend;
             String extClassUrl = firstNonEmpty(ext.get("cateId"));
@@ -1328,7 +1324,11 @@ public class HikerRule extends Spider {
                 if (pageRule.startsWith("js:")) {
                     detailCode = pageRule.substring(3);
                     detailInput = pr.input == null ? "" : pr.input;
-                    items = runJsRule(detailCode, base, "home", 1, "", "", "", paramsJson, detailInput);
+                    String pageRunUrl = pr.decodedUrl == null ? "" : pr.decodedUrl.trim();
+                    if (pageRunUrl.isEmpty()) pageRunUrl = pr.url == null ? "" : pr.url.trim();
+                    if (pageRunUrl.isEmpty()) pageRunUrl = base;
+                    detailRunUrl = pageRunUrl;
+                    items = runJsRule(detailCode, pageRunUrl, "home", 1, "", "", "", paramsJson, detailInput);
                     detailMode = 1;
                     handled = true;
                 }
@@ -1649,6 +1649,9 @@ public class HikerRule extends Spider {
             className, classUrl, paramsJson, model.getColType(), false);
     }
 
+    /** 列表/分类/详情规则脚本默认预算：大型内置库规则解释执行可能超过 10s，低于宿主 22s 调用超时 */
+    private static final int DEFAULT_RULE_JS_TIMEOUT_MS = 20000;
+
     private List<HikerItem> runJsRule(String js, String url, String type, int page, String keyword,
                                       String className, String classUrl, String paramsJson) {
         return runJsRule(js, url, type, page, keyword, className, classUrl, paramsJson, "");
@@ -1664,7 +1667,7 @@ public class HikerRule extends Spider {
         String html = fetchPageHtml(url);
         HikerRuntime rt = HikerRuleParser.runtime(ruleJson, url, type, String.valueOf(page), keyword,
             className, classUrl, paramsJson, null);
-        if (timeoutMs > 0) rt.setTimeoutMs(timeoutMs);
+        rt.setTimeoutMs(timeoutMs > 0 ? timeoutMs : DEFAULT_RULE_JS_TIMEOUT_MS);
         rt.setRuleLookup(lookup);
         rt.setResCode(html);
         if (input != null && !input.isEmpty()) rt.setInput(input);
@@ -1699,7 +1702,8 @@ public class HikerRule extends Spider {
 
     private List<HikerItem> runPageRule(String pageUrl, String fallbackUrl, String paramsJson, int page, int timeoutMs) {
         HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, pageUrl, lookup);
-        String url = pr.url == null || pr.url.isEmpty() ? fallbackUrl : pr.url;
+        String url = pr.decodedUrl == null || pr.decodedUrl.isEmpty() ? pr.url : pr.decodedUrl;
+        if (url == null || url.isEmpty()) url = fallbackUrl;
         String rule = pr.rule == null ? "" : pr.rule.trim();
         if (rule.startsWith("js:")) {
             return runJsRule(rule.substring(3), url, "home", page, "", "", "", paramsJson, pr.input, timeoutMs);
@@ -1768,8 +1772,9 @@ public class HikerRule extends Spider {
             if (it == null) continue;
             String id = it.url == null ? "" : it.url.trim();
             if (id.isEmpty()) continue;
+            String listId = encodePageExtraId(id, it);
             Map<String, Object> m = new LinkedHashMap<String, Object>();
-            m.put("vod_id", id);
+            m.put("vod_id", listId);
             m.put("vod_name", cleanSingleLineTitle(it.title));
             String pic = HikerHandbook.resolveImageUrl(it.pic, ruleJson, model == null ? "" : model.getUrl());
             m.put("vod_pic", "*".equals(pic) ? "" : pic);
@@ -2033,10 +2038,11 @@ public class HikerRule extends Spider {
 
     private List<HikerItem> rerunDetailItems(int mode, String code, String runUrl, String base,
                                              String paramsJson, String input) {
-        if (mode == 1) return runJsRule(code, base, "home", 1, "", "", "", paramsJson, input);
-        if (mode == 2) return runJsRule(code, base, "home", 1, "", "", "", paramsJson);
+        String u = runUrl == null || runUrl.trim().isEmpty() ? base : runUrl;
+        if (mode == 1) return runJsRule(code, u, "home", 1, "", "", "", paramsJson, input);
+        if (mode == 2) return runJsRule(code, u, "home", 1, "", "", "", paramsJson);
         if (mode == 3) return runPageRule(code, base, paramsJson);
-        if (mode == 4) return runDetailRule(code, runUrl, paramsJson);
+        if (mode == 4) return runDetailRule(code, u, paramsJson);
         return new ArrayList<HikerItem>();
     }
 
@@ -2156,13 +2162,17 @@ public class HikerRule extends Spider {
         return action.contains("api(") || action.contains("request(") || action.contains("$.require(")
             || action.contains("fetch(") || action.contains("episode") || action.contains("playUrl")
             || action.contains("playOf") || action.contains("m3u8") || action.contains("_epMark")
-            || action.contains("getResCode") || action.contains("return \"http") || action.contains("return 'http");
+            || action.contains("getResCode") || action.contains("return \"http") || action.contains("return 'http")
+            || action.contains("play_last") || action.contains("hgPlay") || action.contains("hgStream")
+            || action.contains("resolvePlay") || action.contains("doPlay");
     }
 
     /** 动作是否仅为状态切换/页面刷新/弹提示，不产出播放内容 */
     private static boolean isControlAction(String u) {
         String action = firstNonEmpty(actionOf(u, "@lazyRule="), actionOf(u, "@rule="));
         if (action.isEmpty() || isFetchAction(action)) return false;
+        // 播放解析脚本常含大段逻辑与兜底错误提示（如 toast://...）；仅短小的纯 UI 动作才算控件
+        if (action.length() > 500) return false;
         return action.contains("refreshPage(") || action.contains("toast://")
             || action.contains("putMyVar(") || action.contains("putVar(")
             || action.contains("setItem(") || action.contains("txToggleFav") || action.contains("yzFavToggle");
@@ -2209,6 +2219,62 @@ public class HikerRule extends Spider {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    /** 从 classEntries() 的行式 [name,url] 中按 type_id（url 或名称/序号）定位分类下标 */
+    private static int findClassIndex(String[][] classes, String tid) {
+        if (classes == null || tid == null) return -1;
+        String t = tid.trim();
+        if (t.isEmpty()) return -1;
+        for (int i = 0; i < classes.length; i++) {
+            if (classes[i] != null && classes[i].length > 1 && t.equals(classes[i][1])) return i;
+        }
+        for (int i = 0; i < classes.length; i++) {
+            if (classes[i] != null && t.equals(classes[i][0])) return i;
+        }
+        if (t.matches("\\d+")) {
+            int numeric = parseInt(t, -1);
+            if (numeric >= 0 && numeric < classes.length) return numeric;
+        }
+        return -1;
+    }
+
+    /**
+     * 点击 hiker://page/... 列表项进入详情时，海阔语义会把条目 extra（如 url/pageTitle/pic）透传给子页。
+     * TVBox 只传 vod_id，故把 extra.url 等编入子页 query（parsePage 已优先取 url= 作为子页 MY_URL）。
+     */
+    private static String encodePageExtraId(String id, HikerItem it) {
+        if (id == null || !id.startsWith("hiker://page/")) return id;
+        Map<String, Object> extra = it == null ? null : HikerSession.asExtraMap(it.extra);
+        if (extra == null) return id;
+        String extraUrl = strOf(extra.get("url"));
+        if (extraUrl.isEmpty()) return id;
+        String head = id, tag = "";
+        int hash = id.indexOf('#');
+        if (hash >= 0) { head = id.substring(0, hash); tag = id.substring(hash); }
+        if (head.contains("url=") || head.contains("url？") || head.contains("url＆")) return id;
+        StringBuilder sb = new StringBuilder(head);
+        sb.append(head.contains("?") ? "&" : "?");
+        sb.append("url=").append(encodeQueryValue(extraUrl));
+        String title = strOf(extra.get("pageTitle"));
+        if (title.isEmpty() && it != null) title = strOf(it.title);
+        if (!title.isEmpty()) sb.append("&title=").append(encodeQueryValue(title));
+        if (it != null && it.pic != null && !it.pic.trim().isEmpty() && !"*".equals(it.pic.trim())) {
+            String pic = it.pic.trim();
+            int at = pic.indexOf('@');
+            if (at > 0) pic = pic.substring(0, at);
+            if (!pic.isEmpty()) sb.append("&pic=").append(encodeQueryValue(pic));
+        }
+        if (!tag.isEmpty()) sb.append(tag);
+        return sb.toString();
+    }
+
+    /** 子页 query 值转义：避免 ? & ; , # + 空格 破坏 hiker 链接解析，parsePage 取 url= 时还原 */
+    private static String encodeQueryValue(String v) {
+        if (v == null) return "";
+        return v.replace("%", "%25").replace("+", "%2B").replace(" ", "%20")
+            .replace("#", "%23").replace("?", "？？").replace("&", "＆＆")
+            .replace(";", "；；").replace(",", "，，");
     }
 
     private static int indexOfColumn(String[] arr, String value) {

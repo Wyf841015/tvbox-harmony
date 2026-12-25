@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -627,6 +628,69 @@ public final class HikerHttp {
             wc.put(cacheKey, out);
         }
         return out;
+    }
+
+    /**
+     * 流式下载到本地文件（供受控媒体缓存使用，避免 20MB 响应/hex 内存上限）。
+     * 返回写入字节数（>0 成功）；HTTP 非 2xx、失败或超过 maxBytes 返回 -1。
+     * 仅支持 http(s)，使用与 fetch 相同的 URL 解析、header 合并与证书校验。
+     */
+    public static long fetchToFile(String rawUrl, Map<String, Object> options, File outFile, long maxBytes) {
+        if (rawUrl == null || rawUrl.trim().isEmpty() || outFile == null) return -1;
+        Map<String, Object> op = options == null ? Collections.<String, Object>emptyMap() : options;
+        int timeout = intOpt(op, "timeout", 30000);
+        if (timeout <= 0) timeout = 30000;
+        if (timeout > MAX_TIMEOUT_MS) timeout = MAX_TIMEOUT_MS;
+        UrlSpec spec = parseUrl(rawUrl.trim());
+        String targetUrl = spec.url;
+        if (targetUrl == null || !(targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) return -1;
+        Map<String, String> headers = new LinkedHashMap<String, String>();
+        headers.putAll(spec.headers);
+        Map<String, String> optHeaders = headersOpt(op);
+        if (optHeaders != null) headers.putAll(optHeaders);
+        if (!hasHeader(headers, "user-agent")) headers.put("User-Agent", HikerRuntime.MOBILE_UA);
+        if (!hasHeader(headers, "accept-encoding")) headers.put("Accept-Encoding", "identity");
+        HttpURLConnection conn = null;
+        FileOutputStream fos = null;
+        try {
+            URL u = new URL(targetUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            if (conn instanceof HttpsURLConnection) {
+                ((HttpsURLConnection) conn).setSSLSocketFactory(trustedSocketFactory());
+            }
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(timeout);
+            conn.setReadTimeout(timeout);
+            conn.setRequestMethod("GET");
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if (e.getKey() == null || e.getValue() == null) continue;
+                conn.setRequestProperty(e.getKey(), e.getValue());
+            }
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) return -1;
+            InputStream in = conn.getInputStream();
+            if (in == null) return -1;
+            fos = new FileOutputStream(outFile);
+            byte[] buf = new byte[64 * 1024];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (maxBytes > 0 && total > maxBytes) return -1;
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+            return total;
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (fos != null) {
+                try { fos.close(); } catch (Exception ignored) {}
+            }
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
     }
 
     private static String wrapper(String body, Map<String, List<String>> headers, String url, int status, String error) {

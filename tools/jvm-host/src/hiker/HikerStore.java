@@ -123,6 +123,44 @@ public final class HikerStore {
         return resolveUnder(getFilesDir(), p);
     }
 
+    /**
+     * 受控媒体缓存目标：仅允许 hiker://files/_cache/<name>.mp4（用于规则大文件落盘，不放宽公开写接口）。
+     * 返回规范化后的文件；不满足前缀/后缀或越界时返回 null。
+     */
+    public static File resolveCacheMedia(String pathOrUri) {
+        if (pathOrUri == null) return null;
+        String p = pathOrUri.trim();
+        if (!p.startsWith("hiker://files/_cache/")) return null;
+        if (!p.toLowerCase(Locale.ROOT).endsWith(".mp4")) return null;
+        File f = resolveUnder(getFilesDir(), p.substring("hiker://files/".length()));
+        if (f == null) return null;
+        try {
+            File cacheDir = new File(getFilesDir(), "_cache").getCanonicalFile();
+            String prefix = cacheDir.getPath();
+            if (!prefix.endsWith(File.separator)) prefix += File.separator;
+            String target = f.getCanonicalPath();
+            if (!target.startsWith(prefix)) return null;
+            return new File(target);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 将已下载完成的临时文件提交到受控媒体缓存目标（同目录原子替换） */
+    public static boolean commitCacheMedia(String pathOrUri, File tmp) {
+        if (tmp == null || !tmp.isFile()) return false;
+        File target = resolveCacheMedia(pathOrUri);
+        if (target == null) return false;
+        File dir = target.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return false;
+        try {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static File privateDir(String ruleTitle) {
         return new File(new File(rootDir, "private"), safeName(ruleTitle));
     }

@@ -117,6 +117,18 @@ public final class HikerJsCompat {
             char prev = out.length() > 0 ? out.charAt(out.length() - 1) : 0;
             boolean replaced = false;
             if (!isIdentChar(prev) && prev != '.') {
+                // Packages.java.* / Packages.javax.* / Packages.android.* → 受控外观（__hikerJC）
+                for (String pkg : new String[] { "java", "javax", "android" }) {
+                    String full = "Packages." + pkg + ".";
+                    if (js.startsWith(full, i)) {
+                        out.append("__hikerJC.").append(pkg).append('.');
+                        i += full.length();
+                        replaced = true;
+                        break;
+                    }
+                }
+            }
+            if (!replaced && !isIdentChar(prev) && prev != '.') {
                 String[] ns = { "javax", "java", "android" };
                 for (String nm : ns) {
                     if (js.startsWith(nm + ".", i)) {

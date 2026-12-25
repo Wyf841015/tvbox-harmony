@@ -14,8 +14,19 @@
     if (typeof r === 'string' && r.indexOf('error:') === 0) throw new Error(r.slice(6));
     return r;
   }
+  function hidOf(v) {
+    return (v && typeof v === 'object' && v.__hbytes === true) ? (Number(v.__id) | 0) : 0;
+  }
+  function pathOf(v) {
+    if (v && typeof v === 'object') {
+      if (v._p !== undefined) return String(v._p);
+      if (v._path !== undefined) return String(v._path);
+    }
+    return String(v);
+  }
   function asBytes(v) {
     if (Array.isArray(v)) return v;
+    if (hidOf(v)) return jc('bytesToList', { hid: hidOf(v) });
     if (typeof v === 'string') return jc('utf8Bytes', { s: v });
     if (typeof JString !== 'undefined' && v instanceof JString) return jc('utf8Bytes', { s: v._s });
     if (v && typeof v.length === 'number' && typeof v.get === 'function') {
@@ -108,15 +119,23 @@
     for (var i = 0; i < arr.length; i++) arr[i] = r[i];
   };
 
-  var JByteArrayOutputStream = function () { this._b = []; };
+  var JByteArrayOutputStream = function () { this._bid = jc('bosNew', {}); this._b = null; };
   JByteArrayOutputStream.prototype.write = function (arr, off, len) {
-    var a = asBytes(arr), o = off === undefined ? 0 : Number(off);
-    var n = len === undefined ? a.length - o : Math.min(Number(len), a.length - o);
-    for (var i = 0; i < n; i++) this._b.push(a[o + i]);
+    var o = off === undefined ? 0 : Number(off);
+    var h = hidOf(arr);
+    if (h) {
+      var total = (arr.length !== undefined) ? Number(arr.length) : 0;
+      var n = len === undefined ? total - o : Number(len);
+      jc('bosWrite', { bid: this._bid, hid: h, off: o, len: n });
+      return;
+    }
+    var a = asBytes(arr);
+    var n2 = len === undefined ? a.length - o : Math.min(Number(len), a.length - o);
+    if (n2 > 0) jc('bosWrite', { bid: this._bid, data: a.slice(o, o + n2), off: 0, len: n2 });
   };
-  JByteArrayOutputStream.prototype.size = function () { return this._b.length; };
-  JByteArrayOutputStream.prototype.toByteArray = function () { return this._b.slice(); };
-  JByteArrayOutputStream.prototype.toString = function (enc) { return jc('utf8String', { b: this._b }); };
+  JByteArrayOutputStream.prototype.size = function () { return Number(jc('bosSize', { bid: this._bid })); };
+  JByteArrayOutputStream.prototype.toByteArray = function () { return jc('bosToBytes', { bid: this._bid }); };
+  JByteArrayOutputStream.prototype.toString = function (enc) { return jc('bosString', { bid: this._bid }); };
   JByteArrayOutputStream.prototype.close = function () {};
   JByteArrayOutputStream.prototype.flush = function () {};
 
@@ -154,15 +173,47 @@
   };
   JGzipInputStream.prototype.close = function () {};
 
+  var JGzipOutputStream = function (baos) {
+    this._baos = baos;
+    this._chunks = [];
+    this._closed = false;
+  };
+  JGzipOutputStream.prototype.write = function (arr, off, len) {
+    var a = asBytes(arr), o = off === undefined ? 0 : Number(off);
+    var n = len === undefined ? a.length - o : Number(len);
+    for (var i = 0; i < n; i++) this._chunks.push(a[o + i] & 0xff);
+  };
+  JGzipOutputStream.prototype.finish = function () {
+    if (this._closed) return;
+    this._closed = true;
+    var gz = jc('gzipEncode', { data: this._chunks });
+    if (this._baos && typeof this._baos.write === 'function') this._baos.write(gz, 0, gz.length);
+  };
+  JGzipOutputStream.prototype.close = function () { this.finish(); };
+  JGzipOutputStream.prototype.flush = function () {};
+
   var JBase64Encoder = function () {};
   JBase64Encoder.prototype.encodeToString = function (b) { return jc('base64Encode', { b: asBytes(b) }); };
   var JBase64Decoder = function () {};
   JBase64Decoder.prototype.decode = function (s) { return jc('base64Decode', { s: String(s) }); };
+  function JBase64UrlEncoder() {}
+  JBase64UrlEncoder.prototype.withoutPadding = function () { return this; };
+  JBase64UrlEncoder.prototype.encodeToString = function (b) {
+    var h = hidOf(b);
+    return h ? jc('base64UrlEncode', { bHid: h, b: [] }) : jc('base64UrlEncode', { b: asBytes(b) });
+  };
+  JBase64UrlEncoder.prototype.encode = function (b) {
+    return asBytes(this.encodeToString(b));
+  };
+  function JBase64UrlDecoder() {}
+  JBase64UrlDecoder.prototype.decode = function (s) { return jc('base64UrlDecode', { s: String(s) }); };
   var JBase64 = {
     NO_WRAP: 2, DEFAULT: 0, NO_PADDING: 1, CRLF: 4, URL_SAFE: 8,
     getEncoder: function () { return new JBase64Encoder(); },
     getDecoder: function () { return new JBase64Decoder(); },
-    encodeToString: function (b, flags) { return jc('base64Encode', { b: asBytes(b) }); },
+    getUrlEncoder: function () { return new JBase64UrlEncoder(); },
+    getUrlDecoder: function () { return new JBase64UrlDecoder(); },
+    encodeToString: function (b, flags) { var h = hidOf(b); return h ? jc('base64Encode', { b: jc('bytesToList', { hid: h }) }) : jc('base64Encode', { b: asBytes(b) }); },
     decode: function (s, flags) { return jc('base64Decode', { s: String(s) }); },
     decodeToString: function (s, flags) { return jc('utf8String', { b: jc('base64Decode', { s: String(s) }) }); }
   };
@@ -187,15 +238,14 @@
 
   // java.nio.ByteBuffer（纯内存字节数组外观）
   var JByteBuffer = function (arr) {
-    this._b = asBytes(arr);
+    this._b = arr;
     this._pos = 0;
-    this._limit = this._b.length;
+    this._limit = (arr && arr.length !== undefined) ? Number(arr.length) : 0;
     this._order = 'BIG_ENDIAN';
   };
   JByteBuffer.allocate = function (n) {
-    var b = [], k = Math.max(0, Math.min(1 << 20, Number(n) || 0));
-    for (var i = 0; i < k; i++) b.push(0);
-    return new JByteBuffer(b);
+    var k = Math.max(0, Math.min(160 * 1024 * 1024, Number(n) || 0));
+    return new JByteBuffer(jc('bytesAlloc', { n: k }));
   };
   JByteBuffer.wrap = function (arr) { return new JByteBuffer(arr); };
   JByteBuffer.prototype.order = function (o) { this._order = String(o && o._order || o || 'BIG_ENDIAN'); return this; };
@@ -224,15 +274,39 @@
     for (var i = 0; i < n && this._pos < this._limit; i++) a[s + i] = this._b[this._pos++];
     return this;
   };
-  JByteBuffer.prototype.array = function () { return this._b.slice(); };
+  JByteBuffer.prototype.array = function () { return this._b; };
   JByteBuffer.prototype.remaining = function () { return Math.max(0, this._limit - this._pos); };
 
   // java.net.URL / HttpURLConnection：仅 http/https，统一走受控字节网络原语
-  function JInputStream(data) {
-    this._d = asBytes(data);
-    this._p = 0;
+  function JInputStream(src) {
+    if (typeof src === 'number') {
+      this._sid = src;
+      this._d = null;
+      this._p = 0;
+    } else {
+      this._sid = 0;
+      this._d = asBytes(src);
+      this._p = 0;
+    }
   }
   JInputStream.prototype.read = function (buf, off, len) {
+    if (this._sid) {
+      var h = hidOf(buf);
+      if (h) {
+        var ho = off === undefined ? 0 : Number(off);
+        var hn = len === undefined ? (Number(buf.length) - ho) : Number(len);
+        return Number(jc('streamRead', { sid: this._sid, hid: h, off: ho, len: hn }));
+      }
+      if (buf === undefined || buf === null) return Number(jc('streamReadByte', { sid: this._sid }));
+      var some = jc('streamReadSome', { sid: this._sid, max: 1024 });
+      if (some === null) return -1;
+      var oo = off === undefined ? 0 : Number(off);
+      var lim = len === undefined ? (buf.length - oo) : Number(len);
+      var cnt = Math.min(some.length, lim);
+      if (cnt <= 0) return -1;
+      for (var k = 0; k < cnt; k++) buf[oo + k] = some[k];
+      return cnt;
+    }
     if (this._p >= this._d.length) return -1;
     if (!buf) return this._d[this._p++] & 0xff;
     var o = off === undefined ? 0 : Number(off);
@@ -242,7 +316,16 @@
     this._p += n;
     return n;
   };
-  JInputStream.prototype.close = function () {};
+  JInputStream.prototype.available = function () {
+    if (this._sid) return 1;
+    return Math.max(0, this._d.length - this._p);
+  };
+  JInputStream.prototype.close = function () {
+    if (this._sid) {
+      try { jc('streamClose', { sid: this._sid }); } catch (e) {}
+      this._sid = 0;
+    }
+  };
 
   function JOutputStream(conn) { this._c = conn; }
   JOutputStream.prototype.write = function (a, off, len) {
@@ -309,8 +392,20 @@
     return this._status;
   };
   JHttpURLConnection.prototype.getInputStream = function () {
-    this.getResponseCode();
-    return new JInputStream(hexBytes(this._resp.bodyHex));
+    if (!this._sid) {
+      var r = jc('streamOpen', {
+        url: this._url,
+        method: this._method,
+        headers: this._headers,
+        body: this._body,
+        connectTimeout: this._connectTimeout,
+        readTimeout: this._readTimeout
+      });
+      this._status = Number(r && r.status) || 0;
+      this._resp = { status: this._status, headers: (r && r.headers) || {}, bodyHex: '' };
+      this._sid = Number(r && r.sid) || 0;
+    }
+    return new JInputStream(this._sid);
   };
   JHttpURLConnection.prototype.getErrorStream = function () { return this.getInputStream(); };
   JHttpURLConnection.prototype.getContentLength = function () {
@@ -350,10 +445,123 @@
     };
     return out;
   };
-  JHttpURLConnection.prototype.disconnect = function () {};
+  JHttpURLConnection.prototype.disconnect = function () {
+    if (this._sid) { try { jc('streamClose', { sid: this._sid }); } catch (e) {} this._sid = 0; }
+  };
   var JURL = function (url) { this._url = String(url == null ? '' : url); };
-  JURL.prototype.openConnection = function () { return new JHttpURLConnection(this._url); };
+  JURL.prototype.openConnection = function () {
+    if (!/^https?:\/\//i.test(this._url)) throw new Error('仅允许 http/https 网络请求');
+    return new JHttpURLConnection(this._url);
+  };
+  JURL.prototype.openStream = function () { return this.openConnection().getInputStream(); };
   JURL.prototype.toString = function () { return this._url; };
+
+  function JThread(fn) { this._fn = fn; }
+  JThread.prototype.start = function () { /* 沙箱不开放后台线程：跳过异步预热/刷新 */ };
+  JThread.prototype.run = function () {};
+  JThread.prototype.join = function () {};
+  JThread.prototype.interrupt = function () {};
+  JThread.prototype.isAlive = function () { return false; };
+  JThread.sleep = function (ms) {};
+
+  function JFileOf(p) {
+    var raw = (p && p._p !== undefined) ? p._p : (p && p._path !== undefined ? p._path : String(p == null ? '' : p));
+    this._p = String(jc('fileCheck', { p: raw }));
+  }
+  JFileOf._raw = function (abs) {
+    var f = Object.create(JFileOf.prototype);
+    f._p = String(abs);
+    return f;
+  };
+  JFileOf.createTempFile = function (prefix, suffix) {
+    return JFileOf._raw(String(jc('fileTemp', {
+      prefix: String(prefix == null ? 'tmp' : prefix),
+      suffix: String(suffix == null ? '' : suffix)
+    })));
+  };
+  JFileOf.prototype.toString = function () { return this._p; };
+  JFileOf.prototype.getPath = function () { return this._p; };
+  JFileOf.prototype.getAbsolutePath = function () { return this._p; };
+  JFileOf.prototype.getCanonicalPath = function () { return this._p; };
+  JFileOf.prototype.getName = function () {
+    var p = this._p, i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+    return i >= 0 ? p.substring(i + 1) : p;
+  };
+  JFileOf.prototype.exists = function () { return !!jc('fileStat', { p: this._p }).exists; };
+  JFileOf.prototype.isFile = function () { return !!jc('fileStat', { p: this._p }).isFile; };
+  JFileOf.prototype.isDirectory = function () { return !!jc('fileStat', { p: this._p }).isDirectory; };
+  JFileOf.prototype.length = function () { return Number(jc('fileStat', { p: this._p }).length) || 0; };
+  JFileOf.prototype.getUsableSpace = function () { return Number(jc('fileStat', { p: this._p }).usableSpace) || 0; };
+  JFileOf.prototype.delete = function () { return !!jc('fileDelete', { p: this._p }); };
+  JFileOf.prototype.deleteOnExit = function () {};
+  JFileOf.prototype.mkdirs = function () { return !!jc('fileMkdirs', { p: this._p }); };
+  JFileOf.prototype.mkdir = function () { return this.mkdirs(); };
+  JFileOf.prototype.renameTo = function (to) { return !!jc('fileRename', { p: this._p, to: pathOf(to) }); };
+  JFileOf.prototype.listFiles = function () {
+    var arr = jc('fileList', { p: this._p }) || [], out = [];
+    for (var i = 0; i < arr.length; i++) out.push(JFileOf._raw(arr[i]));
+    return out;
+  };
+  JFileOf.prototype.getParentFile = function () {
+    var i = this._p.lastIndexOf('/');
+    if (i <= 0) return null;
+    try { return JFileOf._raw(this._p.substring(0, i)); } catch (e) { return null; }
+  };
+  JFileOf.prototype.getParent = function () { var f = this.getParentFile(); return f ? f._p : null; };
+
+  function JFileOutputStream(f) {
+    var raw = (f && f._p !== undefined) ? f._p : String(f);
+    this._p = String(jc('fileCheck', { p: raw }));
+    this._opened = false;
+  }
+  JFileOutputStream.prototype.write = function (a, off, len) {
+    var o = off === undefined ? 0 : Number(off);
+    var h = hidOf(a);
+    if (h) {
+      var tl = (a.length !== undefined) ? Number(a.length) : 0;
+      var n = len === undefined ? tl - o : Number(len);
+      jc('fileWriteBytes', { p: this._p, append: this._opened, hid: h, off: o, len: n });
+      this._opened = true;
+      return;
+    }
+    if (typeof a === 'number') {
+      jc('fileWriteBytes', { p: this._p, append: this._opened, data: [a & 0xff], off: 0, len: 1 });
+      this._opened = true;
+      return;
+    }
+    var arr = asBytes(a);
+    var n2 = len === undefined ? arr.length - o : Number(len);
+    if (n2 < 0) n2 = 0;
+    if (n2 > 0) jc('fileWriteBytes', { p: this._p, append: this._opened, data: arr.slice(o, o + n2), off: 0, len: n2 });
+    else if (!this._opened) jc('fileWriteBytes', { p: this._p, append: false, data: [], off: 0, len: 0 });
+    this._opened = true;
+  };
+  JFileOutputStream.prototype.flush = function () {};
+  JFileOutputStream.prototype.close = function () {};
+
+  var JFiles = {
+    readAllBytes: function (p) { return jc('fileReadBytes', { p: pathOf(p) }); },
+    write: function (p, buf) {
+      var h = hidOf(buf);
+      if (h) return jc('fileWriteBytes', { p: pathOf(p), append: false, hid: h, off: 0, len: Number(buf.length) || 0 });
+      var a = asBytes(buf);
+      return jc('fileWriteBytes', { p: pathOf(p), append: false, data: a, off: 0, len: a.length });
+    },
+    copy: function (a, b) { jc('fileCopy', { p: pathOf(a), to: pathOf(b) }); return pathOf(b); },
+    exists: function (p) { return !!jc('fileStat', { p: pathOf(p) }).exists; },
+    delete: function (p) { return !!jc('fileDelete', { p: pathOf(p) }); }
+  };
+  var JPaths = {
+    get: function () {
+      var parts = [];
+      for (var i = 0; i < arguments.length; i++) {
+        var v = arguments[i];
+        parts.push(v && v._path !== undefined ? String(v._path) : String(v));
+      }
+      var joined = parts.join('/');
+      return { _path: joined, toString: function () { return joined; } };
+    }
+  };
 
   var J = {
     lang: {
@@ -363,17 +571,53 @@
       StringBuilder: JStringBuilder,
       System: {
         arraycopy: function (src, sp, dst, dp, len) {
-          for (var i = 0; i < len; i++) dst[dp + i] = src[sp + i];
-        }
+          var s = Number(sp) || 0, d = Number(dp) || 0, l = Number(len) || 0;
+          var dh = hidOf(dst);
+          if (dh) {
+            var sh = hidOf(src);
+            if (sh) return jc('arrayCopy', { sHid: sh, sp: s, dHid: dh, dp: d, len: l });
+            return jc('arrayCopy', { sArr: asBytes(src), sp: s, dHid: dh, dp: d, len: l });
+          }
+          var srcHid = hidOf(src);
+          if (srcHid) {
+            var seg = jc('bytesToList', { hid: srcHid, off: s, len: l });
+            for (var k = 0; k < seg.length; k++) dst[d + k] = seg[k];
+            return;
+          }
+          for (var i = 0; i < l; i++) dst[d + i] = src[s + i];
+        },
+        currentTimeMillis: function () { return Date.now(); },
+        nanoTime: function () { return Date.now() * 1000000; },
+        gc: function () {}
       },
-      Thread: { sleep: function (ms) { /* 沙箱单线程，禁止阻塞 */ } },
+      Thread: JThread,
       reflect: {
         Array: {
           newInstance: function (type, n) {
-            if (type !== BYTE_TYPE) throw new Error('unsupported array type');
-            var a = new Array(Math.max(0, Math.min(1 << 20, Number(n) || 0)));
-            for (var i = 0; i < a.length; i++) a[i] = 0;
-            return a;
+            if (n && typeof n === 'object' && n.length !== undefined) {
+              // 多维数组：返回由外层维度递归构造的数组
+              var dims = [], i0;
+              for (i0 = 0; i0 < n.length; i0++) dims.push(Number(n[i0]) || 0);
+              function build(dep) {
+                var out = new Array(Math.max(0, dims[dep] || 0));
+                for (var q = 0; q < out.length; q++) out[q] = dep + 1 < dims.length ? build(dep + 1) : null;
+                return out;
+              }
+              return build(0);
+            }
+            var len = Math.max(0, Math.min(160 * 1024 * 1024, Number(n) || 0));
+            if (type === BYTE_TYPE) return jc('bytesAlloc', { n: len });
+            if (type === '__hiker_int__' || type === JInteger || type === Number) {
+              var a = new Array(len);
+              for (var i = 0; i < len; i++) a[i] = 0;
+              return a;
+            }
+            if (type === JString || type === String) {
+              var sa = new Array(len);
+              for (var j = 0; j < len; j++) sa[j] = null;
+              return sa;
+            }
+            throw new Error('unsupported array type');
           }
         }
       },
@@ -381,7 +625,9 @@
     },
     io: {
       ByteArrayInputStream: JByteArrayInputStream,
-      ByteArrayOutputStream: JByteArrayOutputStream
+      ByteArrayOutputStream: JByteArrayOutputStream,
+      File: JFileOf,
+      FileOutputStream: JFileOutputStream
     },
     util: {
       Base64: JBase64,
@@ -411,11 +657,30 @@
             + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
         }
       },
-      zip: { GZIPInputStream: JGzipInputStream }
+      zip: { GZIPInputStream: JGzipInputStream, GZIPOutputStream: JGzipOutputStream },
+      concurrent: {
+        CountDownLatch: function (n) {
+          this._n = Number(n) || 0;
+        },
+        TimeUnit: { SECONDS: 'SECONDS', MILLISECONDS: 'MILLISECONDS' }
+      }
     },
     net: { URL: JURL, HttpURLConnection: JHttpURLConnection },
     nio: {
       ByteBuffer: JByteBuffer,
+      IntBuffer: {
+        allocate: function (n) {
+          var len = Math.max(0, Math.min(1 << 22, Number(n) || 0));
+          var arr = new Array(len);
+          for (var i = 0; i < len; i++) arr[i] = 0;
+          return { array: function () { return arr; }, get: function (i) { return arr[i]; }, put: function (i, v) { arr[i] = v; } };
+        }
+      },
+      file: {
+        Files: JFiles,
+        Paths: JPaths,
+        StandardCopyOption: { REPLACE_EXISTING: 'REPLACE_EXISTING', COPY_ATTRIBUTES: 'COPY_ATTRIBUTES' }
+      },
       ByteOrder: { BIG_ENDIAN: { _order: 'BIG_ENDIAN' }, LITTLE_ENDIAN: { _order: 'LITTLE_ENDIAN' } },
       charset: { StandardCharsets: { UTF_8: 'UTF-8' } }
     },
@@ -483,6 +748,7 @@
       }
     }
   };
+  JInteger.TYPE = '__hiker_int__';
   var Q = {
     crypto: {
       DECRYPT_MODE: 2,
@@ -516,22 +782,90 @@
         ENCRYPT_MODE: 1,
         getInstance: function (alg) {
           var a = String(alg || '');
-          var mode = 0, key = null, spec = null;
+          var h = Number(jc('cipherNew', { alg: a })) || 0;
+          var mode = 0, key = null, spec = null, inited = false;
+          function keyArg() {
+            if (key && key.__pubDer !== undefined) return { pubDerHex: key.__pubDer };
+            if (key && key._pubDer !== undefined) return { pubDerHex: key._pubDer };
+            if (key && key._rsaPub !== undefined) return { pub: asBytes(key._rsaPub) };
+            var kb = null;
+            if (key && key._key !== undefined) kb = key._key;
+            else if (key && key.__secret !== undefined) kb = key.__secret;
+            else if (key && key.length !== undefined) kb = key;
+            if (kb === null) throw new Error('Cipher 密钥未设置');
+            var kh = hidOf(kb);
+            if (kh) return { keyHid: kh };
+            return { key: asBytes(kb) };
+          }
+          function specArgs() {
+            var out = {};
+            if (!spec) return out;
+            var iv = spec.__iv !== undefined ? spec.__iv : spec.iv;
+            if (iv !== undefined && iv !== null) {
+              var ih = hidOf(iv);
+              if (ih) out.ivHid = ih; else out.iv = asBytes(iv);
+            }
+            var tl = spec.__tagLen !== undefined ? spec.__tagLen : spec.tagLen;
+            if (tl !== undefined && tl !== null) out.tagLen = Number(tl);
+            return out;
+          }
+          function doInit() {
+            var p = keyArg();
+            p.h = h;
+            p.mode = mode;
+            var sa = specArgs();
+            for (var k in sa) if (Object.prototype.hasOwnProperty.call(sa, k)) p[k] = sa[k];
+            jc('cipherInit', p);
+            inited = true;
+          }
           return {
-            init: function (m, ks, sp) { mode = Number(m); key = ks; spec = sp; },
-            doFinal: function (bytes) {
-              var p = { alg: a, mode: mode, data: asBytes(bytes) };
-              if (key && key.__pubDer !== undefined) p.pubDerHex = key.__pubDer;
-              else if (key && key._pubDer !== undefined) p.pubDerHex = key._pubDer;
-              else if (key && key._rsaPub !== undefined) p.pub = asBytes(key._rsaPub);
-              else if (key && key._key !== undefined) p.key = asBytes(key._key);
-              else if (key && key.__secret !== undefined) p.key = asBytes(key.__secret);
-              else throw new Error('Cipher 密钥未设置');
-              var iv = spec && (spec.__iv !== undefined ? spec.__iv : spec.iv);
-              if (iv !== undefined && iv !== null) p.iv = asBytes(iv);
-              var tagLen = spec && (spec.__tagLen !== undefined ? spec.__tagLen : spec.tagLen);
-              if (tagLen !== undefined && tagLen !== null) p.tagLen = Number(tagLen);
-              return jc('cipher', p);
+            init: function (m, ks, sp) {
+              mode = Number(m);
+              key = ks;
+              spec = sp === undefined ? null : sp;
+              doInit();
+            },
+            update: function () {
+              if (!inited) doInit();
+              if (arguments.length >= 5) {
+                var ih = hidOf(arguments[0]), oh = hidOf(arguments[3]);
+                if (ih && oh) {
+                  return Number(jc('cipherUpdate5', {
+                    h: h, inHid: ih, inOff: Number(arguments[1]), len: Number(arguments[2]),
+                    outHid: oh, outOff: Number(arguments[4])
+                  }));
+                }
+                var src0 = asBytes(arguments[0]), o0 = Number(arguments[1]), l0 = Number(arguments[2]);
+                var res0 = jc('cipherFinal', { h: h, data: src0.slice(o0, o0 + l0) });
+                for (var q = 0; q < res0.length; q++) arguments[3][Number(arguments[4]) + q] = res0[q];
+                return res0.length;
+              }
+              if (arguments.length === 1) {
+                var ah = hidOf(arguments[0]);
+                return ah ? jc('cipherFinal', { h: h, data: [], hid: ah }) : jc('cipherFinal', { h: h, data: asBytes(arguments[0]) });
+              }
+              return null;
+            },
+            doFinal: function () {
+              if (!inited) doInit();
+              if (arguments.length >= 5) {
+                var ih = hidOf(arguments[0]), oh = hidOf(arguments[3]);
+                if (ih && oh) {
+                  return Number(jc('cipherFinal5', {
+                    h: h, inHid: ih, inOff: Number(arguments[1]), len: Number(arguments[2]),
+                    outHid: oh, outOff: Number(arguments[4])
+                  }));
+                }
+                var src0 = asBytes(arguments[0]), o0 = Number(arguments[1]), l0 = Number(arguments[2]);
+                var res0 = jc('cipherFinal', { h: h, data: src0.slice(o0, o0 + l0) });
+                for (var q = 0; q < res0.length; q++) arguments[3][Number(arguments[4]) + q] = res0[q];
+                return res0.length;
+              }
+              var data = arguments.length >= 1 ? arguments[0] : [];
+              var dh = hidOf(data);
+              if (dh) return jc('cipherFinal', { h: h, data: [], hid: dh });
+              if (data && data._b !== undefined) return jc('cipherFinal', { h: h, data: asBytes(data._b) });
+              return jc('cipherFinal', { h: h, data: asBytes(data) });
             }
           };
         }
@@ -543,7 +877,10 @@
       }
     }
   };
-  var A = { util: { Base64: JBase64 } };
+  var A = {
+    util: { Base64: JBase64 },
+    os: { Build: { VERSION: { SDK_INT: 34 }, VERSION_CODES: { LOLLIPOP: 21, M: 23, N: 24, O: 26, P: 28, Q: 29, R: 30 } } }
+  };
   return { java: J, javax: Q, android: A };
   }
   this.__hikerJavaCompat = __hikerJavaCompat;

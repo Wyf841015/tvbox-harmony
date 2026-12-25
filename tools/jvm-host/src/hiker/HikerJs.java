@@ -72,6 +72,12 @@ public final class HikerJs {
         if (value == null) return null;
         if (value instanceof String || value instanceof Boolean) return value;
         if (value instanceof Number) return Double.valueOf(((Number) value).doubleValue());
+        if (value instanceof HikerJavaCompat.JsBytes) {
+            HikerJavaCompat.JsBytes bytes = (HikerJavaCompat.JsBytes) value;
+            bytes.setParentScope(scope);
+            bytes.setPrototype(ScriptableObject.getObjectPrototype(scope));
+            return bytes;
+        }
         if (value instanceof Map) {
             NativeObject obj = new NativeObject();
             obj.setParentScope(scope);

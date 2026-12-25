@@ -293,6 +293,8 @@ public final class HikerRuleParser {
         public String preRule = "";
         public String lastChapterRule = "";
         public String title = "";
+        /** 子页地址的 percent-decode 形式（供规则运行时 MY_URL 使用；url 保持原始 query 值不变） */
+        public String decodedUrl = "";
         /** C9: 页面路径/名称与原始页面 JSON（request("hiker://page/xxx") 返回） */
         public String path = "";
         public String name = "";
@@ -326,6 +328,7 @@ public final class HikerRuleParser {
         res.rule = page.rule;
         res.colType = page.type;
         res.url = params.containsKey("url") ? params.get("url") : pageUrl;
+        res.decodedUrl = params.containsKey("url") ? decodeQueryValue(params.get("url")) : pageUrl;
         res.preRule = model.getPreRule();
         res.lastChapterRule = model.getLastChapterRule();
         res.title = model.getTitle();
@@ -335,6 +338,16 @@ public final class HikerRuleParser {
         res.rawJson = page.obj == null ? "" : page.obj.toString();
         res.input = params.containsKey("input") ? params.get("input") : "";
         return res;
+    }
+
+    /** 还原 encodePageExtraId 的 query 值转义（percent-decode） */
+    private static String decodeQueryValue(String s) {
+        if (s == null || s.isEmpty() || s.indexOf('%') < 0) return s;
+        try {
+            return java.net.URLDecoder.decode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
     }
 
     // ---------- preRule / lastChapter ----------

@@ -42,6 +42,8 @@ import org.jsoup.parser.Parser;
 public final class HikerHandbook {
     private static final Gson GSON = new Gson();
     private static final int MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
+    /** 规则媒体缓存（hiker://files/_cache/*.mp4）流式落盘上限，防磁盘/内存滥用 */
+    private static final long MAX_CACHE_MEDIA_BYTES = 200L * 1024 * 1024;
 
     /** 手册 §03 / help_col_type.json 明确列出的全部 53 种显示样式 */
     public static final String[] COL_TYPES = {
@@ -165,6 +167,23 @@ public final class HikerHandbook {
     /** 手册 §55：下载文件到 hiker://files/ 虚拟路径（限制大小，防内存溢出） */
     public static String downloadFile(String url, String target, Map<String, Object> headers) {
         if (url == null || target == null || url.trim().isEmpty() || target.trim().isEmpty()) return "";
+        String t = target.trim();
+        // 规则媒体缓存（_cache/*.mp4）体积远超 hex 内存上限：流式写临时文件后原子提交，仅此受控路径放行
+        File media = HikerStore.resolveCacheMedia(t);
+        if (media != null) {
+            File dir = media.getParentFile();
+            if (dir == null) return "";
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return "";
+            File tmp = new File(dir, media.getName() + ".dl.tmp");
+            try {
+                long n = HikerHttp.fetchToFile(url.trim(), headers, tmp, MAX_CACHE_MEDIA_BYTES);
+                if (n > 0 && HikerStore.commitCacheMedia(t, tmp)) return HikerStore.getPath(t);
+            } catch (Exception ignored) {
+            } finally {
+                try { if (tmp.exists()) tmp.delete(); } catch (Exception ignored) {}
+            }
+            return "";
+        }
         Map<String, Object> op = headers == null ? new LinkedHashMap<String, Object>() : new LinkedHashMap<String, Object>(headers);
         op.put("toHex", Boolean.TRUE);
         String hex = HikerHttp.fetch(url.trim(), op);

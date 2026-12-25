@@ -2,12 +2,19 @@ package hiker;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Iterator;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -25,6 +32,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
@@ -33,6 +41,11 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.HttpsURLConnection;
+
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.Scriptable;
+import org.mozilla.javascript.ScriptableObject;
+import org.mozilla.javascript.Undefined;
 
 /**
  * 受限 Java API 兼容层（D3 安全沙箱）：
@@ -46,6 +59,193 @@ public final class HikerJavaCompat {
     private static final int MAX_KEYS = 64;
     private static final SecureRandom RNG = new SecureRandom();
     private static final Map<String, PrivateKey> EC_PRIVATES = new ConcurrentHashMap<String, PrivateKey>();
+
+    // 受控大字节缓冲句柄（脚本只持有外观对象，不暴露 Java 数组）
+    private static final int MAX_HANDLES = 8192;
+    private static final long MAX_HANDLE_BYTES = 192L * 1024 * 1024;
+    private static final int MAX_STREAM_BYTES = 160 * 1024 * 1024;
+    private static final int SMALL_BYTES = 2048;
+    private static final Map<Integer, byte[]> HANDLES = new LinkedHashMap<Integer, byte[]>();
+    private static long HANDLE_BYTES = 0;
+    private static int NEXT_HANDLE = 1;
+    private static final Map<Integer, Cipher> CIPHERS = new LinkedHashMap<Integer, Cipher>();
+    private static int NEXT_CIPHER = 1;
+    private static final Map<Integer, StreamHandle> STREAMS = new LinkedHashMap<Integer, StreamHandle>();
+    private static int NEXT_STREAM = 1;
+    private static final Map<Integer, ByteArrayOutputStream> BOS = new LinkedHashMap<Integer, ByteArrayOutputStream>();
+    private static int NEXT_BOS = 1;
+
+    private static final class StreamHandle {
+        HttpURLConnection conn;
+        InputStream in;
+        int status;
+        Map<String, Object> headers;
+        long total;
+    }
+
+    /** 大字节数组的 JS 外观：支持 length / 下标读写，不暴露任何 Java 对象 */
+    public static final class JsBytes extends ScriptableObject {
+        private static final long serialVersionUID = 1L;
+        int handleId;
+        byte[] data;
+
+        JsBytes() {}
+
+        JsBytes(int id, byte[] d) { handleId = id; data = d; }
+
+        @Override public String getClassName() { return "HikerBytes"; }
+
+        @Override public Object get(String name, Scriptable start) {
+            if ("length".equals(name)) return Integer.valueOf(data.length);
+            if ("__hbytes".equals(name)) return Boolean.TRUE;
+            if ("__id".equals(name)) return Integer.valueOf(handleId);
+            return super.get(name, start);
+        }
+
+        @Override public Object get(int index, Scriptable start) {
+            if (index < 0 || index >= data.length) return Undefined.instance;
+            return Double.valueOf(data[index]);
+        }
+
+        @Override public Object getDefaultValue(Class<?> typeHint) {
+            if (typeHint == String.class) return "[object HikerBytes]";
+            return super.getDefaultValue(typeHint);
+        }
+
+        @Override public boolean has(String name, Scriptable start) {
+            if ("length".equals(name) || "__hbytes".equals(name) || "__id".equals(name)) return true;
+            return super.has(name, start);
+        }
+
+        @Override public boolean has(int index, Scriptable start) {
+            return index >= 0 && index < data.length;
+        }
+
+        @Override public void put(String name, Scriptable start, Object value) {
+            // 只读元信息，不写
+        }
+
+        @Override public void put(int index, Scriptable start, Object value) {
+            if (index < 0 || index >= data.length || value == null || value instanceof Undefined) return;
+            double d = value instanceof Number ? ((Number) value).doubleValue() : Context.toNumber(value);
+            data[index] = (byte) ((int) d);
+        }
+
+        @Override public Object[] getIds() { return new Object[0]; }
+
+        @Override public String toString() { return "[object HikerBytes]"; }
+    }
+
+    private static synchronized int registerHandle(byte[] data) {
+        int id = NEXT_HANDLE++;
+        HANDLES.put(Integer.valueOf(id), data);
+        HANDLE_BYTES += data.length;
+        Iterator<Map.Entry<Integer, byte[]>> it = HANDLES.entrySet().iterator();
+        while (it.hasNext() && (HANDLES.size() > MAX_HANDLES || HANDLE_BYTES > MAX_HANDLE_BYTES)) {
+            Map.Entry<Integer, byte[]> e = it.next();
+            if (e.getKey().intValue() == id) continue;
+            HANDLE_BYTES -= e.getValue().length;
+            it.remove();
+        }
+        return id;
+    }
+
+    private static synchronized byte[] handle(int id) {
+        byte[] b = HANDLES.get(Integer.valueOf(id));
+        if (b == null) throw new IllegalArgumentException("字节缓冲已释放");
+        return b;
+    }
+
+    private static byte[] bytesArg(Map<String, Object> p, String hidKey, String dataKey) {
+        int hid = intOf(p.get(hidKey), 0);
+        if (hid > 0) return handle(hid);
+        return jsBytes(p.get(dataKey));
+    }
+
+    private static StreamHandle stream(int id) {
+        synchronized (STREAMS) {
+            StreamHandle sh = STREAMS.get(Integer.valueOf(id));
+            if (sh == null) throw new IllegalArgumentException("网络流已关闭");
+            return sh;
+        }
+    }
+
+    private static Cipher cipherOf(int id) {
+        synchronized (CIPHERS) {
+            Cipher c = CIPHERS.get(Integer.valueOf(id));
+            if (c == null) throw new IllegalArgumentException("Cipher 未创建");
+            return c;
+        }
+    }
+
+    private static ByteArrayOutputStream bosOf(int id) {
+        synchronized (BOS) {
+            ByteArrayOutputStream b = BOS.get(Integer.valueOf(id));
+            if (b == null) throw new IllegalArgumentException("输出流未创建");
+            return b;
+        }
+    }
+
+    private static String mapCipherAlg(String alg) {
+        String upper = alg == null ? "" : alg.trim().toUpperCase(Locale.ROOT);
+        if (upper.startsWith("AES/")) {
+            if (upper.contains("/CTR")) return "AES/CTR/NoPadding";
+            if (upper.contains("/GCM")) return "AES/GCM/NoPadding";
+            if (upper.contains("/CBC")) return upper.contains("NOPADDING") ? "AES/CBC/NoPadding" : "AES/CBC/PKCS5Padding";
+            if (upper.contains("/ECB")) return upper.contains("NOPADDING") ? "AES/ECB/NoPadding" : "AES/ECB/PKCS5Padding";
+            throw new IllegalArgumentException("不支持的 AES 模式: " + alg);
+        }
+        if (upper.startsWith("RSA")) {
+            return upper.contains("OAEP") ? "RSA/ECB/OAEPWithSHA-1AndMGF1Padding" : "RSA/ECB/PKCS1Padding";
+        }
+        throw new IllegalArgumentException("不支持的 Cipher 算法: " + alg);
+    }
+
+    private static boolean within(File root, File target) {
+        String r = root.getPath();
+        String t = target.getPath();
+        return t.equals(r) || t.startsWith(r + File.separator);
+    }
+
+    private static File allowedFile(String p) {
+        String s = p == null ? "" : p.trim();
+        if (s.isEmpty()) throw new IllegalArgumentException("非法文件路径");
+        File target;
+        if (s.startsWith("hiker://files/")) {
+            target = HikerStore.resolvePublic(s);
+            if (target == null) throw new IllegalArgumentException("路径越界");
+        } else if (s.startsWith("file://")) {
+            target = new File(s.substring("file://".length()));
+        } else {
+            target = new File(s);
+        }
+        File canon;
+        try {
+            canon = target.getCanonicalFile();
+        } catch (Exception e) {
+            throw new IllegalArgumentException("路径非法");
+        }
+        File filesRoot, tmpRoot;
+        try {
+            filesRoot = HikerStore.getFilesDir().getCanonicalFile();
+            tmpRoot = new File(HikerStore.getRootDir(), "tmp").getCanonicalFile();
+        } catch (Exception e) {
+            throw new IllegalArgumentException("根目录不可用");
+        }
+        if (within(filesRoot, canon) || within(tmpRoot, canon)) return canon;
+        throw new IllegalArgumentException("文件路径不在允许目录内");
+    }
+
+    private static String relPath(Object o) {
+        if (o == null) return "";
+        if (o instanceof Map) {
+            Object p = ((Map<?, ?>) o).get("_p");
+            if (p != null) return String.valueOf(p);
+            Object p2 = ((Map<?, ?>) o).get("path");
+            if (p2 != null) return String.valueOf(p2);
+        }
+        return String.valueOf(o);
+    }
 
     private HikerJavaCompat() {}
 
@@ -108,23 +308,20 @@ public final class HikerJavaCompat {
                         return bytesToJs(cipher.doFinal(data));
                     }
                     if (upper.startsWith("AES")) {
-                        String jceAlg;
-                        if (upper.contains("GCM")) jceAlg = "AES/GCM/NoPadding";
-                        else if (upper.contains("CBC")) jceAlg = "AES/CBC/PKCS5Padding";
-                        else if (upper.contains("ECB")) jceAlg = "AES/ECB/PKCS5Padding";
-                        else throw new IllegalArgumentException("不支持的 AES 模式: " + alg);
-                        byte[] key = jsBytes(p.get("key"));
+                        String jceAlg = mapCipherAlg(alg);
+                        byte[] key = bytesArg(p, "keyHid", "key");
                         if (key.length != 16 && key.length != 24 && key.length != 32) {
                             throw new IllegalArgumentException("AES 密钥长度错误");
                         }
-                        byte[] iv = jsBytes(p.get("iv"));
+                        byte[] iv = p.get("ivHid") != null && intOf(p.get("ivHid"), 0) > 0
+                            ? handle(intOf(p.get("ivHid"), 0)) : jsBytes(p.get("iv"));
                         Cipher cipher = Cipher.getInstance(jceAlg);
                         if (jceAlg.contains("GCM")) {
                             if (iv.length != 12) throw new IllegalArgumentException("AES-GCM IV 长度错误");
                             cipher.init(cmode, new SecretKeySpec(key, "AES"),
                                 new GCMParameterSpec(intOf(p.get("tagLen"), 128), iv));
-                        } else if (jceAlg.contains("CBC")) {
-                            if (iv.length != 16) throw new IllegalArgumentException("AES-CBC IV 长度错误");
+                        } else if (jceAlg.contains("CBC") || jceAlg.contains("CTR")) {
+                            if (iv.length != 16) throw new IllegalArgumentException("AES-CBC/CTR IV 长度错误");
                             cipher.init(cmode, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
                         } else {
                             cipher.init(cmode, new SecretKeySpec(key, "AES"));
@@ -321,6 +518,361 @@ public final class HikerJavaCompat {
                     }
                     throw new IllegalArgumentException("不支持的 BigInteger 模式");
                 }
+                // ---------------- 受控大字节缓冲 / 流 / 文件 / 有状态 Cipher ----------------
+                case "bytesAlloc": {
+                    int n = intOf(p.get("n"), 0);
+                    if (n < 0 || n > MAX_STREAM_BYTES) throw new IllegalArgumentException("字节长度非法");
+                    return bytesToJs(new byte[n]);
+                }
+                case "bytesToList": {
+                    byte[] data = bytesArg(p, "hid", "data");
+                    int off = intOf(p.get("off"), 0);
+                    int len = intOf(p.get("len"), data.length - off);
+                    if (off < 0 || len < 0 || off + len > data.length) throw new IllegalArgumentException("范围非法");
+                    List<Integer> out = new ArrayList<Integer>(len);
+                    for (int i = 0; i < len; i++) out.add(Integer.valueOf(data[off + i]));
+                    return out;
+                }
+                case "arrayCopy": {
+                    byte[] dst = handle(intOf(p.get("dHid"), 0));
+                    byte[] src = intOf(p.get("sHid"), 0) > 0 ? handle(intOf(p.get("sHid"), 0)) : jsBytes(p.get("sArr"));
+                    int sp = intOf(p.get("sp"), 0), dp = intOf(p.get("dp"), 0), len = intOf(p.get("len"), 0);
+                    if (sp < 0 || dp < 0 || len < 0 || sp + len > src.length || dp + len > dst.length) {
+                        throw new IllegalArgumentException("arraycopy 越界");
+                    }
+                    System.arraycopy(src, sp, dst, dp, len);
+                    return null;
+                }
+                case "cipherNew": {
+                    String jceAlg = mapCipherAlg(str(p.get("alg")));
+                    Cipher cipher = Cipher.getInstance(jceAlg);
+                    int id;
+                    synchronized (CIPHERS) {
+                        id = NEXT_CIPHER++;
+                        CIPHERS.put(Integer.valueOf(id), cipher);
+                        Iterator<Map.Entry<Integer, Cipher>> it = CIPHERS.entrySet().iterator();
+                        while (CIPHERS.size() > 32 && it.hasNext()) {
+                            if (it.next().getKey().intValue() == id) continue;
+                            it.remove();
+                        }
+                    }
+                    return Integer.valueOf(id);
+                }
+                case "cipherInit": {
+                    Cipher cipher = cipherOf(intOf(p.get("h"), 0));
+                    int mode = intOf(p.get("mode"), Cipher.DECRYPT_MODE) == Cipher.ENCRYPT_MODE
+                        ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE;
+                    String upperAlg = cipher.getAlgorithm().toUpperCase(Locale.ROOT);
+                    if (upperAlg.contains("RSA")) {
+                        byte[] der = jsBytes(p.get("pub"));
+                        if (der.length == 0) der = hexBytes(str(p.get("pubDerHex")));
+                        if (der.length == 0) throw new IllegalArgumentException("RSA 公钥为空");
+                        PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
+                        cipher.init(mode, pub);
+                        return Boolean.TRUE;
+                    }
+                    byte[] key = bytesArg(p, "keyHid", "key");
+                    if (key.length != 16 && key.length != 24 && key.length != 32) {
+                        throw new IllegalArgumentException("AES 密钥长度错误");
+                    }
+                    SecretKeySpec ks = new SecretKeySpec(key, "AES");
+                    byte[] iv = p.get("iv") != null || (p.get("ivHid") != null && intOf(p.get("ivHid"), 0) > 0)
+                        ? bytesArg(p, "ivHid", "iv") : null;
+                    if (upperAlg.contains("GCM")) {
+                        if (iv == null || iv.length != 12) throw new IllegalArgumentException("AES-GCM IV 长度错误");
+                        cipher.init(mode, ks, new GCMParameterSpec(intOf(p.get("tagLen"), 128), iv));
+                    } else if (upperAlg.contains("CBC") || upperAlg.contains("CTR")) {
+                        if (iv == null || iv.length != 16) throw new IllegalArgumentException("AES-CBC/CTR IV 长度错误");
+                        cipher.init(mode, ks, new IvParameterSpec(iv));
+                    } else {
+                        cipher.init(mode, ks);
+                    }
+                    return Boolean.TRUE;
+                }
+                case "cipherUpdate5": {
+                    Cipher cipher = cipherOf(intOf(p.get("h"), 0));
+                    byte[] in = handle(intOf(p.get("inHid"), 0));
+                    byte[] out = handle(intOf(p.get("outHid"), 0));
+                    int inOff = intOf(p.get("inOff"), 0), len = intOf(p.get("len"), 0), outOff = intOf(p.get("outOff"), 0);
+                    if (inOff < 0 || len < 0 || outOff < 0 || inOff + len > in.length) {
+                        throw new IllegalArgumentException("update 范围非法");
+                    }
+                    byte[] seg = Arrays.copyOfRange(in, inOff, inOff + len);
+                    byte[] res = cipher.update(seg);
+                    int n = res == null ? 0 : res.length;
+                    if (n > 0) {
+                        if (outOff + n > out.length) throw new IllegalArgumentException("update 输出越界");
+                        System.arraycopy(res, 0, out, outOff, n);
+                    }
+                    return Integer.valueOf(n);
+                }
+                case "cipherFinal5": {
+                    Cipher cipher = cipherOf(intOf(p.get("h"), 0));
+                    byte[] in = handle(intOf(p.get("inHid"), 0));
+                    byte[] out = handle(intOf(p.get("outHid"), 0));
+                    int inOff = intOf(p.get("inOff"), 0), len = intOf(p.get("len"), 0), outOff = intOf(p.get("outOff"), 0);
+                    if (inOff < 0 || len < 0 || outOff < 0 || inOff + len > in.length) {
+                        throw new IllegalArgumentException("doFinal 范围非法");
+                    }
+                    byte[] seg = Arrays.copyOfRange(in, inOff, inOff + len);
+                    byte[] res = cipher.doFinal(seg);
+                    int n = res == null ? 0 : res.length;
+                    if (n > 0) {
+                        if (outOff + n > out.length) throw new IllegalArgumentException("doFinal 输出越界");
+                        System.arraycopy(res, 0, out, outOff, n);
+                    }
+                    return Integer.valueOf(n);
+                }
+                case "cipherFinal": {
+                    Cipher cipher = cipherOf(intOf(p.get("h"), 0));
+                    byte[] data = bytesArg(p, "hid", "data");
+                    return bytesToJs(cipher.doFinal(data));
+                }
+                case "streamOpen": {
+                    String url = str(p.get("url"));
+                    String lower = url.toLowerCase(Locale.ROOT);
+                    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                        throw new IllegalArgumentException("仅允许 http/https 网络请求");
+                    }
+                    String method = str(p.get("method"));
+                    if (method.isEmpty()) method = "GET";
+                    method = method.toUpperCase(Locale.ROOT);
+                    int connectMs = Math.max(1000, Math.min(30000, intOf(p.get("connectTimeout"), 15000)));
+                    int readMs = Math.max(1000, Math.min(180000, intOf(p.get("readTimeout"), 30000)));
+                    HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                    try {
+                        if (conn instanceof HttpsURLConnection) {
+                            ((HttpsURLConnection) conn).setSSLSocketFactory(HikerHttp.trustedSocketFactory());
+                        }
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setConnectTimeout(connectMs);
+                        conn.setReadTimeout(readMs);
+                        conn.setRequestMethod(method);
+                        if (p.get("headers") instanceof Map) {
+                            for (Map.Entry<?, ?> e : ((Map<?, ?>) p.get("headers")).entrySet()) {
+                                if (e.getKey() != null && e.getValue() != null) {
+                                    conn.setRequestProperty(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                                }
+                            }
+                        }
+                        byte[] body = p.get("body") != null || intOf(p.get("bodyHid"), 0) > 0
+                            ? bytesArg(p, "bodyHid", "body") : null;
+                        if (body != null && body.length > 0) {
+                            conn.setDoOutput(true);
+                            try (OutputStream os = conn.getOutputStream()) {
+                                os.write(body);
+                            }
+                        }
+                        int status = conn.getResponseCode();
+                        InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                        if (in == null) in = new ByteArrayInputStream(new byte[0]);
+                        Map<String, Object> headers = new LinkedHashMap<String, Object>();
+                        Map<String, java.util.List<String>> raw = conn.getHeaderFields();
+                        if (raw != null) {
+                            for (Map.Entry<String, java.util.List<String>> e : raw.entrySet()) {
+                                if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
+                                headers.put(e.getKey(), String.valueOf(e.getValue().get(0)));
+                            }
+                        }
+                        StreamHandle sh = new StreamHandle();
+                        sh.conn = conn;
+                        sh.in = in;
+                        sh.status = status;
+                        sh.headers = headers;
+                        sh.total = 0;
+                        int sid;
+                        synchronized (STREAMS) {
+                            sid = NEXT_STREAM++;
+                            STREAMS.put(Integer.valueOf(sid), sh);
+                            Iterator<Map.Entry<Integer, StreamHandle>> it = STREAMS.entrySet().iterator();
+                            while (STREAMS.size() > 16 && it.hasNext()) {
+                                Map.Entry<Integer, StreamHandle> e = it.next();
+                                if (e.getKey().intValue() == sid) continue;
+                                try { e.getValue().in.close(); } catch (Exception ignored) {}
+                                try { e.getValue().conn.disconnect(); } catch (Exception ignored) {}
+                                it.remove();
+                            }
+                        }
+                        Map<String, Object> out = new LinkedHashMap<String, Object>();
+                        out.put("sid", Integer.valueOf(sid));
+                        out.put("status", Integer.valueOf(status));
+                        out.put("headers", headers);
+                        return out;
+                    } catch (Exception e) {
+                        try { conn.disconnect(); } catch (Exception ignored) {}
+                        throw e;
+                    }
+                }
+                case "streamRead": {
+                    StreamHandle sh = stream(intOf(p.get("sid"), 0));
+                    byte[] buf = handle(intOf(p.get("hid"), 0));
+                    int off = intOf(p.get("off"), 0), len = intOf(p.get("len"), 0);
+                    if (off < 0 || len < 0 || off + len > buf.length) throw new IllegalArgumentException("读取范围非法");
+                    if (len == 0) return Integer.valueOf(0);
+                    int n = sh.in.read(buf, off, len);
+                    if (n > 0) {
+                        sh.total += n;
+                        if (sh.total > MAX_STREAM_BYTES) throw new IOException("下载超过大小上限");
+                    }
+                    return Integer.valueOf(n);
+                }
+                case "streamReadByte": {
+                    StreamHandle sh = stream(intOf(p.get("sid"), 0));
+                    return Integer.valueOf(sh.in.read());
+                }
+                case "streamReadSome": {
+                    StreamHandle sh = stream(intOf(p.get("sid"), 0));
+                    int max = Math.max(1, Math.min(8192, intOf(p.get("max"), 1024)));
+                    byte[] buf = new byte[max];
+                    int n = sh.in.read(buf);
+                    if (n < 0) return null;
+                    if (n > 0) {
+                        sh.total += n;
+                        if (sh.total > MAX_STREAM_BYTES) throw new IOException("下载超过大小上限");
+                    }
+                    return bytesToList(buf, n);
+                }
+                case "streamClose": {
+                    int sid = intOf(p.get("sid"), 0);
+                    StreamHandle sh;
+                    synchronized (STREAMS) { sh = STREAMS.remove(Integer.valueOf(sid)); }
+                    if (sh != null) {
+                        try { sh.in.close(); } catch (Exception ignored) {}
+                        try { sh.conn.disconnect(); } catch (Exception ignored) {}
+                    }
+                    return null;
+                }
+                case "bosNew": {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    int bid;
+                    synchronized (BOS) {
+                        bid = NEXT_BOS++;
+                        BOS.put(Integer.valueOf(bid), bos);
+                        Iterator<Map.Entry<Integer, ByteArrayOutputStream>> it = BOS.entrySet().iterator();
+                        while (BOS.size() > 32 && it.hasNext()) {
+                            if (it.next().getKey().intValue() == bid) continue;
+                            it.remove();
+                        }
+                    }
+                    return Integer.valueOf(bid);
+                }
+                case "bosWrite": {
+                    ByteArrayOutputStream bos = bosOf(intOf(p.get("bid"), 0));
+                    byte[] src = bytesArg(p, "hid", "data");
+                    int off = intOf(p.get("off"), 0), len = intOf(p.get("len"), src.length - off);
+                    if (off < 0 || len < 0 || off + len > src.length) throw new IllegalArgumentException("写入范围非法");
+                    if ((long) bos.size() + len > MAX_STREAM_BYTES) throw new IOException("内存输出超限");
+                    bos.write(src, off, len);
+                    return Integer.valueOf(bos.size());
+                }
+                case "bosToBytes":
+                    return bytesToJs(bosOf(intOf(p.get("bid"), 0)).toByteArray());
+                case "bosSize":
+                    return Integer.valueOf(bosOf(intOf(p.get("bid"), 0)).size());
+                case "bosString":
+                    return new String(bosOf(intOf(p.get("bid"), 0)).toByteArray(), StandardCharsets.UTF_8);
+                case "gzipEncode": {
+                    byte[] raw = bytesArg(p, "hid", "data");
+                    if (raw.length > HikerHttp.MAX_RESPONSE_BYTES) throw new IllegalArgumentException("gzip 输入超限");
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    try (GZIPOutputStream gz = new GZIPOutputStream(bos)) {
+                        gz.write(raw);
+                    }
+                    return bytesToJs(bos.toByteArray());
+                }
+                case "base64UrlEncode":
+                    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytesArg(p, "bHid", "b"));
+                case "base64UrlDecode": {
+                    String s = str(p.get("s")).trim();
+                    return bytesToJs(Base64.getUrlDecoder().decode(s));
+                }
+                case "fileCheck":
+                    return allowedFile(str(p.get("p"))).getAbsolutePath();
+                case "fileTemp": {
+                    String prefix = str(p.get("prefix"));
+                    if (prefix.length() < 3) prefix = (prefix + "___").substring(0, 3);
+                    prefix = prefix.replaceAll("[^A-Za-z0-9_\\-]", "_");
+                    if (prefix.length() > 24) prefix = prefix.substring(0, 24);
+                    if (prefix.length() < 3) prefix = "tmp";
+                    String suffix = str(p.get("suffix"));
+                    if (!suffix.matches("\\.[A-Za-z0-9]{1,8}")) suffix = "";
+                    File dir = new File(HikerStore.getRootDir(), "tmp");
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("临时目录不可用");
+                    File dirCanon = dir.getCanonicalFile();
+                    File f = File.createTempFile(prefix, suffix, dirCanon);
+                    return f.getAbsolutePath();
+                }
+                case "fileStat": {
+                    File f = allowedFile(str(p.get("p")));
+                    Map<String, Object> out = new LinkedHashMap<String, Object>();
+                    out.put("exists", Boolean.valueOf(f.exists()));
+                    out.put("isFile", Boolean.valueOf(f.isFile()));
+                    out.put("isDirectory", Boolean.valueOf(f.isDirectory()));
+                    out.put("length", Long.valueOf(f.length()));
+                    long usable = 0;
+                    try { usable = f.getUsableSpace(); } catch (Exception ignored) {}
+                    out.put("usableSpace", Long.valueOf(usable));
+                    out.put("name", f.getName());
+                    out.put("absPath", f.getAbsolutePath());
+                    return out;
+                }
+                case "fileDelete": {
+                    File f = allowedFile(str(p.get("p")));
+                    try { return Boolean.valueOf(Files.deleteIfExists(f.toPath())); }
+                    catch (IOException e) { return Boolean.FALSE; }
+                }
+                case "fileMkdirs": {
+                    File f = allowedFile(str(p.get("p")));
+                    return Boolean.valueOf(f.isDirectory() || f.mkdirs());
+                }
+                case "fileList": {
+                    File f = allowedFile(str(p.get("p")));
+                    File[] arr = f.listFiles();
+                    List<String> out = new ArrayList<String>();
+                    if (arr != null) for (File c : arr) out.add(c.getAbsolutePath());
+                    return out;
+                }
+                case "fileRename": {
+                    File from = allowedFile(str(p.get("p")));
+                    File to = allowedFile(str(p.get("to")));
+                    boolean ok = from.renameTo(to);
+                    if (!ok) {
+                        try {
+                            File parent = to.getParentFile();
+                            if (parent != null && !parent.exists()) parent.mkdirs();
+                            Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            ok = true;
+                        } catch (Exception ignored) {}
+                    }
+                    return Boolean.valueOf(ok);
+                }
+                case "fileWriteBytes": {
+                    File f = allowedFile(str(p.get("p")));
+                    byte[] src = bytesArg(p, "hid", "data");
+                    int off = intOf(p.get("off"), 0), len = intOf(p.get("len"), src.length - off);
+                    if (off < 0 || len < 0 || off + len > src.length) throw new IllegalArgumentException("写入范围非法");
+                    boolean append = Boolean.TRUE.equals(p.get("append")) || "true".equalsIgnoreCase(str(p.get("append")));
+                    File parent = f.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(f, append)) {
+                        fos.write(src, off, len);
+                    }
+                    return Integer.valueOf(len);
+                }
+                case "fileReadBytes": {
+                    File f = allowedFile(str(p.get("p")));
+                    if (!f.isFile()) throw new IllegalArgumentException("文件不存在");
+                    if (f.length() > MAX_STREAM_BYTES) throw new IllegalArgumentException("文件过大");
+                    return bytesToJs(Files.readAllBytes(f.toPath()));
+                }
+                case "fileCopy": {
+                    File from = allowedFile(str(p.get("p")));
+                    File to = allowedFile(str(p.get("to")));
+                    File parent = to.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    return Boolean.TRUE;
+                }
                 default:
                     throw new IllegalArgumentException("不支持的兼容层操作: " + op);
             }
@@ -392,9 +944,18 @@ public final class HikerJavaCompat {
         return new String(out);
     }
 
-    private static List<Integer> bytesToJs(byte[] data) {
-        List<Integer> out = new ArrayList<Integer>(data.length);
-        for (byte b : data) out.add(Integer.valueOf(b));
+    private static Object bytesToJs(byte[] data) {
+        if (data == null) return null;
+        if (data.length > SMALL_BYTES) {
+            return new JsBytes(registerHandle(data), data);
+        }
+        return bytesToList(data, data.length);
+    }
+
+    private static List<Integer> bytesToList(byte[] data, int len) {
+        int n = Math.max(0, Math.min(data.length, len));
+        List<Integer> out = new ArrayList<Integer>(n);
+        for (int i = 0; i < n; i++) out.add(Integer.valueOf(data[i]));
         return out;
     }
 
