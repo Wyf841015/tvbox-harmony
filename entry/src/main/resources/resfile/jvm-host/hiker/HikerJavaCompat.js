@@ -251,6 +251,21 @@
   JOutputStream.prototype.flush = function () {};
   JOutputStream.prototype.close = function () {};
 
+  function httpReason(status) {
+    var reasons = {
+      200: 'OK', 201: 'Created', 204: 'No Content', 206: 'Partial Content',
+      301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified',
+      307: 'Temporary Redirect', 308: 'Permanent Redirect',
+      400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found',
+      405: 'Method Not Allowed', 408: 'Request Timeout', 409: 'Conflict',
+      410: 'Gone', 413: 'Payload Too Large', 415: 'Unsupported Media Type',
+      429: 'Too Many Requests', 500: 'Internal Server Error',
+      501: 'Not Implemented', 502: 'Bad Gateway', 503: 'Service Unavailable',
+      504: 'Gateway Timeout'
+    };
+    return reasons[Number(status)] || ('HTTP ' + status);
+  }
+
   function JHttpURLConnection(url) {
     this._url = String(url);
     this._method = 'GET';
@@ -302,16 +317,36 @@
   };
   JHttpURLConnection.prototype.getContentLengthLong = function () { return Number(this.getHeaderField('Content-Length')) || -1; };
   JHttpURLConnection.prototype.getContentType = function () { return this.getHeaderField('Content-Type'); };
-  JHttpURLConnection.prototype.getResponseMessage = function () { return String(this._status); };
+  /** 兼容 Java List<String> 的最小列表（支持 [i] / get(i) / size()） */
+  function JHeaderList(values) {
+    for (var i = 0; i < values.length; i++) this[i] = values[i];
+    this.length = values.length;
+  }
+  JHeaderList.prototype.get = function (i) { return this[Number(i)]; };
+  JHeaderList.prototype.size = function () { return this.length; };
+
+  JHttpURLConnection.prototype.getResponseMessage = function () { return httpReason(this._status); };
   JHttpURLConnection.prototype.getHeaderField = function (k) {
     this.getResponseCode();
-    var h = this._resp.headers || {}, lk = String(k || '').toLowerCase();
+    if (k == null) return httpReason(this._status) + ' (' + this._status + ')';
+    var h = this._resp.headers || {}, lk = String(k).toLowerCase();
     for (var key in h) if (String(key).toLowerCase() === lk) return String(h[key]);
     return null;
   };
   JHttpURLConnection.prototype.getHeaderFields = function () {
     this.getResponseCode();
-    return this._resp.headers || {};
+    // Java 契约：Map<String, List<String>>，null 键为状态行
+    var raw = this._resp.headers || {}, out = {};
+    out[null] = new JHeaderList([this.getHeaderField(null)]);
+    for (var key in raw) {
+      if (Object.prototype.hasOwnProperty.call(raw, key)) out[String(key).toLowerCase()] = new JHeaderList([String(raw[key])]);
+    }
+    out.get = function (k) {
+      if (k == null) return out[null];
+      var lk = String(k).toLowerCase();
+      return Object.prototype.hasOwnProperty.call(out, lk) ? out[lk] : null;
+    };
+    return out;
   };
   JHttpURLConnection.prototype.disconnect = function () {};
   var JURL = function (url) { this._url = String(url == null ? '' : url); };

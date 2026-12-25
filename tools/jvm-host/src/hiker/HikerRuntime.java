@@ -831,6 +831,7 @@ public class HikerRuntime {
         this.ticket = ticketFor(effectiveTitle);
         TICKET_TITLE.put(this.ticket, effectiveTitle);
         head.append("const MY_TICKET = ").append(HikerJs.jsString(ticket)).append(";\n");
+        head.append(HikerJs.jsVar("MY_TITLE", effectiveTitle));
         head.append(HikerJs.jsVar("MY_NAME", "海阔视界"));
         head.append(HikerJs.jsVar("MY_DIR", ""));
         head.append("var FROM_HISTORY = false;\n");
