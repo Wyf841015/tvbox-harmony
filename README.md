@@ -139,7 +139,7 @@
 ### 9. 网盘与播放器
 
 - 网盘：AList v3、WebDAV 目录浏览可直接播放；夸克、UC、阿里、百度、115、光鸭、我盘等网盘直链解析（统一由 `PlaybackUrlResolver` 识别 base64 JSON 播放令牌并按 `providerId` 换取真实 HTTP(S) 直链）；光鸭云盘、联通云盘分享直链解析；115 分享链接解析与 UC TV Token（手动配置 / 扫码获取 / 过期自动刷新，授权接口已切 HTTPS）；凭证统一在「Cookie 配置」维护；本地代理 `/pan?id=` 使用 128-bit 随机索引并校验来源，避免 Cookie 凭据被外部页面探测；
-- 网盘并发加速：新增 `PanBoostProxy`（127.0.0.1:9981，4 路 Range 并发预取 + 顺序输出缓存 + 首块前失败回退单连接），对支持 Range 的网盘 CDN 直链默认启用（「设置 → 数据 → 网盘 → 网盘并发加速」可关闭），夸克原画实测最高约 3.3 倍速；
+- 网盘并发加速：新增 `PanBoostProxy`（127.0.0.1:9981，4 路 Range 并发预取 + 顺序输出缓存 + 首块前失败回退单连接；上游 429/503/418 限流时全体冷却、并发减半并逐步恢复），对支持 Range 的网盘 CDN 直链默认启用（「设置 → 数据 → 网盘 → 网盘并发加速」可关闭），夸克原画实测最高约 3.3 倍速（按单连接限速的 CDN 有效；若上游按会话/账号整体限速则多线程不提速）；
 - 播放器：**默认播放器已改为 mpv 内核**（系统 AVPlayer 作为兼容性备选，可在「设置 → 播放 → 默认播放器」随时切回）；双内核均支持投屏（DLNA / Cast+）、右侧滑调音量、左侧滑调亮度、整屏左右滑动快进快退（与长按 2x 倍速互斥）、画中画、倍速、字幕、片头/片尾、续播、弹幕（自配 API / 本地 XML/JSON / dandanplay 兼容接口）；锁屏后锁屏按钮 5 秒自动隐藏，再次点击屏幕重新显示解锁按钮；
 - 轨道与字幕：两个播放器统一支持影片内嵌音轨/字幕解析与切换、中文语言名归一化、字幕显示总开关，以及在线自动匹配、本地文件与外挂字幕，菜单统一为全宽 pill 样式；
 - 扩展播放能力：mpv 与 AVPlayer 均支持独立音效（mpv 5 段 EQ 预设与 `af` 滤镜链；AVPlayer `setLoudnessGain` 响度增益）、播放信息面板（编码/分辨率/帧率/采样率/码率/缓冲/卡顿，每秒自动刷新）、A-B 循环、循环模式（不循环/单集/列表）与随机播放；入口仅在横屏显示，竖屏底部提供「音效」「信息」入口；mpv 额外支持播放截图（保留最近 5 张，经系统授权弹窗写入用户可见相册）、音画/字幕延迟微调、长按临时 2x 倍速、失败一键回退系统内核及硬解开关；
@@ -240,6 +240,9 @@ hvigorw assembleHap --mode module -p product=default -p module=entry@default --n
 ```bash
 ls -lh entry/build/default/outputs/default/entry-default-signed.hap
 sha256sum entry/build/default/outputs/default/entry-default-signed.hap
+python3 scripts/verify_hap.py                                # HAP 原生库/符号/版本产物级断言
+python3 scripts/hiker-verify/check_invariants.py             # 海阔宿主静态不变量
+bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回归（本地 fixture，不依赖外网）
 ```
 
 发布归档：按约定复制到自建归档目录，命名 `包名-版本-时间-标签.hap` 并 `chmod 644`（GitHub Release 只上传未签名 HAP，命名 `com.wyf.tvbox-X.Y.Z-YYYYMMDD-HHMM-unsigned.hap`）。
