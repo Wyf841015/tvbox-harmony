@@ -870,3 +870,34 @@ DevEco Studio hvigorw.bat assembleHap --no-daemon：BUILD SUCCESSFUL in 42 s 897
 ```
 
 D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反射/进程/任意文件）保持有效；不 `git push`、不打 tag、不建 Release，不改版本号（`0.10.1 / versionCode=10010000`），不改 FnDepot，不改已有测试断言，未推进阶段 2 native 源站代理。
+
+### §8.26 海阔 17 类导入协议真实分派与规则合集解析补齐
+
+用户反馈：`￥home_rule_url￥http://hiker.nokia.press/hikerule/rulelist.json?id=6526` 在配置地址中无法像云口令一样生效，询问 17 类导入协议是否全部实现。
+
+复核结论：此前仅在 `HikerRuleStore` 中列出并识别协议标识，实际只有云口令 / `base64://@` / 单条 `rule.json` / zip 包能落盘；`home_rule_url`、`home_sub` 等 URL 合集虽能拉取 URL，但合集 JSON 只识别 `home_rule_url`/`rules` 键，其余协议一律被当规则 JSON 解析导致必然失败；`ConfigLineStore.detectConfigLineKind` 也只按 `￥home_rule` 前缀识别，配置地址中除云口令外的协议会被误判为 TVBox；批量导入/校验/占位提示均只统计 `云[56]oooole`。
+
+本次修复（不改版本号、不改已有测试断言、不扩大 D3 沙箱边界）：
+
+1. `HikerRuleStore.ets`
+   - `IMPORT_PROTOCOLS` 补齐手册 17 类 + 官方源码扩展标识（`home_rule_v2`、`ad_block_url`、`publish`、`page_detail`、`projection_screen`、`xiu_tan`）；
+   - 协议识别兼容全角 `￥` / 半角 `$` 分隔符，按出现顺序匹配并优先长标识，URL 型载荷自动截断说明文字；
+   - 新增 `HikerImportEntry` 与 `extractHikerImportEntries()`：按出现顺序统一提取云口令、全部 `￥xxx￥` 协议与 `@import=js:`，按口令/载荷去重；
+   - 新增 `parseHikerPayloadText()` 合集解析器：支持单规则、规则数组、`{home_rule_url}` / `{rules}` / `{ruleList}` / `{data:{list}}` 等包装、`{title,url}` 索引条目（异步拉取最多 24 个）、`rule` 字段内嵌 JSON / 分享口令文本；`collectRulesFromPayload()` 递归展开索引链接；
+   - `home_rule_url` / `home_sub` / `home_rule` / `home_rule_v2` 按规则源导入，合集内全部规则落盘并合并为独立海阔线路；
+   - `file_url` 支持 `hiker://files/<路径>@<URL>` 拉取写入公开文件目录（与 `HikerStore.rootDir/files` 对齐）；
+   - `@import=js:` 按安全白名单实现手册示例：`fetch(input)` 返回规则则导入；`writeFile('hiker://files/...', fetch(input))` 拉取写入 `filesDir/hiker/files`；其它任意 JS 仍按 D3 边界拒绝；
+   - 本应用无对应子系统的协议（`search_engine*`、`js_url`、`ad_url_rule`/`ad_block_url`/`ad_subscribe_url`、`bookmark*`、`fast_play_urls`、`xt_dialog_rules`、`web-proxy`、`publish_account`/`publish`、`require_url` 等）不再静默失败，统一返回明确中文原因；
+   - 修正 `.hkshell` COPY 目标目录为 `filesDir/hiker/files`（原 `filesDir/hiker_files` 与运行时目录不一致）；
+   - 批量导入改为统一处理云口令 + 协议条目，按规则内容 key 去重，云口令仍复用旧映射跳过网络。
+2. `ConfigLineStore.ets`
+   - 新增 `isHikerProtocolText()` 覆盖全部导入协议与 `@import=js:`，`detectConfigLineKind()` 统一识别为海阔；
+   - `normalizeConfigAddress()` 对 `@import=js:` 保留整段原始换行（input 在标记前一行）。
+3. `SettingsPage.ets`
+   - 配置地址校验、混合地址提示、批量按钮显隐与提示文案统一改用 `extractHikerImportEntries`；
+   - `@import=js:` 整段作为一条处理，不再按换行拆分；
+   - 文件写入/剪贴板类口令处理成功但未生成规则线路时给出明确提示，不再误报「未返回有效标识」。
+
+离线回归：新增 `scripts/parse-tests/hiker-import-protocols.test.js`，43/43 通过（17 类协议识别与载荷、`$` 兼容、长标识优先级、`@import=js:` input/script、混合批量提取顺序与去重、合集 8 种包装形态、配置地址类型识别）。既有 `hiker-zip-safety` 10/10 通过；`download-validate.test.js` 存在与本轮无关的既有断言失败（未打包第三方脚本目录存在性检查）。
+
+构建：DevEco `hvigorw.bat assembleHap --no-daemon`：`BUILD SUCCESSFUL in 39 s 412 ms`。真机 `4DT0224C18033421` 已 `hdc install -r` 安装并启动，`uitest dumpLayout` 确认首页正常显示 `鸿视 / JVM · 海阔 / 推荐`，进程存活；未自动操作真机导入流程，避免改动真机现有线路与偏好。

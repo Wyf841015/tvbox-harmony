@@ -40,6 +40,8 @@ const MAX_CLOUD_MAP: number = 512;
 const MAX_BATCH_CODES: number = 64;
 const MAX_RULE_BYTES: number = 4 * 1024 * 1024;
 const MAX_COLLECTION: number = 64;
+const MAX_RULE_IMPORT: number = 128;
+const MAX_RULE_REFS: number = 24;
 const MAX_ZIP_BYTES: number = 16 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: number = 256;
 const MAX_ZIP_UNCOMPRESSED: number = 64 * 1024 * 1024;
@@ -332,35 +334,196 @@ export async function fetchHikerCloudPayload(id: string): Promise<string> {
 export interface HikerImportProtocol {
   kind: string;
   payload: string;
+  /** @import=js: 专用：标记前一行内容（作为 input 变量） */
+  input?: string;
+  /** @import=js: 专用：标记后的 JS 文本 */
+  script?: string;
 }
 
-/** 手册 §08 help_auto_import.json 明确的全部 17 类导入标识 */
+/** 一条可导入的海阔口令（云口令 / ￥xxx￥ 协议 / @import=js:） */
+export interface HikerImportEntry {
+  /** cloud6 / cloud5 / 协议标识 / @import=js: */
+  kind: string;
+  /** 用于提示与失败列表的规范化口令文本 */
+  code: string;
+  payload: string;
+  cloudId?: string;
+  cloudVersion?: string;
+  input?: string;
+  script?: string;
+}
+
+/**
+ * 手册 §08 help_auto_import.json 的 17 类标识 + 官方源码 AutoImportHelper 里的扩展标识。
+ * 顺序上长标识在前，避免 home_rule 抢先匹配 home_rule_url / home_rule_v2。
+ */
 const IMPORT_PROTOCOLS: string[] = [
   'home_rule_url', 'home_rule_v2', 'home_rule',
   'search_engine_url', 'search_engine_v2',
-  'js_url', 'ad_url_rule', 'bookmark', 'bookmark_url', 'file_url',
-  'fast_play_urls', 'xt_dialog_rules', 'ad_subscribe_url', 'home_sub',
-  'publish_account', 'require_url', 'web-proxy'
+  'js_url', 'ad_url_rule', 'ad_subscribe_url', 'ad_block_url',
+  'bookmark', 'bookmark_url', 'file_url',
+  'fast_play_urls', 'xt_dialog_rules', 'home_sub',
+  'publish_account', 'publish', 'page_detail', 'projection_screen', 'xiu_tan',
+  'require_url', 'web-proxy'
 ];
 
-/** 识别 ￥xxx￥ 口令 / @import=js: 云口令，返回协议类型与载荷 */
-export function detectHikerImportProtocol(text: string): HikerImportProtocol {
-  const trimmed: string = text.trim();
+/** 正常产出视频规则的协议（其余协议本应用无对应子系统，导入时明确说明原因） */
+const RULE_IMPORT_KINDS: string[] = ['home_rule_url', 'home_sub', 'home_rule_v2', 'home_rule'];
+
+interface HikerMarkerHit {
+  kind: string;
+  index: number;
+  markerLen: number;
+  sep: string;
+}
+
+function findProtocolHits(text: string, includeImportJs: boolean): HikerMarkerHit[] {
+  const hits: HikerMarkerHit[] = [];
   for (const kind of IMPORT_PROTOCOLS) {
-    const marker: string = '￥' + kind + '￥';
-    const idx: number = trimmed.indexOf(marker);
-    if (idx >= 0) {
-      const after: number = idx + marker.length;
-      const end: number = trimmed.indexOf('￥', after);
-      const payload: string = (end < 0 ? trimmed.substring(after) : trimmed.substring(after, end)).trim();
-      return { kind: kind, payload: payload };
+    for (const sep of ['￥', '$']) {
+      const marker: string = sep + kind + sep;
+      let from: number = 0;
+      while (from < text.length) {
+        const idx: number = text.indexOf(marker, from);
+        if (idx < 0) break;
+        hits.push({ kind: kind, index: idx, markerLen: marker.length, sep: sep });
+        from = idx + marker.length;
+      }
     }
   }
-  const impIdx: number = trimmed.indexOf('@import=js:');
-  if (impIdx >= 0) {
-    return { kind: '@import=js:', payload: trimmed.substring(0, impIdx).trim() };
+  if (includeImportJs) {
+    const tag: string = '@import=js:';
+    let from: number = 0;
+    while (from < text.length) {
+      const idx: number = text.indexOf(tag, from);
+      if (idx < 0) break;
+      hits.push({ kind: '@import=js:', index: idx, markerLen: tag.length, sep: '' });
+      from = idx + tag.length;
+    }
   }
-  return { kind: '', payload: '' };
+  hits.sort((a: HikerMarkerHit, b: HikerMarkerHit): number => {
+    if (a.index !== b.index) return a.index - b.index;
+    if (a.markerLen !== b.markerLen) return b.markerLen - a.markerLen;
+    return a.kind.length - b.kind.length;
+  });
+  // 剔除同位置被更长标识覆盖的短命中（如 ￥home_rule￥ 落在 ￥home_rule_url￥ 内不会出现，
+  // 但半角/全角混用时可能出现交叉）
+  const out: HikerMarkerHit[] = [];
+  for (const h of hits) {
+    const prev: HikerMarkerHit | undefined = out.length > 0 ? out[out.length - 1] : undefined;
+    if (prev !== undefined && h.index < prev.index + prev.markerLen) continue;
+    out.push(h);
+  }
+  return out;
+}
+
+function payloadAtHit(text: string, hit: HikerMarkerHit): string {
+  const start: number = hit.index + hit.markerLen;
+  let raw: string;
+  if (hit.sep === '￥') {
+    const end: number = text.indexOf('￥', start);
+    raw = end < 0 ? text.substring(start) : text.substring(start, end);
+  } else {
+    // 半角 $ 分隔时，payload 可能包含 $（JS/JSON），取到行尾或下一个全角 ￥
+    let end: number = text.length;
+    const nl: number = text.indexOf('\n', start);
+    if (nl >= 0 && nl < end) end = nl;
+    const cr: number = text.indexOf('\r', start);
+    if (cr >= 0 && cr < end) end = cr;
+    const full: number = text.indexOf('￥', start);
+    if (full >= 0 && full < end) end = full;
+    raw = text.substring(start, end);
+  }
+  raw = raw.trim();
+  // URL 型载荷后常跟「，支持单个规则...」说明或换行后的「小程序：xxx」，截断到空白/标点前
+  if (/^(https?:\/\/|hiker:\/\/)/i.test(raw)) {
+    const m: RegExpMatchArray | null = raw.match(/^[^\s，,。；;]+/);
+    if (m !== null) raw = m[0];
+  }
+  return raw;
+}
+
+function importJsAtHit(text: string, hit: HikerMarkerHit): HikerImportProtocol {
+  const before: string = text.substring(0, hit.index);
+  let lineStart: number = before.lastIndexOf('\n');
+  const cr: number = before.lastIndexOf('\r');
+  if (cr > lineStart) lineStart = cr;
+  const input: string = (lineStart >= 0 ? before.substring(lineStart + 1) : before).trim();
+  const script: string = text.substring(hit.index + hit.markerLen).trim();
+  return { kind: '@import=js:', payload: input, input: input, script: script };
+}
+
+/** 识别 ￥xxx￥ / $xxx$ 口令或 @import=js:，返回首个协议的载荷 */
+export function detectHikerImportProtocol(text: string): HikerImportProtocol {
+  const trimmed: string = text.trim();
+  const hits: HikerMarkerHit[] = findProtocolHits(trimmed, true);
+  if (hits.length === 0) return { kind: '', payload: '' };
+  const hit: HikerMarkerHit = hits[0];
+  if (hit.kind === '@import=js:') return importJsAtHit(trimmed, hit);
+  return { kind: hit.kind, payload: payloadAtHit(trimmed, hit) };
+}
+
+interface HikerIndexedEntry {
+  index: number;
+  entry: HikerImportEntry;
+}
+
+/**
+ * 从整段分享文本中按出现顺序提取全部唯一口令：云口令、17 类 ￥xxx￥ 协议、@import=js:。
+ * 供配置地址批量导入与校验使用；同一口令只保留一次。
+ */
+export function extractHikerImportEntries(text: string): HikerImportEntry[] {
+  const src: string = text === undefined || text === null ? '' : text;
+  const items: HikerIndexedEntry[] = [];
+  const seen: Record<string, boolean> = {};
+  // 云口令
+  const re: RegExp = /云([56])oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)/gi;
+  let m: RegExpExecArray | null = re.exec(src);
+  while (m !== null) {
+    const version: string = m[1];
+    const id: string = m[3];
+    const dedupe: string = 'cloud|' + id;
+    if (seen[dedupe] !== true) {
+      seen[dedupe] = true;
+      const cloudEntry: HikerImportEntry = {
+        kind: 'cloud' + version,
+        code: '云' + version + 'oooole/' + m[2] + '/' + id,
+        payload: id,
+        cloudId: id,
+        cloudVersion: version
+      };
+      const item: HikerIndexedEntry = { index: m.index, entry: cloudEntry };
+      items.push(item);
+    }
+    m = re.exec(src);
+  }
+  // ￥xxx￥ / $xxx$ / @import=js:
+  const hits: HikerMarkerHit[] = findProtocolHits(src, true);
+  for (const hit of hits) {
+    let entry: HikerImportEntry;
+    if (hit.kind === '@import=js:') {
+      const p: HikerImportProtocol = importJsAtHit(src, hit);
+      entry = {
+        kind: '@import=js:', code: '@import=js:' + (p.input ?? ''),
+        payload: p.payload, input: p.input, script: p.script
+      };
+    } else {
+      const payload: string = payloadAtHit(src, hit);
+      entry = {
+        kind: hit.kind,
+        code: '￥' + hit.kind + '￥' + (payload.length > 80 ? payload.substring(0, 77) + '...' : payload),
+        payload: payload
+      };
+    }
+    const dedupe: string = 'proto|' + entry.kind + '|' + entry.payload + '|' + (entry.script ?? '');
+    if (seen[dedupe] !== true) {
+      seen[dedupe] = true;
+      const item: HikerIndexedEntry = { index: hit.index, entry: entry };
+      items.push(item);
+    }
+  }
+  items.sort((a: HikerIndexedEntry, b: HikerIndexedEntry): number => a.index - b.index);
+  return items.map((x: HikerIndexedEntry): HikerImportEntry => x.entry);
 }
 
 /** 解 base64://@name@payload，或从手册任一 ￥xxx￥ 口令里提取 */
@@ -379,42 +542,164 @@ export function decodeHikerBase64Rule(text: string): HikerDecodedRule | null {
   return decoded;
 }
 
-/** 从单段文本或 JSON 中抽取 1~N 条规则对象（B4） */
-function extractRulesFromText(text: string): Record<string, Object>[] {
-  const out: Record<string, Object>[] = [];
-  const decoded: HikerDecodedRule | null = decodeHikerBase64Rule(text);
-  if (decoded !== null) {
-    if (decoded.json.length > MAX_RULE_BYTES) return out;
-    const obj: Record<string, Object> | null = parseRuleJson(decoded.json);
-    if (obj !== null) {
-      if (typeof obj['title'] !== 'string') obj['title'] = decoded.name;
-      out.push(obj);
-      return out;
+export interface HikerRuleRef {
+  title: string;
+  url: string;
+}
+
+export interface HikerPayloadParse {
+  rules: Record<string, Object>[];
+  refs: HikerRuleRef[];
+}
+
+function isRuleObject(obj: Record<string, Object>): boolean {
+  const keys: string[] = Object.keys(obj);
+  return keys.indexOf('find_rule') >= 0 || keys.indexOf('pages') >= 0 || keys.indexOf('searchFind') >= 0;
+}
+
+function tryParseJson(text: string): Object | null {
+  try {
+    return JSON.parse(text) as Object;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function tryDecodeRuleRef(value: string): string {
+  const s: string = value.trim();
+  if (s.startsWith('rule://')) {
+    try {
+      const bytes: Uint8Array = new util.Base64().decodeSync(s.substring('rule://'.length).replace(/\s+/g, ''));
+      return new util.TextDecoder('utf-8').decodeToString(bytes).trim();
+    } catch (_e) {
+      return '';
     }
   }
-  let parsed: Object | null = null;
-  try { parsed = JSON.parse(text) as Object; } catch (_e) { parsed = null; }
-  if (parsed !== null && typeof parsed === 'object') {
-    if (Array.isArray(parsed)) {
-      for (const item of parsed as Object[]) {
-        if (item !== null && typeof item === 'object') {
-          out.push(item as Record<string, Object>);
-        }
+  return '';
+}
+
+function normalizeEmbeddedRule(obj: Record<string, Object>, raw: string, fallback: string): string {
+  let s: string = raw.trim();
+  if (s.length === 0) return '';
+  if (s.startsWith('rule://')) {
+    s = tryDecodeRuleRef(s).trim();
+  }
+  const proto: HikerImportProtocol = detectHikerImportProtocol(s);
+  if (proto.kind.length > 0 && proto.kind !== '@import=js:') {
+    s = proto.payload.trim();
+    if (s.startsWith('rule://')) s = tryDecodeRuleRef(s).trim();
+  }
+  if (s.startsWith('base64://')) {
+    const d: HikerDecodedRule | null = decodeHikerBase64Rule(s);
+    if (d !== null) s = d.json.trim();
+  }
+  if (typeof obj['title'] !== 'string' && fallback.length > 0) obj['title'] = fallback;
+  return s;
+}
+
+const WRAPPER_KEYS: string[] = [
+  'home_rule_url', 'rules', 'ruleList', 'rulelist', 'rule_list', 'data', 'list',
+  'items', 'sub', 'collections', 'result', 'content', 'rows', 'records', 'body'
+];
+
+function walkRuleNode(node: Object | null, fallback: string, depth: number, out: HikerPayloadParse): void {
+  if (node === null || node === undefined) return;
+  if (out.rules.length >= MAX_RULE_IMPORT || depth > 7) return;
+  if (Array.isArray(node)) {
+    for (const item of node as Object[]) {
+      if (out.rules.length >= MAX_RULE_IMPORT) break;
+      walkRuleNode(item, fallback, depth + 1, out);
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const o: Record<string, Object> = node as Record<string, Object>;
+  if (isRuleObject(o)) {
+    if (typeof o['title'] !== 'string' || (o['title'] as string).trim().length === 0) {
+      if (fallback.length > 0) o['title'] = fallback;
+    }
+    out.rules.push(o);
+    return;
+  }
+  // 合集/仓库条目里常见 { title, rule: "rule://..." / "￥home_rule￥..." / "{...}" }
+  const embedded: Object | undefined = o['rule'];
+  if (typeof embedded === 'string' && depth < 4) {
+    const s: string = normalizeEmbeddedRule(o, embedded as string, fallback);
+    const entryNameVal: Object | undefined = o['title'] ?? o['name'];
+    const entryName: string = typeof entryNameVal === 'string' && (entryNameVal as string).trim().length > 0
+      ? (entryNameVal as string).trim() : fallback;
+    if (s.startsWith('{') || s.startsWith('[')) {
+      const parsed: Object | null = tryParseJson(s);
+      if (parsed !== null) walkRuleNode(parsed, entryName, depth + 1, out);
+      return;
+    }
+  }
+  let hasWrapper: boolean = false;
+  for (const key of WRAPPER_KEYS) {
+    const val: Object | undefined = o[key];
+    if (val === undefined || val === null) continue;
+    hasWrapper = true;
+    if (typeof val === 'string') {
+      const s: string = (val as string).trim();
+      if (s.startsWith('{') || s.startsWith('[')) {
+        const parsed: Object | null = tryParseJson(s);
+        if (parsed !== null) walkRuleNode(parsed, fallback, depth + 1, out);
       }
-    } else {
-      const o: Record<string, Object> = parsed as Record<string, Object>;
-      // 合集订阅形态：{ home_rule_url: [...] } 或 { rules: [...] }
-      const sub: Object | undefined = o['home_rule_url'] ?? o['rules'];
-      if (sub !== undefined && Array.isArray(sub)) {
-        for (const item of sub as Object[]) {
-          if (item !== null && typeof item === 'object') out.push(item as Record<string, Object>);
-        }
-      } else {
-        out.push(o);
+    } else if (typeof val === 'object') {
+      walkRuleNode(val, fallback, depth + 1, out);
+    }
+  }
+  // 合集索引条目 { title, url }：没有规则字段也没有包装字段时作为待拉取引用
+  if (!hasWrapper && depth < 3 && out.refs.length < MAX_RULE_REFS) {
+    const urlVal: Object | undefined = o['url'] ?? o['link'] ?? o['ruleUrl'];
+    if (typeof urlVal === 'string' && /^https?:\/\//i.test((urlVal as string).trim())) {
+      const nameVal: Object | undefined = o['title'] ?? o['name'];
+      const name: string = typeof nameVal === 'string' && (nameVal as string).trim().length > 0
+        ? (nameVal as string).trim() : fallback;
+      out.refs.push({ title: name, url: (urlVal as string).trim() });
+    }
+  }
+}
+
+/**
+ * 纯同步解析：把规则原文（base64 口令 / 单规则 / 数组 / 常见合集包装 / 索引链接）拆成
+ * 规则对象列表与待拉取 URL 引用。导入与离线测试共用。
+ */
+export function parseHikerPayloadText(text: string, fallback: string = ''): HikerPayloadParse {
+  const out: HikerPayloadParse = { rules: [], refs: [] };
+  const trimmed: string = text.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_RULE_BYTES * 2) return out;
+  // 下载内容本身就是分享口令文本（如「海阔视界，小程序规则￥home_rule￥{...}」）
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[') && !trimmed.startsWith('base64://')) {
+    const wrapped: HikerImportProtocol = detectHikerImportProtocol(trimmed);
+    if (wrapped.kind.length > 0 && wrapped.kind !== '@import=js:' && wrapped.payload.length > 0) {
+      if (wrapped.payload.startsWith('base64://')) return parseHikerPayloadText(wrapped.payload, fallback);
+      const innerParsed: Object | null = tryParseJson(wrapped.payload);
+      if (innerParsed !== null) {
+        walkRuleNode(innerParsed, fallback, 0, out);
+        return out;
       }
     }
+  }
+  const decoded: HikerDecodedRule | null = decodeHikerBase64Rule(trimmed);
+  if (decoded !== null) {
+    if (decoded.json.length > MAX_RULE_BYTES * 2) return out;
+    const parsed: Object | null = tryParseJson(decoded.json);
+    if (parsed !== null) {
+      walkRuleNode(parsed, decoded.name.length > 0 ? decoded.name : fallback, 0, out);
+    }
+    return out;
+  }
+  const parsed: Object | null = tryParseJson(trimmed);
+  if (parsed !== null) {
+    walkRuleNode(parsed, fallback, 0, out);
   }
   return out;
+}
+
+/** 从单段文本或 JSON 中抽取 1~N 条规则对象（B4） */
+function extractRulesFromText(text: string): Record<string, Object>[] {
+  return parseHikerPayloadText(text).rules;
 }
 
 /** 落盘一条规则并按 key/version 去重更新 */
@@ -436,26 +721,28 @@ function storeOneRule(obj: Record<string, Object>, fallbackName: string): string
   return ruleTitle(obj, fallbackName);
 }
 
-/** 导入文本（云口令 / base64 / JSON / 合集），返回导入结果 */
-export function importHikerRuleText(text: string): HikerImportResult {
-  if (text.trim().length === 0) return { ok: false, imported: [], skipped: 0, error: '导入内容为空' };
-  const objs: Record<string, Object>[] = extractRulesFromText(text);
+/** 合并落盘一组已解析规则（按内容 key 去重），返回导入结果 */
+function storeRulesList(objs: Record<string, Object>[], fallbackName: string): HikerImportResult {
   if (objs.length === 0) {
-    return { ok: false, imported: [], skipped: 0, error: '无法识别的海阔规则格式' };
+    return { ok: false, imported: [], skipped: 0, error: '未解析到海阔规则（需含 find_rule/pages/searchFind 字段）' };
   }
   const names: string[] = [];
   const ruleKeys: string[] = [];
+  const seen: Record<string, boolean> = {};
   let skipped: number = 0;
   for (const obj of objs) {
-    if (names.length >= MAX_COLLECTION) break;
-    const keys: string[] = Object.keys(obj);
-    if (keys.indexOf('find_rule') < 0 && keys.indexOf('pages') < 0 && keys.indexOf('searchFind') < 0) {
+    if (names.length + skipped >= MAX_RULE_IMPORT) break;
+    if (!isRuleObject(obj)) {
       skipped++;
       continue;
     }
     const json: string = JSON.stringify(obj);
-    names.push(storeOneRule(obj, '海阔规则'));
-    ruleKeys.push(hikerRuleKey(json));
+    const key: string = hikerRuleKey(json);
+    if (seen[key] === true) continue;
+    seen[key] = true;
+    if (ruleKeys.length >= MAX_COLLECTION) break;
+    names.push(storeOneRule(obj, fallbackName));
+    ruleKeys.push(key);
   }
   if (names.length === 0) {
     return { ok: false, imported: [], skipped: skipped, error: '规则缺少 find_rule/pages/searchFind 字段' };
@@ -463,7 +750,17 @@ export function importHikerRuleText(text: string): HikerImportResult {
   return { ok: true, imported: names, keys: ruleKeys, skipped: skipped, error: '' };
 }
 
-/** 拉取通用规则直链（用于 home_rule_url / home_sub / search_engine_url 等） */
+/** 导入文本（单个规则 / base64 口令 / JSON 数组 / 常见合集包装），返回导入结果 */
+export function importHikerRuleText(text: string): HikerImportResult {
+  if (text.trim().length === 0) return { ok: false, imported: [], skipped: 0, error: '导入内容为空' };
+  const parsed: HikerPayloadParse = parseHikerPayloadText(text);
+  if (parsed.rules.length === 0) {
+    return { ok: false, imported: [], skipped: 0, error: '无法识别的海阔规则格式' };
+  }
+  return storeRulesList(parsed.rules, '海阔规则');
+}
+
+/** 拉取通用规则直链（用于 home_rule_url / home_sub 等） */
 async function fetchHikerUrlPayload(url: string): Promise<string> {
   if (!/^https?:\/\//i.test(url)) throw fail('非法规则直链');
   const client: http.HttpRequest = http.createHttp();
@@ -484,30 +781,185 @@ async function fetchHikerUrlPayload(url: string): Promise<string> {
   }
 }
 
-/** 按口令形态解析出规则原文（不落盘），供单条与批量导入共用 */
-async function loadHikerPayload(clean: string): Promise<string> {
-  const id: string = parseHikerCloudCode(clean);
-  if (id.length > 0) return await fetchHikerCloudPayload(id);
-  const proto: HikerImportProtocol = detectHikerImportProtocol(clean);
-  if (proto.kind === '@import=js:') {
-    throw fail('@import=js: 需经沙箱执行；已拒绝在宿主直接执行任意 JS');
-  }
-  if (proto.kind.length === 0) {
-    throw fail('未识别云口令，格式应为 云6oooole/xxxxxx/<id>');
-  }
-  let payload: string = proto.payload;
-  if (/^https?:\/\//i.test(payload) && (proto.kind.endsWith('_url') || proto.kind === 'home_sub' || proto.kind === 'search_engine_url')) {
-    payload = await fetchHikerUrlPayload(payload);
-  }
-  return payload;
+/** 读取 hiker://files/ 公开文件（与 HikerStore rootDir/files 一致） */
+function readHikerPublicText(uri: string): string {
+  const prefix: string = 'hiker://files/';
+  if (!uri.startsWith(prefix)) throw fail('仅支持 hiker://files/ 本地文件');
+  const rel: string = uri.substring(prefix.length).replace(/^\/+/, '');
+  if (rel.length === 0 || rel.includes('..') || rel.includes('\\')) throw fail('非法海阔文件路径');
+  const path: string = contextOf().filesDir + '/hiker/files/' + rel;
+  const text: string = readTextAllowMissing(path);
+  if (text.length === 0) throw fail('海阔本地文件不存在或为空：' + uri);
+  return text;
 }
 
-/** 云口令一键导入：云6oooole/xxxxxx/<id> 或手册 §08 各类 ￥xxx￥ 口令 */
+/** 写入 hiker://files/ 公开文件（规则运行时 readFile/writeFile 可见） */
+function writeHikerPublicText(target: string, text: string): string {
+  let rel: string = target.trim();
+  if (rel.startsWith('hiker://files/')) rel = rel.substring('hiker://files/'.length);
+  rel = rel.replace(/^\/+/, '');
+  if (rel.length === 0 || rel.includes('..') || rel.includes('\\')) throw fail('非法海阔文件路径');
+  if (text.length > MAX_RULE_BYTES) throw fail('写入内容超过 4MB 限制');
+  const full: string = contextOf().filesDir + '/hiker/files/' + rel;
+  const parent: string = full.substring(0, full.lastIndexOf('/'));
+  if (parent.length > 0) ensureDir(parent);
+  writeTextAtomic(full, text);
+  return 'hiker://files/' + rel;
+}
+
+/**
+ * 异步解析规则载荷：同步解析出规则与「合集索引链接」，再逐个拉取索引链接（最多 24 个）。
+ * 兼容 rulelist.json 返回的数组、{data:{list}}、{ruleList}、{rules}、{title,url} 索引等形态。
+ */
+async function collectRulesFromPayload(payload: string, fallback: string): Promise<Record<string, Object>[]> {
+  const first: HikerPayloadParse = parseHikerPayloadText(payload, fallback);
+  const rules: Record<string, Object>[] = first.rules.slice();
+  const refs: HikerRuleRef[] = first.refs.slice();
+  let index: number = 0;
+  while (index < refs.length && index < MAX_RULE_REFS && rules.length < MAX_RULE_IMPORT) {
+    const ref: HikerRuleRef = refs[index];
+    index++;
+    try {
+      let body: string = await fetchHikerUrlPayload(ref.url);
+      const proto: HikerImportProtocol = detectHikerImportProtocol(body);
+      if (proto.kind.length > 0 && proto.kind !== '@import=js:') {
+        body = proto.payload;
+        if (/^https?:\/\//i.test(body)) body = await fetchHikerUrlPayload(body);
+      }
+      const parsed: HikerPayloadParse = parseHikerPayloadText(body, ref.title);
+      for (const r of parsed.rules) {
+        if (rules.length >= MAX_RULE_IMPORT) break;
+        rules.push(r);
+      }
+      for (const sub of parsed.refs) {
+        if (refs.length >= MAX_RULE_REFS) break;
+        refs.push(sub);
+      }
+    } catch (_e) {
+      // 单个索引拉取失败不影响其余合集规则；全部失败时由调用方提示
+    }
+  }
+  return rules;
+}
+
+/** 非规则类协议：本应用没有对应子系统，明确说明原因而不是静默当作规则 JSON 解析失败 */
+function unsupportedReason(kind: string): string {
+  if (kind === 'search_engine_url' || kind === 'search_engine_v2') {
+    return '搜索引擎规则：本应用搜索为视频源聚合，不含海阔浏览器独立搜索引擎，暂不支持生效';
+  }
+  if (kind === 'js_url') return '网页插件 js_url：本应用无海阔浏览器插件引擎，暂不支持生效';
+  if (kind === 'ad_url_rule' || kind === 'ad_block_url' || kind === 'ad_subscribe_url') {
+    return '广告拦截规则：本应用无海阔浏览器广告拦截模块，暂不支持生效';
+  }
+  if (kind === 'bookmark' || kind === 'bookmark_url') {
+    return '书签规则：本应用无海阔书签浏览系统，不能导入为视频源';
+  }
+  if (kind === 'fast_play_urls' || kind === 'xt_dialog_rules') {
+    return '嗅探/快速播放白名单：本应用无海阔浏览器嗅探模块，暂不支持生效';
+  }
+  if (kind === 'web-proxy') return '浏览器代理 web-proxy：语法与 TVBox 代理不同且本应用无海阔浏览器，暂不支持生效';
+  if (kind === 'publish_account' || kind === 'publish') return '云仓库账号/发布：本应用未接入海阔云仓库，暂不支持生效';
+  if (kind === 'require_url') return '依赖更新 require_url：本应用规则运行时按需直接加载远程依赖，无独立依赖更新库';
+  if (kind === 'page_detail' || kind === 'projection_screen' || kind === 'xiu_tan') {
+    return '扩展协议 ' + kind + '：本应用无对应海阔宿主能力，暂不支持生效';
+  }
+  return '暂不支持的海阔导入协议：' + kind;
+}
+
+/** @import=js: 安全白名单：仅执行手册示例中的 fetch(input) 与 writeFile('hiker://files/...', fetch(input)) */
+async function importHikerClipboardJs(proto: HikerImportProtocol): Promise<HikerImportResult> {
+  const input: string = (proto.input ?? '').trim();
+  const script: string = (proto.script ?? '').trim();
+  if (input.length === 0) throw fail('@import=js: 缺少 input（标记前一行内容）');
+  if (!/^https?:\/\//i.test(input)) throw fail('@import=js: 仅支持 http(s) 输入地址');
+  if (/^fetch\(\s*input\s*\)$/.test(script)) {
+    const body: string = await fetchHikerUrlPayload(input);
+    const rules: Record<string, Object>[] = await collectRulesFromPayload(body, '海阔规则');
+    if (rules.length === 0) throw fail('@import=js: fetch(input) 返回内容不是海阔规则');
+    return storeRulesList(rules, '海阔规则');
+  }
+  const m: RegExpMatchArray | null = script.match(
+    /^writeFile\(\s*(['"])(hiker:\/\/files\/[^'"]+)\1\s*,\s*fetch\(\s*input\s*\)\s*\)$/);
+  if (m !== null && m.length >= 3) {
+    const body: string = await fetchHikerUrlPayload(input);
+    const saved: string = writeHikerPublicText(m[2], body);
+    return { ok: true, imported: [saved], keys: [], skipped: 0, error: '' };
+  }
+  throw fail('@import=js: 仅放行白名单脚本 fetch(input) / writeFile(\'hiker://files/...\', fetch(input))；其它任意 JS 按 D3 沙箱边界拒绝');
+}
+
+/** file_url：hiker://files/<本地路径>@<远程URL> 拉取远程内容写入公开文件 */
+async function importHikerFileProtocol(payload: string): Promise<HikerImportResult> {
+  const text: string = payload.trim();
+  const m: RegExpMatchArray | null = text.match(/^(hiker:\/\/files\/[^@\s]+)@(https?:\/\/\S+)$/i);
+  if (m !== null && m.length >= 3) {
+    const body: string = await fetchHikerUrlPayload(m[2]);
+    const saved: string = writeHikerPublicText(m[1], body);
+    return { ok: true, imported: [saved], keys: [], skipped: 0, error: '' };
+  }
+  if (text.startsWith('hiker://files/')) {
+    const body: string = readHikerPublicText(text);
+    const rules: Record<string, Object>[] = await collectRulesFromPayload(body, '海阔规则');
+    if (rules.length > 0) return storeRulesList(rules, '海阔规则');
+  }
+  throw fail('file_url 仅支持 hiker://files/<路径>@<URL> 或 hiker://files/ 规则文件');
+}
+
+/** 解析云端/规则类口令对应的规则列表（不落盘）；非规则协议返回空数组 */
+async function resolveEntryRules(entry: HikerImportEntry): Promise<Record<string, Object>[]> {
+  if (entry.kind === 'cloud5') throw fail('云5oooole 映射未验证，暂不支持；请使用云6oooole 口令');
+  if (entry.kind === 'cloud6') {
+    const id: string = entry.cloudId !== undefined && entry.cloudId.length > 0 ? entry.cloudId : entry.payload;
+    const payload: string = await fetchHikerCloudPayload(id);
+    return await collectRulesFromPayload(payload, '海阔规则');
+  }
+  if (RULE_IMPORT_KINDS.indexOf(entry.kind) >= 0) {
+    let text: string = entry.payload;
+    if (text.length === 0) throw fail('口令缺少内容：' + entry.kind);
+    if (/^https?:\/\//i.test(text)) text = await fetchHikerUrlPayload(text);
+    else if (/^hiker:\/\//i.test(text)) text = readHikerPublicText(text);
+    const fallback: string = entry.kind === 'home_sub' ? '海阔订阅规则' : '海阔规则';
+    return await collectRulesFromPayload(text, fallback);
+  }
+  return [];
+}
+
+/** 解析并导入一条完整口令条目（云口令 / 规则协议 / 文件写入 / 白名单 @import=js:） */
+async function importHikerEntry(entry: HikerImportEntry): Promise<HikerImportResult> {
+  if (entry.kind === '@import=js:') {
+    return await importHikerClipboardJs({
+      kind: '@import=js:', payload: entry.payload, input: entry.input, script: entry.script
+    });
+  }
+  if (entry.kind === 'file_url') return await importHikerFileProtocol(entry.payload);
+  if (entry.kind === 'cloud5' || entry.kind === 'cloud6' || RULE_IMPORT_KINDS.indexOf(entry.kind) >= 0) {
+    const rules: Record<string, Object>[] = await resolveEntryRules(entry);
+    if (rules.length === 0) {
+      throw fail(entry.kind.startsWith('cloud')
+        ? '云口令内容未解析到海阔规则（需含 find_rule/pages/searchFind）'
+        : '未解析到海阔规则（返回内容需为规则 JSON、规则数组或合集索引）');
+    }
+    return storeRulesList(rules, entry.kind === 'home_sub' ? '海阔订阅规则' : '海阔规则');
+  }
+  throw fail(unsupportedReason(entry.kind));
+}
+
+/** 云口令 / 手册 §08 各类 ￥xxx￥ 口令一键导入 */
 export async function importHikerCloudCode(code: string): Promise<HikerImportResult> {
   try {
+    const raw: string = code.trim();
+    const protoRaw: HikerImportProtocol = detectHikerImportProtocol(raw);
+    if (protoRaw.kind === '@import=js:') return await importHikerClipboardJs(protoRaw);
     const clean: string = normalizeConfigAddress(code);
-    const payload: string = await loadHikerPayload(clean);
-    return importHikerRuleText(payload);
+    const entries: HikerImportEntry[] = extractHikerImportEntries(clean);
+    if (entries.length > 0) return await importHikerEntry(entries[0]);
+    const id: string = parseHikerCloudCode(clean);
+    if (id.length > 0) {
+      const payload: string = await fetchHikerCloudPayload(id);
+      const rules: Record<string, Object>[] = await collectRulesFromPayload(payload, '海阔规则');
+      return storeRulesList(rules, '海阔规则');
+    }
+    throw fail('未识别云口令，格式应为 云6oooole/xxxxxx/<id> 或 ￥home_rule_url￥URL');
   } catch (e) {
     return { ok: false, imported: [], skipped: 0, error: e instanceof Error ? e.message : String(e) };
   }
@@ -518,8 +970,7 @@ export function parseHikerRuleKeys(payload: string): HikerRuleKeyPreview[] {
   const objs: Record<string, Object>[] = extractRulesFromText(payload);
   const out: HikerRuleKeyPreview[] = [];
   for (const obj of objs) {
-    const keys: string[] = Object.keys(obj);
-    if (keys.indexOf('find_rule') < 0 && keys.indexOf('pages') < 0 && keys.indexOf('searchFind') < 0) continue;
+    if (!isRuleObject(obj)) continue;
     const json: string = JSON.stringify(obj);
     out.push({ name: ruleTitle(obj, '海阔规则'), key: hikerRuleKey(json) });
   }
@@ -550,19 +1001,54 @@ async function saveHikerCloudCodeMap(map: Record<string, string>): Promise<void>
   }
 }
 
+interface BatchStoreOutcome {
+  names: string[];
+  keys: string[];
+  duplicates: string[];
+  firstKey: string;
+}
+
+/** 批量导入专用：仅写入尚未存在的规则 key，已存在的归入 duplicates */
+function storeFreshRules(rules: Record<string, Object>[], fallback: string,
+  indexKeys: Record<string, HikerIndexEntry>): BatchStoreOutcome {
+  const out: BatchStoreOutcome = { names: [], keys: [], duplicates: [], firstKey: '' };
+  const seen: Record<string, boolean> = {};
+  for (const obj of rules) {
+    if (!isRuleObject(obj)) continue;
+    const json: string = JSON.stringify(obj);
+    const key: string = hikerRuleKey(json);
+    if (seen[key] === true) continue;
+    seen[key] = true;
+    if (out.firstKey.length === 0) out.firstKey = key;
+    const existing: HikerIndexEntry | undefined = indexKeys[key];
+    if (existing !== undefined) {
+      out.duplicates.push(existing.name);
+      continue;
+    }
+    if (out.names.length >= MAX_COLLECTION) break;
+    const storedName: string = storeOneRule(obj, fallback);
+    indexKeys[key] = {
+      key: key, name: storedName, version: ruleVersion(obj), enabled: true, updatedAt: Date.now(), bytes: json.length
+    };
+    out.names.push(storedName);
+    out.keys.push(key);
+  }
+  return out;
+}
+
 /**
- * 批量导入海阔云口令：一次将所有口令加入独立线路，自动按「口令 ID + 规则内容 key」去重。
- * 已存在的口令直接跳过不再请求网络；不同口令指向同一规则内容时也只保留一条线路。
+ * 批量导入海阔口令：云口令 + 全部 ￥xxx￥ 协议 + @import=js: 一次全部处理，
+ * 自动按「口令 ID + 规则内容 key」去重；已存在的云口令不再请求网络。
  */
 export async function batchImportHikerCloudCodes(rawText: string,
   onProgress?: (done: number, total: number) => void): Promise<HikerBatchImportResult> {
-  const all: HikerCloudCodeEntry[] = extractHikerCloudCodes(rawText);
-  const entries: HikerCloudCodeEntry[] = all.slice(0, MAX_BATCH_CODES);
+  const all: HikerImportEntry[] = extractHikerImportEntries(rawText);
+  const entries: HikerImportEntry[] = all.slice(0, MAX_BATCH_CODES);
   const res: HikerBatchImportResult = {
     ok: false, imported: [], keys: [], duplicates: [], failed: [], total: all.length, error: ''
   };
   if (entries.length === 0) {
-    res.error = '未识别到海阔云口令，格式：云6oooole/xxxxxx/<id>';
+    res.error = '未识别到海阔口令，支持 云6oooole/xxxxxx/<id> 与 ￥home_rule_url￥URL 等 ￥xxx￥ 导入协议';
     return res;
   }
   const map: Record<string, string> = await loadHikerCloudCodeMap();
@@ -570,53 +1056,46 @@ export async function batchImportHikerCloudCodes(rawText: string,
   for (const e of loadHikerIndex()) indexKeys[e.key] = e;
   let mapDirty: boolean = false;
   for (let i: number = 0; i < entries.length; i++) {
-    const entry: HikerCloudCodeEntry = entries[i];
-    const knownKey: string | undefined = map[entry.id];
-    if (knownKey !== undefined && indexKeys[knownKey] !== undefined) {
-      res.duplicates.push(indexKeys[knownKey].name);
-      if (onProgress !== undefined) onProgress(i + 1, entries.length);
-      continue;
-    }
-    if (entry.version === '5') {
-      res.failed.push({ code: entry.code, reason: '云5 映射未验证，暂不支持' });
-      if (onProgress !== undefined) onProgress(i + 1, entries.length);
-      continue;
-    }
+    const entry: HikerImportEntry = entries[i];
     try {
-      const payload: string = await fetchHikerCloudPayload(entry.id);
-      const previews: HikerRuleKeyPreview[] = parseHikerRuleKeys(payload);
-      if (previews.length === 0) {
-        res.failed.push({ code: entry.code, reason: '规则缺少 find_rule/pages/searchFind' });
-      } else {
-        const fresh: HikerRuleKeyPreview[] = previews.filter(
-          (p: HikerRuleKeyPreview): boolean => indexKeys[p.key] === undefined);
-        if (fresh.length === 0) {
-          // 合集口令中全部规则都已存在时，才算真正重复
-          for (const p of previews) res.duplicates.push(indexKeys[p.key].name);
-          map[entry.id] = previews[0].key;
-          mapDirty = true;
+      if (entry.kind === 'cloud5') throw fail('云5 映射未验证，暂不支持');
+      if (entry.kind === 'cloud6') {
+        const id: string = entry.cloudId !== undefined && entry.cloudId.length > 0 ? entry.cloudId : entry.payload;
+        const knownKey: string | undefined = map[id];
+        if (knownKey !== undefined && indexKeys[knownKey] !== undefined) {
+          res.duplicates.push(indexKeys[knownKey].name);
         } else {
-          const r: HikerImportResult = importHikerRuleText(payload);
-          if (r.ok && r.keys !== undefined && r.keys.length > 0) {
-            const freshSet: Set<string> = new Set<string>(fresh.map((p: HikerRuleKeyPreview): string => p.key));
-            for (let j: number = 0; j < r.keys.length; j++) {
-              const k: string = r.keys[j];
-              if (!freshSet.has(k)) continue;
-              indexKeys[k] = {
-                key: k, name: r.imported[j], version: '', enabled: true, updatedAt: Date.now(), bytes: 0
-              };
-              res.keys.push(k);
-              res.imported.push(r.imported[j]);
-            }
-            map[entry.id] = r.keys[0];
+          const rules: Record<string, Object>[] = await resolveEntryRules(entry);
+          if (rules.length === 0) throw fail('云口令内容未解析到海阔规则（需含 find_rule/pages/searchFind）');
+          const o: BatchStoreOutcome = storeFreshRules(rules, '海阔规则', indexKeys);
+          for (const n of o.names) res.imported.push(n);
+          for (const k of o.keys) res.keys.push(k);
+          for (const d of o.duplicates) res.duplicates.push(d);
+          if (o.firstKey.length > 0) {
+            map[id] = o.firstKey;
             mapDirty = true;
-            if (res.imported.length === 0) {
-              res.duplicates.push(previews[0].name);
-            }
-          } else {
-            res.failed.push({ code: entry.code, reason: r.error.length > 0 ? r.error : '规则落盘失败' });
           }
         }
+      } else if (entry.kind === '@import=js:' || entry.kind === 'file_url') {
+        const r: HikerImportResult = await importHikerEntry(entry);
+        if (r.ok) {
+          for (const n of r.imported) res.imported.push(n);
+          if (r.keys !== undefined) {
+            for (const k of r.keys) res.keys.push(k);
+          }
+        } else {
+          res.failed.push({ code: entry.code, reason: r.error.length > 0 ? r.error : '导入失败' });
+        }
+      } else if (RULE_IMPORT_KINDS.indexOf(entry.kind) >= 0) {
+        const rules: Record<string, Object>[] = await resolveEntryRules(entry);
+        if (rules.length === 0) throw fail('未解析到海阔规则（返回内容需为规则 JSON、规则数组或合集索引）');
+        const fallback: string = entry.kind === 'home_sub' ? '海阔订阅规则' : '海阔规则';
+        const o: BatchStoreOutcome = storeFreshRules(rules, fallback, indexKeys);
+        for (const n of o.names) res.imported.push(n);
+        for (const k of o.keys) res.keys.push(k);
+        for (const d of o.duplicates) res.duplicates.push(d);
+      } else {
+        throw fail(unsupportedReason(entry.kind));
       }
     } catch (e) {
       res.failed.push({ code: entry.code, reason: e instanceof Error ? e.message : String(e) });
@@ -637,7 +1116,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
 function applyHikerShellCopy(outDir: string, shellPath: string): number {
   const text: string = readTextAllowMissing(shellPath);
   if (text.length === 0) return 0;
-  const safeBase: string = contextOf().filesDir + '/hiker_files';
+  const safeBase: string = contextOf().filesDir + '/hiker/files';
   ensureDir(safeBase);
   let copied: number = 0;
   for (const rawLine of text.split(/\r?\n/)) {

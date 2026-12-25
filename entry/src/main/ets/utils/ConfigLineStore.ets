@@ -52,13 +52,22 @@ const KEY_COOLDOWN: string = 'source_scan_cooldown_v1';
 const KEY_ACTIVE_KIND: string = 'active_line_kind_v1';
 const KEY_ACTIVE_HIKER: string = 'active_hiker_key_v1';
 
+/** 海阔 17 类 ￥xxx￥ 导入协议与官方源码扩展标识（全角 ￥ / 半角 $ 均兼容） */
+const HIKER_IMPORT_MARKER_RE: RegExp =
+  /[￥$](home_rule_url|home_rule_v2|home_rule|search_engine_url|search_engine_v2|js_url|ad_url_rule|ad_subscribe_url|ad_block_url|bookmark_url|bookmark|file_url|fast_play_urls|xt_dialog_rules|home_sub|publish_account|publish|page_detail|projection_screen|xiu_tan|require_url|web-proxy)[￥$]/;
+
+/** 是否为海阔 ￥xxx￥ 导入协议或 @import=js: 剪贴板口令文本 */
+export function isHikerProtocolText(text: string): boolean {
+  return HIKER_IMPORT_MARKER_RE.test(text) || text.includes('@import=js:');
+}
+
 /** 根据地址形态推断线路类型；用户显式选择的类型优先 */
 export function detectConfigLineKind(url: string): string {
   const t: string = url.trim();
   if (/^云[56]oooole\/[A-Za-z0-9]+\/[A-Za-z0-9]+/i.test(t)
     || /^(https?:\/\/)?pasteme\.tyrantg\.com\/xxxxxx\/[A-Za-z0-9]+/i.test(t)
     || /^base64:\/\/@/i.test(t)
-    || t.includes('￥home_rule')
+    || isHikerProtocolText(t)
     || /^hiker:[0-9a-f]{16}$/i.test(t)
     || /\.hkzip(\?.*)?$/i.test(t)
     || /\.hk小程序\.zip(\?.*)?$/i.test(t)) {
@@ -134,6 +143,8 @@ function looksLikeConfigAddress(line: string): boolean {
  */
 export function normalizeConfigAddress(raw: string): string {
   const src: string = raw === undefined || raw === null ? '' : raw;
+  // @import=js: 的 input 在标记前一行，必须保留原始换行与整段文本
+  if (src.includes('@import=js:')) return src.trim();
   const lines: string[] = src.split(/\r?\n/).map((s: string): string => s.trim())
     .filter((s: string): boolean => s.length > 0);
   if (lines.length === 0) return '';
