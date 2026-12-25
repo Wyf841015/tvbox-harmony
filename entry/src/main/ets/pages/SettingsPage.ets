@@ -4467,7 +4467,9 @@ struct SettingsPage {
           '· drpy / drpy2 规则引擎及随附 JS 库（cheerio、dayjs、jsencrypt、json5、node-rsa、pako、underscore、URI.js 等）— LGPL-3.0 / MIT — © hjdhnx 等各库作者\n' +
           '· crypto-js.js — MIT — © Jeff Mott；crypto-hiker.js（CryptoJS core）— BSD-3-Clause — © Cédric Mesnil\n' +
           '· jinja.js（jinja-js 0.1.8）— MIT — © sstur；cat.js（打包的 cheerio / nunjucks 依赖）— MIT — 各库贡献者\n' +
-          '· jsoup 接口 — MIT — © Jonathan Hedley（本项目用 Rust 重写实现）\n' +
+          '· Rhino 1.7.13（海阔规则 JS 引擎，JVM 宿主 jar）— MPL-2.0 — © Mozilla Foundation / Rhino contributors\n' +
+          '· jsoup 1.9.2（JVM 宿主 jar，海阔规则 HTML 解析）— MIT — © Jonathan Hedley\n' +
+          '· jsoup 接口 — MIT — © Jonathan Hedley（dexvm 侧用 Rust 重写实现）\n' +
           '· catvod spider 接口（com.github.catvod）及随附库源自公开 TVBox 生态，用于兼容 jar / csp 源\n' +
           '· libc++_shared.so — Apache-2.0 with LLVM Exception — © LLVM Project\n' +
           '· libaki_jsbind.so / libmpv_wrapper.so — MIT — © 2026 ErBW_s（随 mpv-arkts 分发）\n' +
@@ -4483,7 +4485,7 @@ struct SettingsPage {
           .width('100%')
           .lineHeight(20)
 
-        Text('Apache-2.0 全文见仓库 LICENSE；MIT / BSD-3-Clause / JSON License / libffi / Node.js / CPython(PSF-2.0) / OpenSSL / zlib 许可见 licenses/；OpenJDK 各模块许可见 jre/legal；dexlib2 许可见对应 jar 的 META-INF。完整清单见仓库 THIRD-PARTY-NOTICES.md。')
+        Text('Apache-2.0 全文见仓库 LICENSE；MIT / BSD-3-Clause / JSON License / MPL-2.0 / libffi / Node.js / CPython(PSF-2.0) / OpenSSL / zlib 许可见 licenses/；OpenJDK 各模块许可见 jre/legal；dexlib2 许可见对应 jar 的 META-INF。完整清单见仓库 THIRD-PARTY-NOTICES.md。')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textTertiary(this.isDark))
           .width('100%')
