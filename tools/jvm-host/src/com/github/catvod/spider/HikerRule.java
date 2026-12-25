@@ -63,6 +63,7 @@ public class HikerRule extends Spider {
     private static final String FILTER_KEY_YEAR = "year";
     private static final String FILTER_KEY_SORT = "sort";
     /** 规则自身真实分类筛选缓存：key=规则标识，value=解析出的分区与筛选组 */
+    private static final int MAX_STATIC_CACHE = 256;
     private static final Map<String, HikerCategorySchema> CATEGORY_SCHEMAS =
         new ConcurrentHashMap<String, HikerCategorySchema>();
     /** 无内容价值的导航项标题，不作为 TVBox 分类 */
@@ -244,8 +245,10 @@ public class HikerRule extends Spider {
             String root = dir.endsWith("/hiker") ? dir : dir + "/hiker";
             HikerStore.setRootDir(root);
             if (!key.isEmpty()) {
+                String id = key.replaceFirst("^hiker:", "");
+                if (id.isEmpty() || id.contains("/") || id.contains("\\") || id.contains("..")) return;
                 ruleKey = key;
-                String fileName = key.replaceFirst("^hiker:", "") + ".json";
+                String fileName = id + ".json";
                 File ruleFile = new File(new File(root, "rules"), fileName);
                 String text = readRuleFile(ruleFile);
                 if (text != null) {
@@ -457,6 +460,9 @@ public class HikerRule extends Spider {
     }
 
     private String navActionKey() {
+        // 规则频繁导入/删除时防止静态缓存无限增长
+        if (NAV_ACTIONS.size() > MAX_STATIC_CACHE) NAV_ACTIONS.clear();
+        if (CATEGORY_SCHEMAS.size() > MAX_STATIC_CACHE) CATEGORY_SCHEMAS.clear();
         return ruleKey.isEmpty() ? "json@" + Integer.toHexString(ruleJson.hashCode()) : ruleKey;
     }
 

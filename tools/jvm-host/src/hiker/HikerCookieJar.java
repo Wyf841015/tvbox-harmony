@@ -1,6 +1,10 @@
 package hiker;
 
 import java.net.URI;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -16,6 +20,8 @@ public final class HikerCookieJar {
     private static final HikerCookieJar INSTANCE = new HikerCookieJar();
 
     /** host(lowercase) -> (name -> value) */
+    private static final int MAX_HOSTS = 2000;
+    private static final int MAX_COOKIES_PER_HOST = 100;
     private final Map<String, Map<String, String>> store = new ConcurrentHashMap<String, Map<String, String>>();
 
     private HikerCookieJar() {}
@@ -43,15 +49,16 @@ public final class HikerCookieJar {
                 String attr = parts[i].trim();
                 String lower = attr.toLowerCase(Locale.ROOT);
                 if (lower.startsWith("domain=")) {
-                    String d = attr.substring("domain=".length()).trim();
+                    String d = attr.substring("domain=".length()).trim().toLowerCase(Locale.ROOT);
                     if (d.startsWith(".")) d = d.substring(1);
-                    if (!d.isEmpty()) targetHost = d.toLowerCase(Locale.ROOT);
+                    // 只允许把 Cookie 归属到请求 host 或其合法父域，拒绝跨域 Domain 注入
+                    if (!d.isEmpty() && domainAllowed(host, d)) targetHost = d;
                 } else if (lower.startsWith("max-age=")) {
                     try {
                         if (Long.parseLong(attr.substring("max-age=".length()).trim()) <= 0) expired = true;
                     } catch (NumberFormatException ignored) {}
                 } else if (lower.startsWith("expires=")) {
-                    if (lower.contains("1970")) expired = true;
+                    if (expiredDate(attr.substring("expires=".length()).trim())) expired = true;
                 }
             }
             if (expired) {
@@ -60,16 +67,50 @@ public final class HikerCookieJar {
                 put(targetHost, name, value);
             }
         }
+        if (store.size() > MAX_HOSTS) pruneExpired();
+    }
+
+    private static boolean domainAllowed(String host, String domain) {
+        if (host.equals(domain)) return true;
+        if (!domain.contains(".")) return false;
+        if (host.matches("^\\d{1,3}(\\.\\d{1,3}){3}$") || host.contains(":")) return false;
+        return host.endsWith("." + domain);
+    }
+
+    private static boolean expiredDate(String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        String[] formats = { "EEE, dd MMM yyyy HH:mm:ss zzz", "EEE, dd-MMM-yyyy HH:mm:ss zzz" };
+        for (String fmt : formats) {
+            try {
+                SimpleDateFormat sdf = new SimpleDateFormat(fmt, Locale.US);
+                sdf.setLenient(true);
+                Date d = sdf.parse(raw);
+                return d != null && d.getTime() <= System.currentTimeMillis();
+            } catch (ParseException ignored) {}
+        }
+        return raw.contains("1970");
+    }
+
+    private void pruneExpired() {
+        Iterator<Map.Entry<String, Map<String, String>>> it = store.entrySet().iterator();
+        while (it.hasNext()) {
+            Map<String, String> m = it.next().getValue();
+            synchronized (m) {
+                if (m.isEmpty()) it.remove();
+            }
+        }
     }
 
     private void put(String host, String name, String value) {
         Map<String, String> m = store.get(host);
         if (m == null) {
+            if (store.size() >= MAX_HOSTS) return;
             m = new LinkedHashMap<String, String>();
             Map<String, String> prev = store.putIfAbsent(host, m);
             if (prev != null) m = prev;
         }
         synchronized (m) {
+            if (!m.containsKey(name) && m.size() >= MAX_COOKIES_PER_HOST) return;
             m.put(name, value);
         }
     }

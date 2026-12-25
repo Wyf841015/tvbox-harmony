@@ -396,7 +396,9 @@ public final class HikerHttp {
             }
             try {
                 String r = rr.read(raw, toHex);
-                return r == null ? "" : r;
+                if (r == null) r = "";
+                return withHeaders || withStatusCode
+                    ? wrapper(r, null, raw, r.isEmpty() ? 0 : 200, r.isEmpty() ? "no content" : "") : r;
             } catch (Exception e) {
                 return withHeaders || withStatusCode
                     ? wrapper(null, null, raw, 0, e.getMessage()) : "";

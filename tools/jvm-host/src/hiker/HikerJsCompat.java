@@ -49,7 +49,8 @@ public final class HikerJsCompat {
         StringBuilder out = new StringBuilder(js.length() + 128);
         int n = js.length();
         int i = 0;
-        boolean inS = false, inD = false, inLine = false, inBlock = false;
+        boolean inS = false, inD = false, inTpl = false, inLine = false, inBlock = false;
+        int tplExprDepth = 0;
         while (i < n) {
             char c = js.charAt(i);
             if (inLine) {
@@ -67,6 +68,30 @@ public final class HikerJsCompat {
                 } else {
                     i++;
                 }
+                continue;
+            }
+            if (inTpl) {
+                // 模板字面量文本不重写；${...} 插值表达式回到普通扫描，保持 java.* 受控重定向
+                if (c == '\\' && i + 1 < n) {
+                    out.append(c).append(js.charAt(i + 1));
+                    i += 2;
+                    continue;
+                }
+                if (c == '`') {
+                    out.append(c);
+                    inTpl = false;
+                    i++;
+                    continue;
+                }
+                if (c == '$' && i + 1 < n && js.charAt(i + 1) == '{') {
+                    out.append("${");
+                    inTpl = false;
+                    tplExprDepth = 1;
+                    i += 2;
+                    continue;
+                }
+                out.append(c);
+                i++;
                 continue;
             }
             if (inS || inD) {
@@ -88,6 +113,7 @@ public final class HikerJsCompat {
             }
             if (c == '\'') { out.append(c); inS = true; i++; continue; }
             if (c == '"') { out.append(c); inD = true; i++; continue; }
+            if (c == '`') { out.append(c); inTpl = true; i++; continue; }
             char prev = out.length() > 0 ? out.charAt(out.length() - 1) : 0;
             boolean replaced = false;
             if (!isIdentChar(prev) && prev != '.') {
@@ -102,6 +128,13 @@ public final class HikerJsCompat {
                 }
             }
             if (!replaced) { out.append(c); i++; }
+            if (tplExprDepth > 0) {
+                if (c == '{') tplExprDepth++;
+                else if (c == '}') {
+                    tplExprDepth--;
+                    if (tplExprDepth == 0) inTpl = true;
+                }
+            }
         }
         return out.toString();
     }
@@ -123,6 +156,7 @@ public final class HikerJsCompat {
         boolean inObjValue = false;
         boolean pendingEval = false;
         int parenDepth = 0;
+        int catchSeq = 0;
         while (!sc.eof()) {
             char c = sc.peek();
             if (c == '\'' || c == '"') {
@@ -172,8 +206,8 @@ public final class HikerJsCompat {
                     out.append("/*RAW*/eval(__hiker('compat', String(");
                     pendingEval = true;
                 } else if (isOptionalCatch) {
-                    // Rhino 1.7.13 不支持 ES2019 catch {} 可选绑定
-                    out.append("catch (e)");
+                    // Rhino 1.7.13 不支持 ES2019 catch {} 可选绑定；唯一名避免遮蔽外层变量
+                    out.append("catch (__hikerCatch").append(catchSeq++).append(')');
                 } else if (isObjKey) {
                     out.append(id).append(": ").append(id);
                 } else {
@@ -386,8 +420,9 @@ public final class HikerJsCompat {
                         appendPart(parts, lit.toString());
                         lit.setLength(0);
                     }
-                    String expr = readTemplateExpr();
-                    parts.append(" + (").append(transform(expr)).append(")");
+                    StringBuilder expr = new StringBuilder();
+                    readTemplateExpr(expr);
+                    parts.append(" + (").append(transform(expr.toString())).append(")");
                     continue;
                 }
                 if (c == '\\' && pos + 1 < s.length()) {
@@ -432,38 +467,57 @@ public final class HikerJsCompat {
             return parts.toString();
         }
 
-        /** 扫描 ${...} 表达式，正确跳过字符串/嵌套模板/注释，pos 停在 '}' 之后 */
-        private String readTemplateExpr() {
-            int start = pos;
+        /** 扫描 ${...} 表达式，正确跳过字符串/嵌套模板/注释/正则，pos 停在 '}' 之后 */
+        private void readTemplateExpr(StringBuilder expr) {
             int brace = 1;
-            int paren = 0;
+            char lastSignificant = '\0';
             while (pos < s.length() && brace > 0) {
                 char e = s.charAt(pos);
                 if (e == '\'' || e == '"') {
+                    int start = pos;
                     readString();
+                    expr.append(s, start, pos);
+                    lastSignificant = '"';
                 } else if (e == '`') {
-                    readTemplate();
+                    // 保留嵌套模板的转换结果，避免把反引号模板原样留给 Rhino 1.7.13
+                    expr.append(readTemplate());
+                    lastSignificant = '"';
                 } else if (e == '/' && pos + 1 < s.length() && s.charAt(pos + 1) == '/') {
+                    int start = pos;
                     readLineComment();
+                    expr.append(s, start, pos);
                 } else if (e == '/' && pos + 1 < s.length() && s.charAt(pos + 1) == '*') {
+                    int start = pos;
                     readBlockComment();
+                    expr.append(s, start, pos);
+                } else if (e == '/' && canStartRegex(lastSignificant, expr)) {
+                    int start = pos;
+                    readRegex();
+                    expr.append(s, start, pos);
+                    lastSignificant = '/';
                 } else if (e == '{') {
                     brace++;
+                    expr.append(e);
+                    lastSignificant = e;
                     pos++;
                 } else if (e == '}') {
                     brace--;
                     pos++;
-                } else if (e == '(') {
-                    paren++;
-                    pos++;
-                } else if (e == ')') {
-                    if (paren > 0) paren--;
-                    pos++;
+                    if (brace > 0) expr.append('}');
+                    lastSignificant = '}';
                 } else {
+                    expr.append(e);
+                    if (!Character.isWhitespace(e)) lastSignificant = e;
                     pos++;
                 }
             }
-            return s.substring(start, Math.max(start, pos - 1));
+        }
+
+        private static boolean canStartRegex(char prev, StringBuilder expr) {
+            if (prev == '\0') return true;
+            if ("=(,:[!&|?{;+-*%^~<>".indexOf(prev) >= 0) return true;
+            int len = expr.length();
+            return len >= 6 && expr.substring(len - 6).equals("return");
         }
 
         private static void appendPart(StringBuilder parts, String lit) {

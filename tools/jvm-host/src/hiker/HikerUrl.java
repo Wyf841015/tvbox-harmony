@@ -22,8 +22,8 @@ public final class HikerUrl {
         java.util.regex.Pattern.compile("#threads=\\d{1,2}#");
 
     private static final String[] VIDEO_EXTS = {
-        ".mp4", ".m3u8", ".flv", ".avi", ".3gp", "mpeg", ".wmv", ".mov", "rmvb", ".dat", ".mkv",
-        "qqBFdownload", "mime=video%2F"
+        ".mp4", ".m3u8", ".flv", ".avi", ".3gp", ".mpeg", ".wmv", ".mov", ".rmvb", ".dat", ".mkv",
+        "qqbfdownload", "mime=video%2f"
     };
     private static final String[] AUDIO_EXTS = {".mp3", ".wav", ".ogg", ".flac", ".m4a"};
     private static final String[] IMAGE_EXTS = {".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp"};
@@ -157,7 +157,8 @@ public final class HikerUrl {
         if (url == null || url.isEmpty()) return false;
         if (url.contains("ignoreVideo=true") || url.contains("ignoreMusic=true")) return false;
         if (url.contains("isVideo=true") || url.contains("isMusic=true")) return true;
-        String path = stripHeaders(clearTag(url)).split("\\?")[0];
+        String path = stripHeaders(clearTag(url)).split("\\?")[0]
+            .toLowerCase(java.util.Locale.ROOT);
         for (String ext : VIDEO_EXTS) {
             if (path.contains(ext)) return true;
         }
@@ -170,7 +171,8 @@ public final class HikerUrl {
     public static boolean isImage(String url) {
         if (url == null || url.isEmpty()) return false;
         if (url.startsWith("x5Play://") || url.contains("ignoreImg=true")) return false;
-        String path = stripHeaders(clearTag(url)).split("\\?")[0];
+        String path = stripHeaders(clearTag(url)).split("\\?")[0]
+            .toLowerCase(java.util.Locale.ROOT);
         for (String ext : IMAGE_EXTS) {
             if (path.toLowerCase(java.util.Locale.ROOT).contains(ext)) return true;
         }

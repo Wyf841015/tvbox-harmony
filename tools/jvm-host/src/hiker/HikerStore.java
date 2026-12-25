@@ -423,7 +423,7 @@ public final class HikerStore {
         if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new IOException("无法创建目录: " + dir);
         }
-        File tmp = new File(dir, f.getName() + ".tmp");
+        File tmp = uniqueTempFile(dir, f.getName());
         try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
             w.write(content == null ? "" : content);
         }
@@ -435,12 +435,17 @@ public final class HikerStore {
         }
     }
 
+    /** 每次写入使用唯一临时名，避免并发写同一目标时互相覆盖/读半文件 */
+    private static File uniqueTempFile(File dir, String name) {
+        return new File(dir, name + "." + java.util.UUID.randomUUID().toString().replace("-", "") + ".tmp");
+    }
+
     private static void writeBytesAtomic(File f, byte[] data) throws IOException {
         File dir = f.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new IOException("无法创建目录: " + dir);
         }
-        File tmp = new File(dir, f.getName() + ".tmp");
+        File tmp = uniqueTempFile(dir, f.getName());
         try (java.io.OutputStream out = new FileOutputStream(tmp)) {
             out.write(data == null ? new byte[0] : data);
         }

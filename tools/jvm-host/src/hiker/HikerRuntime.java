@@ -5,6 +5,9 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URL;
@@ -23,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 并通过 HikerSandbox 在严格白名单下执行。
  */
 public class HikerRuntime {
+    private static final Gson GSON = new Gson();
+
     public static final String MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 11; Mi 10 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/88.0.4324.152 Mobile Safari/537.36";
     public static final String PC_UA =
@@ -850,11 +855,11 @@ public class HikerRuntime {
         head.append(HikerJs.jsVar("PC_UA", PC_UA));
         head.append("var MY_UA = {mobileUa: MOBILE_UA, pcUa: PC_UA};\n");
         String p = paramsJson == null ? "" : paramsJson.trim();
-        if (p.isEmpty()) {
-            head.append("var MY_PARAMS = {};\n");
-        } else {
-            head.append("var _my_params = ").append(HikerJs.jsString(p)).append(";\n");
-            head.append("var MY_PARAMS = JSON.parse(_my_params);\n");
+        head.append("var MY_PARAMS = {};\n");
+        if (!p.isEmpty()) {
+            // 非 JSON（如 key=value&...）不得让整个规则脚本因 SyntaxError 中断
+            head.append("try { MY_PARAMS = JSON.parse(")
+                .append(HikerJs.jsString(p)).append("); } catch (e) {}\n");
         }
         if (input != null) head.append(HikerJs.jsVar("input", input));
         // 规范 §3.10 appendLineVar：统计前导行数，供 setError 换算真实脚本行号
@@ -1015,30 +1020,14 @@ public class HikerRuntime {
     }
 
     private static String extractJsonString(String json, String key) {
-        if (json == null) return null;
-        String needle = "\"" + key + "\"";
-        int i = json.indexOf(needle);
-        if (i < 0) return null;
-        int colon = json.indexOf(':', i + needle.length());
-        if (colon < 0) return null;
-        int q1 = json.indexOf('"', colon + 1);
-        if (q1 < 0) return null;
-        StringBuilder sb = new StringBuilder();
-        for (int j = q1 + 1; j < json.length(); j++) {
-            char c = json.charAt(j);
-            if (c == '\\' && j + 1 < json.length()) {
-                char n = json.charAt(++j);
-                if (n == 'n') sb.append('\n');
-                else if (n == 't') sb.append('\t');
-                else if (n == 'r') sb.append('\r');
-                else sb.append(n);
-            } else if (c == '"') {
-                return sb.toString();
-            } else {
-                sb.append(c);
-            }
+        if (json == null || json.isEmpty()) return null;
+        try {
+            JsonObject o = GSON.fromJson(json, JsonObject.class);
+            if (o == null || !o.has(key) || o.get(key).isJsonNull()) return null;
+            return o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : null;
+        } catch (Exception ignored) {
+            return null;
         }
-        return null;
     }
 
     private static String homeOf(String url) {
