@@ -9,6 +9,7 @@ import { wantAgent } from '@kit.AbilityKit';
 import { bootJvmAsync, isJvmBootDone } from '../api/JvmBoot';
 import { PlaybackManager } from '../utils/PlaybackManager';
 import { showLaunchNotices } from '../utils/LaunchNotice';
+import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory } from '../utils/MemoryGuard';
 import { MaterialPrefs } from '../utils/MaterialPrefs';
 import { PanConfig } from '../utils/PanConfig';
 import { BackupService } from '../utils/BackupService';
@@ -89,9 +90,29 @@ export default class EntryAbility extends UIAbility {
   /** 仅当存在本地配置时才启动原生 mpv/JVM，避免首次安装空配置时原生库崩溃 */
   private async bootstrapNativeAfterConfig(): Promise<void> {
     try {
+      // 启动早期内存压力检查（R5）：必须在 JNI_CreateJavaVM 之前完成，
+      // 低内存下 HotSpot 初始化可能 mprotect 失败直接 exit(1) 闪退，来不及提示。
+      let memWarn: boolean = false;
+      try {
+        const info: MemoryPressureInfo = await runMemoryGuardCheck();
+        if (shouldWarnMemory(info)) {
+          memWarn = true;
+          // 由 HomePage 在启动门/首帧前串行展示提示，关闭后再启动 JVM（避免并发弹窗闪退）
+          AppStorage.setOrCreate<MemoryPressureInfo>('memPressureInfo', info);
+          AppStorage.setOrCreate<boolean>('memPressureWarnPending', true);
+          hilog.warn(DOMAIN, 'EntryAbility',
+            'memory pressure high (avail=%{public}dMB), defer JVM boot until user ack', info.memAvailableMb);
+        }
+      } catch (_eMem) {
+        // fail-open（R6）：检查异常不拦启动
+      }
       const cfg: string = await PreferencesUtil.get('config_json', '');
       if (cfg.length === 0) {
         hilog.info(DOMAIN, 'EntryAbility', 'no local config, skip native bootstrap');
+        return;
+      }
+      if (memWarn) {
+        // 提示展示并关闭后由 HomePage 调 bootJvmAsync(ctx, 0)
         return;
       }
       // 首帧后异步启动 JVM（内部会先确保 mpv 在 JVM 之前创建）

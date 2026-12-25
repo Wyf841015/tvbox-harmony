@@ -16,6 +16,7 @@ import { MovieSort, SortData, SortFilter, applyCustomOrder, createSortData } fro
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BackupService } from '../utils/BackupService';
 import { showLaunchNotices } from '../utils/LaunchNotice';
+import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory, claimMemoryWarn, showMemoryPressureDialog } from '../utils/MemoryGuard';
 import { SourceBean } from '../model/SourceBean';
 import { VodCard } from '../components/VodCard';
 import { preloadImages } from '../components/NetworkImage';
@@ -336,6 +337,8 @@ struct HomePage {
     try { display.on('change', this.displayListener); display.on('foldStatusChange', this.foldListener); } catch (e) {}
     // 安全区初始化不能拦住首页数据加载（冷启动偶发 window API 未就绪会抛错）
     try { await this.initInset(); } catch (e) { hilog.warn(0x0001, 'YSC', 'initInset skipped: %{public}s', String(e)); }
+    // 内存压力提示必须早于任何 JVM 启动 / 启动门 / 启动提示，且与它们串行（R1/R4/R5）
+    await this.awaitMemoryWarnGate();
     if (isJvmBootDone()) {
       this.afterBootGate();
       return;
@@ -360,6 +363,46 @@ struct HomePage {
       }
     }).catch((_e: Object): void => {
       this.showBootGateChoice();
+    });
+  }
+
+  /**
+   * 启动早期内存压力门：等待 EntryAbility 同一次检查结果（single-flight）；
+   * 压力高时先弹一次「内存不足提醒」，用户点「知道了」后才返回，后续 JVM 启动、
+   * 首次运行启动门、版权/版本弹窗依次进行，保证同一时刻只有一个弹窗。
+   * fail-open：检查或弹窗失败都不阻断启动。
+   */
+  private async awaitMemoryWarnGate(): Promise<void> {
+    let info: MemoryPressureInfo;
+    try {
+      info = await runMemoryGuardCheck();
+    } catch (_e) {
+      return;
+    }
+    if (!shouldWarnMemory(info)) return;
+    if (!claimMemoryWarn(info)) return;
+    try { AppStorage.setOrCreate<boolean>('memPressureWarnPending', false); } catch (_eFlag) {}
+    try { AppStorage.setOrCreate<MemoryPressureInfo>('memPressureInfo', info); } catch (_eInfo) {}
+    await new Promise<void>((resolve: () => void): void => {
+      let settled: boolean = false;
+      let fallbackTimer: number = -1;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer !== -1) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = -1;
+        }
+        resolve();
+      };
+      try {
+        showMemoryPressureDialog(this.getUIContext(), info, finish);
+      } catch (_e) {
+        finish();
+        return;
+      }
+      // 兜底：弹窗异常消失且未回调时也不永久卡住启动（正常点「知道了」会先走 finish）
+      fallbackTimer = setTimeout((): void => { finish(); }, 60000);
     });
   }
 

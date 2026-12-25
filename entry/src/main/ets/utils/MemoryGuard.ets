@@ -1,0 +1,329 @@
+/**
+ * MemoryGuard - 冷启动系统内存压力检查与提示。
+ *
+ * 【背景】2026-12-25 真机排查：设备处于高内存压力窗口时，JNI_CreateJavaVM 在
+ * HotSpot 初始化阶段 mprotect(PROT_EXEC) 失败并直接 exit(1)，进程被 appspawn
+ * 记为 exit with code:1，闪退且无任何提示（不走 vfprintf/exit 钩子、不产生信号，
+ * JvmBoot 的 sigsetjmp 守卫与回落逻辑都接不住）。因此在创建 JVM 之前先把
+ * “内存过低”告知用户，是当前唯一能在闪退发生前给用户可行动提示的位置。
+ * 本模块只做读数 + 判定 + 提示，不解决 JVM 初始化 exit(1) 的根因。
+ *
+ * 【数据来源（按优先级）】
+ * 1. /proc/meminfo：fileIo.readTextSync 读取并解析 MemTotal / MemAvailable /
+ *    MemFree / SwapTotal / SwapFree（单位 kB）。
+ * 2. native sysinfo(2)：libmem_napi.so 的 getSysMem()（/proc 被沙箱拦截时兜底；
+ *    参考 SearchCapacity.ets：HarmonyOS NEXT 把 /proc/cpuinfo、/sys 拦在沙箱外）。
+ *    注意 sysinfo.freeram 不含可回收 page cache，与 MemAvailable 口径不同，
+ *    阈值按来源分别标定，不可混用。
+ * 3. 都读不到 → fail-open：不弹窗，仅打 [MemoryGuard] read failed 日志。
+ *
+ * 【真机验证结论】本文件写入时设备未连接（hdc list targets 为空），
+ * /proc/meminfo 在应用沙箱内是否可读尚待真机确认；两条路径都已实现，
+ * 真机首启看 hilog 的 source=procfs|sysinfo 即可确认实际生效来源。
+ *
+ * 【并发约束】弹窗与启动门、版权/版本弹窗必须串行（LaunchNotice.ets 已有并发弹窗
+ * 闪退教训）：EntryAbility 只做检查并暂缓 JVM 启动，由 HomePage 在启动门之前
+ * 展示一次，用户点「知道了」后再继续启动流程。每次进程冷启动只检查、只弹一次。
+ */
+import { fileIo } from '@kit.CoreFileKit';
+import { UIContext, promptAction, ComponentContent } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import mem from 'libmem_napi.so';
+
+/** 主判据：MemAvailable 低于该值（MB）判定压力高。
+ * 依据 2026-12-25 真机排查数据标定（正常态 MemAvailable≈2.7GB、MemFree≈0.5GB；
+ * 故障窗口 MemFree≈0.48GB、memmgr 报可用贴底），可按真机表现调整。 */
+export const MEM_AVAIL_WARN_MB: number = 1200;
+
+/** 主判据：MemAvailable 低于总内存该比例判定压力高（与绝对阈值取「或」）。
+ * 依据同上，可按真机表现调整。 */
+export const MEM_AVAIL_WARN_RATIO: number = 0.12;
+
+/** 辅判据：SwapFree 低于 SwapTotal 该比例（swap 接近耗尽）判定压力高。
+ * 依据 2026-12-25 排查数据（故障窗口 Swap 12.6GB 已换出约 6.5GB）标定，可按真机表现调整。 */
+export const SWAP_FREE_WARN_RATIO: number = 0.10;
+
+/** 仅有 sysinfo 时的判据：(freeram + bufferram) 低于总内存该比例判定压力高。
+ * sysinfo 不含可回收 page cache，口径远小于 MemAvailable，单独标定，可按真机表现调整。 */
+export const SYSINFO_FREE_WARN_RATIO: number = 0.08;
+
+/** 提示标题与固定正文（R3） */
+export const MEMORY_WARN_TITLE: string = '内存不足提醒';
+export const MEMORY_WARN_TEXT: string = '应用可用内存过低，可能导致闪退，建议清理内存后再次打开。';
+
+const LOG_DOMAIN: number = 0x0001;
+const LOG_TAG: string = 'MemoryGuard';
+
+/** 内存压力检查结果（纯数据，可安全存入 AppStorage） */
+export class MemoryPressureInfo {
+  ok: boolean = false;
+  /** normal | high */
+  level: string = 'normal';
+  memTotalMb: number = 0;
+  /** procfs 口径为 MemAvailable；sysinfo 口径为 freeram + bufferram */
+  memAvailableMb: number = 0;
+  swapTotalMb: number = 0;
+  swapFreeMb: number = 0;
+  /** procfs | sysinfo | none */
+  source: string = '';
+  raw: string = '';
+}
+
+interface ProcMemRaw {
+  memTotalKb: number;
+  memAvailableKb: number;
+  swapTotalKb: number;
+  swapFreeKb: number;
+}
+
+interface SysMemJson {
+  ok: boolean;
+  totalram: number;
+  freeram: number;
+  bufferram: number;
+  totalswap: number;
+  freeswap: number;
+}
+
+/** 取 /proc/meminfo 某一行（如 'MemTotal:'）的 kB 数值，不存在返回 -1 */
+function parseMeminfoKb(lines: string[], key: string): number {
+  for (const line of lines) {
+    if (!line.startsWith(key)) continue;
+    const rest: string = line.substring(key.length).trim();
+    const sp: number = rest.indexOf(' ');
+    const numStr: string = sp >= 0 ? rest.substring(0, sp) : rest;
+    const v: number = Number.parseInt(numStr, 10);
+    return Number.isNaN(v) ? -1 : v;
+  }
+  return -1;
+}
+
+/** 解析 /proc/meminfo 文本；缺少 MemTotal/MemAvailable 时返回 null（交给 sysinfo 兜底） */
+function parseMeminfo(text: string): MemoryPressureInfo | null {
+  const lines: string[] = text.split('\n');
+  const raw: ProcMemRaw = {
+    memTotalKb: parseMeminfoKb(lines, 'MemTotal:'),
+    memAvailableKb: parseMeminfoKb(lines, 'MemAvailable:'),
+    swapTotalKb: parseMeminfoKb(lines, 'SwapTotal:'),
+    swapFreeKb: parseMeminfoKb(lines, 'SwapFree:')
+  };
+  if (raw.memTotalKb <= 0 || raw.memAvailableKb < 0) {
+    return null;
+  }
+  const info: MemoryPressureInfo = new MemoryPressureInfo();
+  info.ok = true;
+  info.source = 'procfs';
+  info.memTotalMb = Math.round(raw.memTotalKb / 1024);
+  info.memAvailableMb = Math.round(raw.memAvailableKb / 1024);
+  info.swapTotalMb = raw.swapTotalKb > 0 ? Math.round(raw.swapTotalKb / 1024) : 0;
+  info.swapFreeMb = raw.swapFreeKb > 0 ? Math.round(raw.swapFreeKb / 1024) : 0;
+  info.raw = text.length > 2048 ? text.substring(0, 2048) : text;
+  return info;
+}
+
+/** 通过 native sysinfo(2) 读取；失败抛错由调用方汇总 */
+function readSysinfoMem(): MemoryPressureInfo | null {
+  const raw: string = String(mem.getSysMem());
+  let j: SysMemJson;
+  try {
+    j = JSON.parse(raw) as SysMemJson;
+  } catch (_e) {
+    throw new Error('invalid json: ' + raw.substring(0, 120));
+  }
+  const totalBytes: number = Number(j.totalram) || 0;
+  if (j.ok !== true || totalBytes <= 0) {
+    return null;
+  }
+  const freeBytes: number = (Number(j.freeram) || 0) + (Number(j.bufferram) || 0);
+  const swapTotalBytes: number = Number(j.totalswap) || 0;
+  const swapFreeBytes: number = Number(j.freeswap) || 0;
+  const mb: number = 1024 * 1024;
+  const info: MemoryPressureInfo = new MemoryPressureInfo();
+  info.ok = true;
+  info.source = 'sysinfo';
+  info.memTotalMb = Math.round(totalBytes / mb);
+  info.memAvailableMb = Math.round(freeBytes / mb);
+  info.swapTotalMb = Math.round(swapTotalBytes / mb);
+  info.swapFreeMb = Math.round(swapFreeBytes / mb);
+  info.raw = raw;
+  return info;
+}
+
+/** 纯查询：读系统内存并计算是否压力高；永不抛（失败返回 ok=false） */
+export async function checkMemoryPressure(): Promise<MemoryPressureInfo> {
+  const errors: string[] = [];
+  // 1) 首选 /proc/meminfo
+  try {
+    const text: string = fileIo.readTextSync('/proc/meminfo');
+    const fromProc: MemoryPressureInfo | null = parseMeminfo(text);
+    if (fromProc !== null) {
+      fromProc.level = shouldWarnMemory(fromProc) ? 'high' : 'normal';
+      return fromProc;
+    }
+    errors.push('procfs: missing MemTotal/MemAvailable');
+  } catch (e) {
+    errors.push('procfs: ' + String(e));
+  }
+  // 2) 兜底 native sysinfo(2)
+  try {
+    const fromSys: MemoryPressureInfo | null = readSysinfoMem();
+    if (fromSys !== null) {
+      fromSys.level = shouldWarnMemory(fromSys) ? 'high' : 'normal';
+      return fromSys;
+    }
+    errors.push('sysinfo: invalid result');
+  } catch (e) {
+    errors.push('sysinfo: ' + String(e));
+  }
+  // 3) fail-open（R6）：拿不到数据不误报
+  const failed: MemoryPressureInfo = new MemoryPressureInfo();
+  failed.ok = false;
+  failed.source = 'none';
+  failed.raw = errors.join(' | ');
+  return failed;
+}
+
+/** 阈值判定（纯函数）：ok=false 永远不告警（fail-open） */
+export function shouldWarnMemory(info: MemoryPressureInfo): boolean {
+  if (!info.ok) return false;
+  const total: number = info.memTotalMb;
+  if (total <= 0) return false;
+  if (info.source === 'procfs') {
+    if (info.memAvailableMb < MEM_AVAIL_WARN_MB) return true;
+    if (info.memAvailableMb < total * MEM_AVAIL_WARN_RATIO) return true;
+    if (info.swapTotalMb > 0 && info.swapFreeMb < info.swapTotalMb * SWAP_FREE_WARN_RATIO) return true;
+    return false;
+  }
+  // sysinfo 口径：freeram + bufferram 不含可回收 page cache，只按比例判据
+  if (info.memAvailableMb < total * SYSINFO_FREE_WARN_RATIO) return true;
+  if (info.swapTotalMb > 0 && info.swapFreeMb < info.swapTotalMb * SWAP_FREE_WARN_RATIO) return true;
+  return false;
+}
+
+// ===== 进程内单次检查（R1：冷启动只查一次，切后台回前台不重复）=====
+let checkInFlight: Promise<MemoryPressureInfo> | null = null;
+let lastInfo: MemoryPressureInfo | null = null;
+let warnClaimed: boolean = false;
+
+/** 启动检查入口（single-flight）：EntryAbility 与 HomePage 共享同一次读数，只打一条诊断日志 */
+export function runMemoryGuardCheck(): Promise<MemoryPressureInfo> {
+  if (checkInFlight === null) {
+    checkInFlight = checkMemoryPressure().then((info: MemoryPressureInfo): MemoryPressureInfo => {
+      lastInfo = info;
+      if (info.ok) {
+        const warn: boolean = info.level === 'high';
+        hilog.info(LOG_DOMAIN, LOG_TAG,
+          '[MemoryGuard] avail=%{public}dMB total=%{public}dMB swapFree=%{public}dMB level=%{public}s warn=%{public}s source=%{public}s',
+          info.memAvailableMb, info.memTotalMb, info.swapFreeMb, info.level, String(warn), info.source);
+      } else {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, '[MemoryGuard] read failed: %{public}s', info.raw);
+      }
+      return info;
+    });
+  }
+  return checkInFlight;
+}
+
+/** 最近一次检查结果（未检查时为 null） */
+export function getLastMemoryPressureInfo(): MemoryPressureInfo | null {
+  return lastInfo;
+}
+
+/** 领取一次告警展示权：同一进程只弹一次；压力不高或已被领取返回 false */
+export function claimMemoryWarn(info: MemoryPressureInfo): boolean {
+  if (warnClaimed || !shouldWarnMemory(info)) return false;
+  warnClaimed = true;
+  return true;
+}
+
+// ===== 提示弹窗（轻量：纯文本 + 单按钮，不加载图片、不发请求）=====
+class MemoryWarnDialogParams {
+  title: string = MEMORY_WARN_TITLE;
+  body: string = MEMORY_WARN_TEXT;
+  detail: string = '';
+  controller: promptAction.DialogController;
+  onDone: () => void;
+
+  constructor(controller: promptAction.DialogController, onDone: () => void, detail: string) {
+    this.controller = controller;
+    this.onDone = onDone;
+    this.detail = detail;
+  }
+}
+
+@Builder
+function MemoryWarnDialogContent(params: MemoryWarnDialogParams): void {
+  Column({ space: 12 }) {
+    Text(params.title)
+      .fontSize(20)
+      .fontWeight(FontWeight.Bold)
+      .fontColor($r('app.color.font_primary'))
+      .textAlign(TextAlign.Start)
+      .width('100%')
+
+    Text(params.body)
+      .fontSize(15)
+      .fontColor($r('app.color.font_primary'))
+      .textAlign(TextAlign.Start)
+      .lineHeight(24)
+      .width('100%')
+
+    if (params.detail.length > 0) {
+      Text(params.detail)
+        .fontSize(12)
+        .fontColor($r('app.color.font_secondary'))
+        .textAlign(TextAlign.Start)
+        .width('100%')
+    }
+
+    Row() {
+      Blank()
+      Text('知道了')
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.font_on_brand'))
+        .backgroundColor($r('app.color.brand'))
+        .borderRadius(16)
+        .padding({ left: 20, right: 20, top: 10, bottom: 10 })
+        .height(44)
+        .onClick(() => {
+          // 先关闭弹窗再回调，避免回调里立即启动的后续流程与当前弹窗叠窗
+          params.controller.close();
+          params.onDone();
+        })
+    }
+    .width('100%')
+  }
+  .width('100%')
+  .padding(20)
+  .backgroundColor($r('app.color.comp_background_card'))
+  .borderRadius(20)
+  .alignItems(HorizontalAlign.Start)
+}
+
+/**
+ * 展示内存不足提示（R3/R4）：autoCancel=false，只有「知道了」一个确认动作；
+ * 关闭后通过 onDone 通知调用方继续启动。打开失败也会回调 onDone，不阻断启动。
+ */
+export function showMemoryPressureDialog(uiContext: UIContext, info: MemoryPressureInfo, onDone?: () => void): void {
+  let finished: boolean = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
+    if (onDone) onDone();
+  };
+  try {
+    const controller: promptAction.DialogController = new promptAction.DialogController();
+    const detail: string = info.ok
+      ? ('当前可用 ' + info.memAvailableMb + ' MB / 总计 ' + info.memTotalMb + ' MB')
+      : '';
+    const params: MemoryWarnDialogParams = new MemoryWarnDialogParams(controller, finish, detail);
+    const content: ComponentContent<MemoryWarnDialogParams> =
+      new ComponentContent<MemoryWarnDialogParams>(uiContext, wrapBuilder(MemoryWarnDialogContent), params);
+    const options: promptAction.BaseDialogOptions = { autoCancel: false };
+    uiContext.getPromptAction().openCustomDialogWithController(content, controller, options)
+      .catch((_e: Error): void => { finish(); });
+  } catch (_e) {
+    finish();
+  }
+}

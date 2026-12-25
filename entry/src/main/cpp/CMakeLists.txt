@@ -87,3 +87,11 @@ add_library(python_napi SHARED python_napi.cpp)
 target_link_libraries(python_napi PUBLIC libace_napi.z.so libhilog_ndk.z.so ${CMAKE_DL_LIBS})
 target_compile_options(python_napi PRIVATE -fexceptions -frtti)
 set_target_properties(python_napi PROPERTIES PREFIX "lib" SUFFIX ".so")
+
+# ===== 系统内存读数（libmem_napi.so）=====
+# 启动早期 MemoryGuard 的 sysinfo(2) 兜底（/proc/meminfo 在沙箱内可能不可读）。
+# 只读，不涉及 JVM / 运行模式逻辑。
+add_library(mem_napi SHARED mem_napi.cpp)
+target_link_libraries(mem_napi PUBLIC libace_napi.z.so)
+target_compile_options(mem_napi PRIVATE -fexceptions -frtti -fvisibility=hidden)
+set_target_properties(mem_napi PROPERTIES PREFIX "lib" SUFFIX ".so")
