@@ -973,4 +973,9 @@ D3 沙箱边界（仅放行 `hiker.*`、无全局 `java/javax/Packages`、无反
 - Node 离线：`hiker-import-protocols.test.js` 51/51 通过（新增 8 项类别断言：`type=other` + 影视布局支持、纯文本/无布局仍拒绝、显式 `read` 不被改写）；真实规则校验：红果短剧 `other -> video supported=true`，红果剧场 `video supported=true`。
 - Java 宿主：`build-host.sh` 重编译 0 error；新增 `NavControlFilterTest` 5 项全过（仅保留真实导航分类「短剧」，清除缓存不出现在分类与列表）；既有 `UiSubpageCategoryTest` 12/12 通过；真实红果剧场规则 `homeContent` 分类由 12 个降为 11 个，`清除缓存` 已消失，列表 50 条正常。
 - 构建：`hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon`：`BUILD SUCCESSFUL in 48 s 819 ms`（0 ERROR）。
-- 真机：构建完成后设备已断开（`hdc` 无连接），本轮未执行真机导入复验；待设备在线后复验两条口令导入与首页分类。全程未 push、未打 tag、未改版本号（保持 `0.10.1 / versionCode=10010000`）。
+- 真机（设备 `4DT0224C18033421`，安装最新签名 HAP 复验）：
+  - 红果剧场（激活线路 `hiker:acd93ce9b46c6c5e`）：冷启动日志 `sourceKey=hiker:acd93ce9b46c6c5e sourceName=红果剧场`，`loadHomeContent` 返回 `sortList=12`；`uitest dumpLayout` 首页分类栏仅「漫剧 / 短剧 / 榜单 / 画风 / 主题」等真实导航分类，**无「清除缓存」**；「历史」「收藏」只出现在底部导航栏，未被当作分类。
+  - 红果短剧（设置 → 数据 → 配置地址输入 `云6oooole/xxxxxx/qh6zdtgo7nrmbvsi` 点「加载」）：日志 `parseConfig: Hiker-only line key=hiker:f907b08675ec4bf8 count=1` → `loadHikerLine` → `activateHikerLine`，**未出现「非视频类线路不支持」拦截**；配置地址自动更新为 `hiker:f907b08675ec4bf8` 并关闭弹窗。
+  - 冷启动持久化：`sourceKey=hiker:f907b08675ec4bf8 sourceName=红果短剧`，`loadHomeContent result: sortList=6 videoList=26`；首页顶部显示「鸿视 / JVM · 海阔 / 红果短剧」，分类栏「推荐 / 真人剧 / 漫剧 / AI剧 / 漫画 / 小说 / 听书」，列表正常加载剧目（含集数与简介），「小说」分类 26 部。
+  - 备注：测试中误触一次短剧播放，出现 `mpv 播放失败：播放解析结果不是可播放地址：pics://...`（规则自身返回图集地址），与本次类别判定/导航过滤无关。
+  - 全程未 push、未打 tag、未改版本号（保持 `0.10.1 / versionCode=10010000`）。
