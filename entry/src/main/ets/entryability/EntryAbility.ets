@@ -9,7 +9,7 @@ import { wantAgent } from '@kit.AbilityKit';
 import { bootJvmAsync, isJvmBootDone } from '../api/JvmBoot';
 import { PlaybackManager } from '../utils/PlaybackManager';
 import { showLaunchNotices } from '../utils/LaunchNotice';
-import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory } from '../utils/MemoryGuard';
+import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory, closeMemoryGate, openMemoryGate } from '../utils/MemoryGuard';
 import { MaterialPrefs } from '../utils/MaterialPrefs';
 import { PanConfig } from '../utils/PanConfig';
 import { BackupService } from '../utils/BackupService';
@@ -90,8 +90,11 @@ export default class EntryAbility extends UIAbility {
   /** 仅当存在本地配置时才启动原生 mpv/JVM，避免首次安装空配置时原生库崩溃 */
   private async bootstrapNativeAfterConfig(): Promise<void> {
     try {
-      // 启动早期内存压力检查（R5）：必须在 JNI_CreateJavaVM 之前完成，
-      // 低内存下 HotSpot 初始化可能 mprotect 失败直接 exit(1) 闪退，来不及提示。
+      // 启动早期内存压力检查（R5）：必须先于 JVM 与 mpv 原生加载完成。
+      // 低内存下 HotSpot 初始化可能 mprotect 失败直接 exit(1) 闪退，来不及提示；
+      // 检查期间关闭内存门，JvmBoot 的任何启动入口都会 waitMemoryGate() 等待，
+      // 只有检查通过（或告警弹窗被用户确认）后才放行 JVM/mpv 加载。
+      closeMemoryGate();
       let memWarn: boolean = false;
       try {
         const info: MemoryPressureInfo = await runMemoryGuardCheck();
@@ -101,10 +104,14 @@ export default class EntryAbility extends UIAbility {
           AppStorage.setOrCreate<MemoryPressureInfo>('memPressureInfo', info);
           AppStorage.setOrCreate<boolean>('memPressureWarnPending', true);
           hilog.warn(DOMAIN, 'EntryAbility',
-            'memory pressure high (avail=%{public}dMB), defer JVM boot until user ack', info.memAvailableMb);
+            'memory pressure high (avail=%{public}dMB), defer JVM/mpv load until user ack', info.memAvailableMb);
+        } else {
+          // 无需告警：检查已结束，放行后续 JVM/mpv 加载
+          openMemoryGate();
         }
       } catch (_eMem) {
         // fail-open（R6）：检查异常不拦启动
+        openMemoryGate();
       }
       const cfg: string = await PreferencesUtil.get('config_json', '');
       if (cfg.length === 0) {
@@ -118,6 +125,7 @@ export default class EntryAbility extends UIAbility {
       // 首帧后异步启动 JVM（内部会先确保 mpv 在 JVM 之前创建）
       bootJvmAsync(this.context, 1500);
     } catch (e) {
+      openMemoryGate();
       hilog.error(DOMAIN, 'EntryAbility', 'bootstrapNativeAfterConfig failed: %{public}s', String(e));
     }
   }

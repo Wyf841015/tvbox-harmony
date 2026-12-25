@@ -13,7 +13,9 @@
 #include "napi/native_api.h"
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/sysinfo.h>
+#include <unistd.h>
 
 static napi_value GetSysMem(napi_env env, napi_callback_info info) {
   (void)info;
@@ -39,9 +41,35 @@ static napi_value GetSysMem(napi_env env, napi_callback_info info) {
   return out;
 }
 
+/*
+ * 直接读 /proc/meminfo 文本（最多 4KB）。
+ * ArkTS fileIo 在 HarmonyOS NEXT 沙箱内读 /proc 会被拦截（真机实测），
+ * 这里尝试用 native open/read 读取；读不到返回空串，由 ArkTS 侧继续退到 sysinfo。
+ */
+static napi_value ReadProcMeminfo(napi_env env, napi_callback_info info) {
+  (void)info;
+  char buf[4096];
+  int n = -1;
+  int fd = open("/proc/meminfo", O_RDONLY);
+  if (fd >= 0) {
+    n = static_cast<int>(read(fd, buf, sizeof(buf) - 1));
+    close(fd);
+  }
+  if (n <= 0) {
+    napi_value out = nullptr;
+    napi_create_string_utf8(env, "", 0, &out);
+    return out;
+  }
+  buf[n] = '\0';
+  napi_value out = nullptr;
+  napi_create_string_utf8(env, buf, static_cast<size_t>(n), &out);
+  return out;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor desc[] = {
     {"getSysMem", nullptr, GetSysMem, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"readProcMeminfo", nullptr, ReadProcMeminfo, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;

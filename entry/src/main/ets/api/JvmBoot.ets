@@ -21,6 +21,7 @@ import { syncPanCredentialsToJvm } from '../utils/PanCredentialBridge';
 import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 import { getLocalProxyServer } from '../util/LocalProxyServer';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { waitMemoryGate } from '../utils/MemoryGuard';
 
 /** 自动检测开关：保留自动探测代码供后续调试，默认不执行（改为用户弹窗选择模式） */
 const AUTO_DETECT_ENABLED: boolean = false;
@@ -215,6 +216,8 @@ function buildJvmEnv(ctx: common.UIAbilityContext): JvmEnv {
  * persist=true 时仅在启动成功后落盘 jvm_run_mode（失败不落盘，下次仍弹选择框）。
  */
 async function startJvmCore(ctx: common.UIAbilityContext, mode: string, persist: boolean): Promise<boolean> {
+  // 强制串行：内存检查完成且（告警时）用户确认前，绝不加载 mpv/JVM 原生库
+  await waitMemoryGate();
   if (started) return true;
   if (jvmFatalNoRetry) {
     lastStartError = 'JVM 发生致命错误，请重新打开应用后选择解释模式';
@@ -349,9 +352,13 @@ export function bootJvmAsync(ctx: common.UIAbilityContext, delayMs: number = 150
     bootTimer = -1;
     bootPending = false;
     if (started) return;
-    bootJvmOnce(ctx).catch((e: Error): void => {
-      console.error('[JvmBoot] exception: ' + String(e) + ' stack=' + (e instanceof Error ? e.stack : ''));
-    });
+    // 内存门关闭时（检查中或告警弹窗待确认）先等待，确保检查/提示严格早于 JVM 与 mpv 加载
+    waitMemoryGate().then((): void => {
+      if (started) return;
+      bootJvmOnce(ctx).catch((e: Error): void => {
+        console.error('[JvmBoot] exception: ' + String(e) + ' stack=' + (e instanceof Error ? e.stack : ''));
+      });
+    }).catch((): void => {});
   }, delayMs);
 }
 
@@ -401,6 +408,8 @@ export async function stopJvmForNode(): Promise<boolean> {
 
 /** single-flight 启动：并发调用共享同一个启动 Promise，避免重复 JNI_CreateJavaVM */
 async function bootJvmOnce(ctx: common.UIAbilityContext): Promise<boolean> {
+  // 强制串行：内存门未打开前不进入 JVM/mpv 启动
+  await waitMemoryGate();
   if (started) return true;
   if (bootInFlight !== null) return await bootInFlight;
   const task: Promise<boolean> = bootJvmInnerCore(ctx);
@@ -504,6 +513,8 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
  */
 async function bootJvmAutoDetect(ctx: common.UIAbilityContext): Promise<void> {
   try {
+      // 强制串行：内存检查/告警确认完成前不加载 mpv/JVM
+      await waitMemoryGate();
       // mpv native 必须在 JVM native 加载前创建，否则 mpv_create() 返回 null
       try { MpvPlayerHolder.ensure(); } catch (e) { console.error('[JvmBoot] mpv init failed: ' + String(e)); }
       const resfile: string = ctx.resourceDir;

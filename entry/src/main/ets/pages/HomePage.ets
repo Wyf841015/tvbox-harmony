@@ -16,7 +16,7 @@ import { MovieSort, SortData, SortFilter, applyCustomOrder, createSortData } fro
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BackupService } from '../utils/BackupService';
 import { showLaunchNotices } from '../utils/LaunchNotice';
-import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory, claimMemoryWarn, showMemoryPressureDialog } from '../utils/MemoryGuard';
+import { MemoryPressureInfo, runMemoryGuardCheck, shouldWarnMemory, claimMemoryWarn, showMemoryPressureDialog, openMemoryGate } from '../utils/MemoryGuard';
 import { SourceBean } from '../model/SourceBean';
 import { VodCard } from '../components/VodCard';
 import { preloadImages } from '../components/NetworkImage';
@@ -377,10 +377,18 @@ struct HomePage {
     try {
       info = await runMemoryGuardCheck();
     } catch (_e) {
+      openMemoryGate();
       return;
     }
-    if (!shouldWarnMemory(info)) return;
-    if (!claimMemoryWarn(info)) return;
+    if (!shouldWarnMemory(info)) {
+      // 无需告警：检查已完成，放行 JVM/mpv 加载
+      openMemoryGate();
+      return;
+    }
+    if (!claimMemoryWarn(info)) {
+      // 已被领取过：弹窗进行中时保持内存门关闭（门在弹窗 finish 时打开），已结束则门已打开
+      return;
+    }
     try { AppStorage.setOrCreate<boolean>('memPressureWarnPending', false); } catch (_eFlag) {}
     try { AppStorage.setOrCreate<MemoryPressureInfo>('memPressureInfo', info); } catch (_eInfo) {}
     await new Promise<void>((resolve: () => void): void => {
@@ -393,6 +401,8 @@ struct HomePage {
           clearTimeout(fallbackTimer);
           fallbackTimer = -1;
         }
+        // 用户确认（或兜底结束）后才打开内存门，放行 JVM/mpv 加载
+        openMemoryGate();
         resolve();
       };
       try {

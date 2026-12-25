@@ -17,8 +17,9 @@
  *    阈值按来源分别标定，不可混用。
  * 3. 都读不到 → fail-open：不弹窗，仅打 [MemoryGuard] read failed 日志。
  *
- * 【真机验证结论】本文件写入时设备未连接（hdc list targets 为空），
- * /proc/meminfo 在应用沙箱内是否可读尚待真机确认；两条路径都已实现，
+ * 【真机实测结论】2026-12-25 设备 4DT0224C18033421：ArkTS fileIo 读 /proc/meminfo
+ * 被沙箱拦截，已追加 native open/read /proc/meminfo 尝试；两者都不可读时退到
+ * sysinfo(2)（首启日志 source=sysinfo，正常态 freeram+bufferram≈751MB）。
  * 真机首启看 hilog 的 source=procfs|sysinfo 即可确认实际生效来源。
  *
  * 【并发约束】弹窗与启动门、版权/版本弹窗必须串行（LaunchNotice.ets 已有并发弹窗
@@ -44,12 +45,18 @@ export const MEM_AVAIL_WARN_RATIO: number = 0.12;
 export const SWAP_FREE_WARN_RATIO: number = 0.10;
 
 /** 仅有 sysinfo 时的判据：(freeram + bufferram) 低于总内存该比例判定压力高。
- * sysinfo 不含可回收 page cache，口径远小于 MemAvailable，单独标定，可按真机表现调整。 */
-export const SYSINFO_FREE_WARN_RATIO: number = 0.08;
+ * sysinfo 不含可回收 page cache，口径远小于 MemAvailable，单独标定，可按真机表现调整。
+ * 2026-12-25 真机实测（设备 4DT0224C18033421）：正常态 MemAvailable≈3684MB、
+ * MemFree≈692MB，sysinfo freeram+bufferram≈751MB（6.5%）；故障窗口 MemFree≈480MB，
+ * sysinfo 口径约 500~540MB（4.3%~4.7%）。原任务单 0.08（≈927MB）会把正常态误报，
+ * 故按实测下调为 0.05（≈580MB）。 */
+export const SYSINFO_FREE_WARN_RATIO: number = 0.05;
 
 /** 提示标题与固定正文（R3） */
 export const MEMORY_WARN_TITLE: string = '内存不足提醒';
 export const MEMORY_WARN_TEXT: string = '应用可用内存过低，可能导致闪退，建议清理内存后再次打开。';
+/** 补充说明：闪退后的可行动作（清理后台后再运行） */
+export const MEMORY_WARN_EXTRA: string = '若已发生闪退，请清理后台应用后再次运行。';
 
 const LOG_DOMAIN: number = 0x0001;
 const LOG_TAG: string = 'MemoryGuard';
@@ -152,7 +159,7 @@ function readSysinfoMem(): MemoryPressureInfo | null {
 /** 纯查询：读系统内存并计算是否压力高；永不抛（失败返回 ok=false） */
 export async function checkMemoryPressure(): Promise<MemoryPressureInfo> {
   const errors: string[] = [];
-  // 1) 首选 /proc/meminfo
+  // 1) 首选 /proc/meminfo：ArkTS fileIo 在沙箱内可能被拦（真机实测 source 落到 native）
   try {
     const text: string = fileIo.readTextSync('/proc/meminfo');
     const fromProc: MemoryPressureInfo | null = parseMeminfo(text);
@@ -160,9 +167,25 @@ export async function checkMemoryPressure(): Promise<MemoryPressureInfo> {
       fromProc.level = shouldWarnMemory(fromProc) ? 'high' : 'normal';
       return fromProc;
     }
-    errors.push('procfs: missing MemTotal/MemAvailable');
+    errors.push('procfs(fileIo): missing MemTotal/MemAvailable');
   } catch (e) {
-    errors.push('procfs: ' + String(e));
+    errors.push('procfs(fileIo): ' + String(e));
+  }
+  // 1b) 同口径兜底：native open/read /proc/meminfo（若沙箱放行则仍可拿到 MemAvailable）
+  try {
+    const nativeText: string = String(mem.readProcMeminfo());
+    if (nativeText.length > 0) {
+      const fromNative: MemoryPressureInfo | null = parseMeminfo(nativeText);
+      if (fromNative !== null) {
+        fromNative.level = shouldWarnMemory(fromNative) ? 'high' : 'normal';
+        return fromNative;
+      }
+      errors.push('procfs(native): missing MemTotal/MemAvailable');
+    } else {
+      errors.push('procfs(native): empty or denied');
+    }
+  } catch (e) {
+    errors.push('procfs(native): ' + String(e));
   }
   // 2) 兜底 native sysinfo(2)
   try {
@@ -198,6 +221,44 @@ export function shouldWarnMemory(info: MemoryPressureInfo): boolean {
   if (info.memAvailableMb < total * SYSINFO_FREE_WARN_RATIO) return true;
   if (info.swapTotalMb > 0 && info.swapFreeMb < info.swapTotalMb * SWAP_FREE_WARN_RATIO) return true;
   return false;
+}
+
+// ===== 启动内存门（严格串行：检查 + 告警确认完成后才允许加载 JVM/mpv）=====
+// 门默认打开（兼容独立进程/未走主启动链路的场景）；EntryAbility 冷启动一开始就 closeMemoryGate()，
+// 只有「检查完成且无需告警」或「告警弹窗用户已确认/兜底结束」后才 openMemoryGate()。
+// JvmBoot 的所有启动入口（bootJvmAsync / ensureJvmForTvbox / startJvmWithChoice）在
+// buildJvmEnv()（内部先创建 mpv 再启动 JVM）之前都 await waitMemoryGate()，从结构上保证
+// 内存检查/提示与 JVM、mpv 原生加载不会并发进行。
+let memoryGateClosed: boolean = false;
+let memoryGateWaiters: Array<() => void> = [];
+
+/** 冷启动开始内存检查时关闭内存门（EntryAbility 调用） */
+export function closeMemoryGate(): void {
+  memoryGateClosed = true;
+}
+
+/** 内存门是否仍关闭（JVM/mpv 尚未放行） */
+export function isMemoryGateClosed(): boolean {
+  return memoryGateClosed;
+}
+
+/** 检查通过（无需告警）或告警弹窗关闭后打开内存门，放行 JVM/mpv 加载 */
+export function openMemoryGate(): void {
+  if (!memoryGateClosed) return;
+  memoryGateClosed = false;
+  const waiters: Array<() => void> = memoryGateWaiters;
+  memoryGateWaiters = [];
+  for (const w of waiters) {
+    try { w(); } catch (_e) {}
+  }
+}
+
+/** 等待内存门打开；门已打开/未关闭时立即返回 */
+export function waitMemoryGate(): Promise<void> {
+  if (!memoryGateClosed) return Promise.resolve();
+  return new Promise<void>((resolve: () => void): void => {
+    memoryGateWaiters.push(resolve);
+  });
 }
 
 // ===== 进程内单次检查（R1：冷启动只查一次，切后台回前台不重复）=====
@@ -239,7 +300,7 @@ export function claimMemoryWarn(info: MemoryPressureInfo): boolean {
 // ===== 提示弹窗（轻量：纯文本 + 单按钮，不加载图片、不发请求）=====
 class MemoryWarnDialogParams {
   title: string = MEMORY_WARN_TITLE;
-  body: string = MEMORY_WARN_TEXT;
+  body: string = MEMORY_WARN_TEXT + '\n' + MEMORY_WARN_EXTRA;
   detail: string = '';
   controller: promptAction.DialogController;
   onDone: () => void;
@@ -267,7 +328,6 @@ function MemoryWarnDialogContent(params: MemoryWarnDialogParams): void {
       .textAlign(TextAlign.Start)
       .lineHeight(24)
       .width('100%')
-
     if (params.detail.length > 0) {
       Text(params.detail)
         .fontSize(12)
