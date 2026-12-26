@@ -1318,7 +1318,7 @@ public class HikerRule extends Spider {
     private static boolean isMeaninglessNavTitle(String t) {
         if (t == null || t.isEmpty() || MEANINGLESS_NAV_TITLES.contains(t)) return true;
         return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多|我的|个人中心|個人中心"
-            + "|清除缓存|清理缓存|清空缓存|清除数据|清理数据|清空数据|清除记录|清理记录|清空记录|缓存管理).*");
+            + "|清除缓存|清理缓存|清空缓存|清缓存|清除数据|清理数据|清空数据|清除记录|清理记录|清空记录|缓存管理|网页搜|搜片|搜索片).*");
     }
 
     /** 通用非内容项判定：排除搜索入口、纯状态控制动作与无图片的无意义功能行 */
@@ -1876,6 +1876,9 @@ public class HikerRule extends Spider {
         if (items == null) return out;
         for (HikerItem it : items) {
             if (it == null) continue;
+            // 仅剔除无图且标题为搜索/清理/历史等纯功能控件，保留带业务标题的分类切换按钮
+            if ((it.pic == null || it.pic.isEmpty() || "*".equals(it.pic))
+                && isMeaninglessNavTitle(cleanNavTitle(it.title))) continue;
             String id = it.url == null ? "" : it.url.trim();
             if (id.isEmpty()) continue;
             String listId = encodePageExtraId(id, it);

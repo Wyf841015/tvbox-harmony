@@ -23,6 +23,11 @@ public class NavControlFilterTest {
             + "d.push({title:'收藏',col_type:'icon_small_3',img:'f.png',url:'hiker://page/fav'});"
             + "d.push({title:'清除缓存',col_type:'icon_small_3',img:'c.png',url:'hiker://empty@lazyRule=.js:"
             + "refreshPage(true);toast(123);return 1'});"
+            + "d.push({title:'? 清缓存',col_type:'flex_button',img:'c.png',url:'hiker://empty@lazyRule=.js:"
+            + "refreshPage(true);return 1'});"
+            + "d.push({title:'? 网页搜',col_type:'flex_button',img:'w.png',url:'#noLoading#@lazyRule=.js:"
+            + "toast(123);return 1'});"
+            + "d.push({title:'搜索/清理',col_type:'text_1',url:'(function(){refreshPage(true);return 1})()'});"
             + "d.push({title:'短剧',col_type:'icon_small_3',img:'d.png',url:'hiker://page/list?c=drama'});"
             + "d.push({title:'影片A',col_type:'movie_3',pic_url:'p.png',url:'hiker://page/detail?id=1'});"
             + "setResult(d);";
@@ -46,7 +51,11 @@ public class NavControlFilterTest {
         eq("影片A", list.get(0).getAsJsonObject().get("vod_name").getAsString(), "卡片为影片A");
         for (JsonElement e : list) {
             String name = e.getAsJsonObject().get("vod_name").getAsString();
-            ok(!"清除缓存".equals(name), "清除缓存未作为视频卡片出现");
+            ok(!"清除缓存".equals(name) && !"搜索/清理".equals(name), "清除缓存/搜索清理未作为视频卡片出现");
+        }
+        for (JsonElement e : cls) {
+            String name = e.getAsJsonObject().get("type_name").getAsString();
+            ok(!name.contains("清缓存") && !name.contains("网页搜"), "清缓存/网页搜未合成分类");
         }
 
         System.out.println("NavControlFilterTest ALL PASS (" + passed + ")");
