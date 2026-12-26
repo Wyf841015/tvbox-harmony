@@ -111,6 +111,11 @@ public class HikerRuntime {
         "function pdfla(h, r, base) {\n" +
         "  return __hiker('pdfla', h, r, base || MY_URL);\n" +
         "}\n" +
+        // 官方 HtmlParser 第二套选择器（与 CommonParser 语法不同，不可互相套用）
+        "function _pdfh(o1, o2) { return __hiker('_pdfh', o1, o2); }\n" +
+        "function _pd(o1, o2, o3) { return __hiker('_pd', o1, o2, o3); }\n" +
+        "function _pdfa(o1, o2) { return JSON.parse(__hiker('_pdfa', o1, o2)); }\n" +
+        "function _pdfl(o1, o2, o3, o4, o5) { return JSON.parse(__hiker('_pdfl', o1, o2, o3, o4, o5)); }\n" +
         "function joinUrl(base, child) {\n" +
         "  return __hiker('joinUrl', base, child);\n" +
         "}\n" +
@@ -125,8 +130,8 @@ public class HikerRuntime {
         "function back(refreshPage) {\n" +
         "  __hiker('back', refreshPage);\n" +
         "}\n" +
-        "function refresh(scrollTop) {\n" +
-        "  __hiker('refresh', scrollTop);\n" +
+        "function refresh(reverse) {\n" +
+        "  __hiker('setPageReverse', typeof reverse === 'boolean' ? reverse : true);\n" +
         "}\n" +
         "function fetch(url, options, ruleKey) {\n" +
         "  ruleKey = MY_RULE;\n" +
@@ -195,16 +200,14 @@ public class HikerRuntime {
         "  return __hiker('fileExist', path, ruleTitleKey) + '' == 'true';\n" +
         "}\n" +
         "var exist = fileExist;\n" +
-        "function readFile(filePath, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_TICKET;\n" +
-        "  return __hiker('readFile', filePath, ruleTitleKey);\n" +
+        "function readFile(filePath, mode) {\n" +
+        "  return __hiker('readFile', filePath, mode, MY_TICKET);\n" +
         "}\n" +
         "function writeFile(filePath, content) {\n" +
         "  __hiker('writeFile', filePath, content);\n" +
         "}\n" +
-        "function saveFile(filePath, content, ruleTitleKey) {\n" +
-        "  ruleTitleKey = MY_TICKET;\n" +
-        "  __hiker('saveFile', filePath, content, ruleTitleKey);\n" +
+        "function saveFile(filePath, content, mode) {\n" +
+        "  __hiker('saveFile', filePath, content, mode, MY_TICKET);\n" +
         "}\n" +
         "function deleteFile(filePath, ruleTitleKey) {\n" +
         "  ruleTitleKey = MY_TICKET;\n" +
@@ -433,8 +436,16 @@ public class HikerRuntime {
         "function setSearchMode(mode) { __hiker('setSearchMode', mode); }\n" +
         "function setPageReverse(b) { __hiker('setPageReverse', b); }\n" +
         "function isPageReversed() { return __hiker('isPageReversed') + '' == 'true'; }\n" +
-        "var config = {};\n" +
-        "function initConfig(o) { config = o || {}; __hiker('initConfig', config); return config; }\n" +
+        "var config0 = null;\n" +
+        "function initConfig(o) {\n" +
+        "  var old = {};\n" +
+        "  try { old = JSON.parse(getMyVar('initConfig', '{}')) || {}; } catch (e) {}\n" +
+        "  if (o && typeof o === 'object') for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) old[k] = o[k];\n" +
+        "  putMyVar('initConfig', JSON.stringify(old));\n" +
+        "  config = old;\n" +
+        "  __hiker('initConfig', config);\n" +
+        "  return config;\n" +
+        "}\n" +
         "function requireCache(url, hours, version) {\n" +
         "  var key = '__hiker_rc_' + md5(String(url) + '|' + (version || ''));\n" +
         "  var cached = getItem(key, ''), ts = Number(getItem(key + '_t', '0'));\n" +
@@ -508,7 +519,9 @@ public class HikerRuntime {
         "  request: function(u, o) { return __httpReq('request', u, o); }\n" +
         "};\n" +
         "function fetchCodeByWebView(u, o) { return __hiker('fetchCodeByWebView', u, o); }\n" +
+        "var fcbw = fetchCodeByWebView;\n" +
         "function executeWebRule(u, js, o) { return __hiker('executeWebRule', u, js, o); }\n" +
+        "var ewr = executeWebRule;\n" +
         "function refreshVideoUrl(u, restart) { __hiker('refreshVideoUrl', u, restart); }\n" +
         "function publishRule(r) { __hiker('publishRule', r); }\n" +
         "function openAppIntent(pkg, cls, extra) { __hiker('openAppIntent', pkg, cls, extra); }\n" +
@@ -535,6 +548,32 @@ public class HikerRuntime {
         "  setResult(d);\n" +
         "  return d;\n" +
         "}\n";
+
+    /** 官方 8.83 API 对齐：29 项缺失可见名中除 _pdfh/_pdfa/_pdfl/_pd 与 alias 外的 JS 包装 */
+    private static final String OFFICIAL_API_EXT =
+        "function getUaObject() { return __hiker('getUaObject'); }\n" +
+        "function toCorrectJSONString(text) { return __hiker('toCorrectJSONString', text); }\n" +
+        "function putVar2(k, v) { __hiker('putVar2', k, v); }\n" +
+        "function cacheCode0(code) { __hiker('cacheCode0', code); }\n" +
+        "function cacheCode(code) { cacheCode0(typeof code === 'string' ? code : $.toString(code)); }\n" +
+        "function getEpubContent0(path, url) { return __hiker('getEpubContent0', path, url); }\n" +
+        "function proxyClearM3u8(url, options, rules) { return __hiker('proxyClearM3u8', url, options, rules); }\n" +
+        "function getJsPlugin() { return __hiker('getJsPlugin'); }\n" +
+        "function getJsLazyPlugin() { return __hiker('getJsLazyPlugin'); }\n" +
+        "function addWebProxyRule(c) { __hiker('addWebProxyRule', c); }\n" +
+        "function removeWebProxyRule(c) { __hiker('removeWebProxyRule', c); }\n" +
+        "function refreshWebProxyRule() { __hiker('refreshWebProxyRule'); }\n" +
+        "function png2Ts() { __hiker('png2Ts'); }\n" +
+        "function refreshReadData() { __hiker('refreshReadData'); }\n" +
+        "function refreshVideoSource() { __hiker('refreshVideoSource'); }\n" +
+        "function findJavaClass(name) { return __hiker('findJavaClass', name); }\n" +
+        "function loadJavaClass(p, c) { throw new Error('loadJavaClass 已被 D3 安全沙箱拒绝'); }\n" +
+        "function getCurrentActivity() { return __hiker('getCurrentActivity'); }\n" +
+        "function checkPrivacyPassword(p) { return __hiker('checkPrivacyPassword', p) + '' == 'true'; }\n" +
+        "function getPrivacyPasswordLen() { return parseInt(__hiker('getPrivacyPasswordLen')); }\n" +
+        "function isLogin() { return __hiker('isLogin') + '' == 'true'; }\n" +
+        "function justTestSign(appId, devId, userId) { return __hiker('justTestSign', appId, devId, userId); }\n" +
+        "function copyFiles(p, p2) { return parseInt(__hiker('copyFiles', p, p2)); }\n";
 
     /** C9: $.require / $.exports / storage0（在 Hikerurl.js 插件之后注入） */
     private static final String PLUGIN_EXT =
@@ -585,6 +624,7 @@ public class HikerRuntime {
         "};\n" +
         "function require(c, options, version) {\n" +
         "  var key = String(c == null ? '' : c);\n" +
+        "  if (key.indexOf('://') < 0) return requirejs(key, options);\n" +
         "  if (key.indexOf('http://') === 0 || key.indexOf('https://') === 0) {\n" +
         "    var code = __hiker('requireRemote', key, options);\n" +
         "    if (code) return __globalEval(code);\n" +
@@ -592,12 +632,68 @@ public class HikerRuntime {
         "  }\n" +
         "  return $.require(c, options);\n" +
         "}\n" +
+        // 官方 plugin.js 28 导出中与 CommonParser 层不冲突的补充项
+        "Object.defineProperty(this, 'config', {\n" +
+        "  configurable: true, enumerable: false,\n" +
+        "  get: function() {\n" +
+        "    if (!config0) { try { config0 = JSON.parse(getMyVar('initConfig', '{}')) || {}; } catch (e) { config0 = {}; } }\n" +
+        "    return config0;\n" +
+        "  },\n" +
+        "  set: function(v) { config0 = v; }\n" +
+        "});\n" +
+        "var console = {\n" +
+        "  log: function() { log(Array.prototype.join.call(arguments, ' ')); },\n" +
+        "  info: function() { log(Array.prototype.join.call(arguments, ' ')); },\n" +
+        "  warn: function() { log(Array.prototype.join.call(arguments, ' ')); },\n" +
+        "  error: function() { log(Array.prototype.join.call(arguments, ' ')); },\n" +
+        "  debug: function() { log(Array.prototype.join.call(arguments, ' ')); },\n" +
+        "  clear: function() {}\n" +
+        "};\n" +
+        "function isFromHistoryPage() { return typeof FROM_HISTORY !== 'undefined' ? FROM_HISTORY : false; }\n" +
+        "function uneval(o) { return JSON.stringify(o); }\n" +
+        "$.__extend = {};\n" +
+        "try { var __ext0 = getMyVar('$:extend', ''); if (__ext0) { var __eo = JSON.parse(__ext0); for (var __ek in __eo) if (Object.prototype.hasOwnProperty.call(__eo, __ek)) $[__ek] = __eo[__ek]; } } catch (eExt) {}\n" +
+        "$.extend = function(o) {\n" +
+        "  if (o && typeof o === 'object') for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) { $[k] = o[k]; $.__extend[k] = o[k]; }\n" +
+        "  putMyVar('$:extend', uneval($.__extend));\n" +
+        "  return $;\n" +
+        "};\n" +
+        "var __findItem0 = findItem, __findItemsByCls0 = findItemsByCls;\n" +
+        "function __unpackExtra(item) {\n" +
+        "  if (item && typeof item === 'object' && typeof item.extra === 'string') {\n" +
+        "    try { item.extra = JSON.parse(item.extra); } catch (e) {}\n" +
+        "  }\n" +
+        "  return item;\n" +
+        "}\n" +
+        "findItem = function(id) { return __unpackExtra(__findItem0(id)); };\n" +
+        "findItemsByCls = function(c) { var a = __findItemsByCls0(c); if (a && a.length) for (var i = 0; i < a.length; i++) __unpackExtra(a[i]); return a; };\n" +
+        "getEpubContent = function(path, url) {\n" +
+        "  var h = getEpubContent0(path, url) || '';\n" +
+        "  h = h.replace(/<div[^>]*>/gi, '').replace(/<\\/div>/gi, '');\n" +
+        "  return h.replace(/<p[^>]*>/gi, '　　<p>').replace(/<\\/p>/gi, '</p><br>');\n" +
+        "};\n" +
+        "var __addListener0 = addListener, __confirm0 = confirm;\n" +
+        "addListener = function(e, js) { if (typeof js !== 'string') js = $.toString(js); return __addListener0(e, js); };\n" +
+        "confirm = function(o) {\n" +
+        "  if (o && typeof o === 'object') {\n" +
+        "    if (o.confirm !== undefined && typeof o.confirm !== 'string') o.confirm = $.toString(o.confirm);\n" +
+        "    if (o.cancel !== undefined && typeof o.cancel !== 'string') o.cancel = $.toString(o.cancel);\n" +
+        "  }\n" +
+        "  return __confirm0(o);\n" +
+        "};\n" +
+        "var __requirejs0 = requirejs;\n" +
+        "requirejs = function(name, options) {\n" +
+        "  var key = String(name == null ? '' : name);\n" +
+        "  if (key.indexOf('http://') === 0 || key.indexOf('https://') === 0) fetchCache(key, -1);\n" +
+        "  return __requirejs0(name, options);\n" +
+        "};\n" +
         "var __S0_MISS = '__hiker_s0_missing_7f3a__';\n" +
         "function __s0Get(raw, def) {\n" +
         "  if (raw === __S0_MISS || raw === undefined || raw === null || raw === '') return def;\n" +
         "  if (typeof raw !== 'string') return raw;\n" +
         "  try { return JSON.parse(raw); } catch (e) { return raw; }\n" +
         "}\n" +
+        // 官方 plugin.js：storage0 仅 8 个 get/put/set 方法；has/clear 4 个归属 globalMap0
         "var storage0 = {\n" +
         "  putVar: function(k, v) { putVar(k, JSON.stringify(v)); },\n" +
         "  getVar: function(k, def) { return __s0Get(getVar(k, __S0_MISS), def); },\n" +
@@ -605,16 +701,38 @@ public class HikerRuntime {
         "  getMyVar: function(k, def, r) { return __s0Get(getMyVar(k, __S0_MISS, r), def); },\n" +
         "  setItem: function(k, v, r) { setItem(k, JSON.stringify(v), r); },\n" +
         "  getItem: function(k, def, r) { return __s0Get(getItem(k, __S0_MISS, r), def); },\n" +
-        "  clearItem: function(k, r) { clearItem(k, r); },\n" +
         "  setPublicItem: function(k, v) { setPublicItem(k, JSON.stringify(v)); },\n" +
-        "  getPublicItem: function(k, def) { return __s0Get(getPublicItem(k, __S0_MISS), def); },\n" +
-        "  clearPublicItem: function(k) { clearPublicItem(k); }\n" +
+        "  getPublicItem: function(k, def) { return __s0Get(getPublicItem(k, __S0_MISS), def); }\n" +
         "};\n" +
-        "storage0.clearVar = function(k) { clearVar(k); };\n" +
-        "storage0.hasVar = function(k) { return getVar(k, __S0_MISS) !== __S0_MISS; };\n" +
-        "storage0.clearMyVar = function(k, r) { clearMyVar(k, r); };\n" +
-        "storage0.hasMyVar = function(k, r) { return getMyVar(k, __S0_MISS, r) !== __S0_MISS; };\n" +
-        "var globalMap0 = storage0;\n" +
+        "var _globalMap = {\n" +
+        "  containsKey: function(k) { return __hiker('globalMap', 'containsKey', k) + '' == 'true'; },\n" +
+        "  get: function(k) { return __hiker('globalMap', 'get', k); },\n" +
+        "  put: function(k, v) { if (v === undefined) return; __hiker('globalMap', 'put', k, v); return v; },\n" +
+        "  remove: function(k) { return __hiker('globalMap', 'remove', k); }\n" +
+        "};\n" +
+        "var __gmPrefix = (MY_RULE && MY_RULE.title ? MY_RULE.title : '') + '@';\n" +
+        "var globalMap0 = {\n" +
+        "  getVar: function(k, def) { return __hiker('globalMap', 'get', k, def); },\n" +
+        "  putVar: function(k, v) { if (v === undefined) return; __hiker('globalMap', 'put', k, v); },\n" +
+        "  hasVar: function(k) { return __hiker('globalMap', 'containsKey', k) + '' == 'true'; },\n" +
+        "  clearVar: function(k) { __hiker('globalMap', 'remove', k); },\n" +
+        "  getMyVar: function(k, def) { return __hiker('globalMap', 'get', __gmPrefix + k, def); },\n" +
+        "  putMyVar: function(k, v) { if (v === undefined) return; __hiker('globalMap', 'put', __gmPrefix + k, v); },\n" +
+        "  hasMyVar: function(k) { return __hiker('globalMap', 'containsKey', __gmPrefix + k) + '' == 'true'; },\n" +
+        "  clearMyVar: function(k) { __hiker('globalMap', 'remove', __gmPrefix + k); }\n" +
+        "};\n" +
+        "function __hikerRunSelectCallback(index, text) {\n" +
+        "  var ev = getVar('__hiker_select_options', '');\n" +
+        "  if (!ev) return;\n" +
+        "  try {\n" +
+        "    var o = JSON.parse(ev);\n" +
+        "    MY_INDEX = Number(index) || 0;\n" +
+        "    var hasInput = typeof input !== 'undefined';\n" +
+        "    var prev = hasInput ? input : undefined;\n" +
+        "    input = text;\n" +
+        "    try { if (o.js) __globalEval(String(o.js)); } finally { input = hasInput ? prev : undefined; }\n" +
+        "  } catch (e) {}\n" +
+        "}\n" +
         // 手册 §07 fy_bridge_app / fba 网页桥在规则 JS 环境内的等价外观（UI 类能力安全降级）
         "var __fba = {\n" +
         "  parseLazyRule: function(u) { return parseLazyRule(u); },\n" +
@@ -834,16 +952,18 @@ public class HikerRuntime {
         // 规范 §2：第一次求值 = allFunctions（159 API 包装 + alias）；此处一次性拼入同一作用域
         sb.append(PRELUDE);
         sb.append(HANDBOOK_EXT);
+        sb.append(OFFICIAL_API_EXT);
         // 规范 §3：业务前导（getMyRule → injectMap → MY_PARAMS → MY_TYPE → CALLBACK_KEY → MY_URL）
+        // head 内全部行匹配 appendLineVar 前缀模式，保证 MY_PRE_LINE 与官方口径一致
         StringBuilder head = new StringBuilder(1024);
+        StringBuilder tailHead = new StringBuilder(256);
         String safeRule = filterRuleJson(ruleJson);
         String displayName = extractJsonString(ruleJson, "displayName");
-        head.append("let my_rule = ").append(HikerJs.jsString(safeRule)).append(";\n");
+        head.append("var my_rule = ").append(HikerJs.jsString(safeRule)).append(";\n");
         head.append("const MY_RULE = JSON.parse(my_rule);\n");
-        head.append("my_rule = null;\n");
         if (displayName != null && !displayName.isEmpty()) {
             head.append("const _displayName = ").append(HikerJs.jsString(displayName)).append(";\n");
-            head.append("MY_RULE._title = MY_RULE.title; MY_RULE.title = _displayName || MY_RULE.title;\n");
+            tailHead.append("MY_RULE._title = MY_RULE.title; MY_RULE.title = _displayName || MY_RULE.title;\n");
         }
         String effectiveTitle = (displayName == null || displayName.isEmpty()) ? ruleTitle() : displayName;
         this.ticket = ticketFor(effectiveTitle);
@@ -853,6 +973,7 @@ public class HikerRuntime {
         head.append(HikerJs.jsVar("MY_NAME", "海阔视界"));
         head.append(HikerJs.jsVar("MY_DIR", ""));
         head.append("var FROM_HISTORY = false;\n");
+        head.append("var MY_INDEX = -1;\n");
         head.append(HikerJs.jsVar("MY_TYPE", type));
         head.append(HikerJs.jsVar("CALLBACK_KEY", callbackKey));
         head.append(HikerJs.jsVar("MY_URL", url));
@@ -875,38 +996,50 @@ public class HikerRuntime {
         head.append("var MY_UA = {mobileUa: MOBILE_UA, pcUa: PC_UA};\n");
         String p = paramsJson == null ? "" : paramsJson.trim();
         head.append("var MY_PARAMS = {};\n");
+        if (input != null) head.append(HikerJs.jsVar("input", input));
+        // 非前缀行移到 head 之后，避免截断 MY_PRE_LINE 的连续统计
         if (!p.isEmpty()) {
-            // 非 JSON（如 key=value&...）不得让整个规则脚本因 SyntaxError 中断
-            head.append("try { MY_PARAMS = JSON.parse(")
+            tailHead.append("try { MY_PARAMS = JSON.parse(")
                 .append(HikerJs.jsString(p)).append("); } catch (e) {}\n");
         }
-        if (input != null) head.append(HikerJs.jsVar("input", input));
-        // 规范 §3.10 appendLineVar：统计前导行数，供 setError 换算真实脚本行号
+        tailHead.append("my_rule = null;\n");
+        // 规范 §3.10 appendLineVar：统计开头连续匹配前导模式（含空行）的行数，供 setError 换算真实脚本行号
         int preLines = countPreludeLines(head.toString());
         sb.append("const MY_PRE_LINE = ").append(preLines).append(";\n");
         sb.append(head);
+        sb.append(tailHead);
         String plugin = pluginJs();
         if (!plugin.isEmpty()) {
             sb.append(plugin);
             sb.append(PLUGIN_EXT);
         }
+        // 完整前向行数（含 allFunctions / plugin.js）用于把 Rhino 行号换算回用户规则行号
+        int errorOffset = countLines(sb.toString()) + 1;
+        sb.append("__hiker('setPreLine', ").append(errorOffset).append(");\n");
         String body = HikerJsCompat.rewriteJavaNames(HikerJsCompat.transform(js == null ? "" : js));
-        sb.append("try {\n").append(body).append("\n} catch (e) {\n  setError(e);\n}\n");
+        sb.append("try {\n").append(body).append("\n} catch (e) {\n" +
+            "  setError({message: String(e), lineNumber: typeof e.lineNumber === 'number' ? e.lineNumber : 0, sourceName: 'hiker-rule'});\n" +
+            "}\n");
         return sb.toString();
     }
 
-    /** 规范 §3.10：统计以 const/var my_、MY_、input、CALLBACK_、eval(getJs、const _displayName 开头的前导行数 */
+    private static int countLines(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '\n') n++;
+        return n;
+    }
+
+    /** 规范 §3.10 appendLineVar：仅统计开头连续匹配前导模式（含空行）的行数，遇首个非匹配行即停 */
     private static int countPreludeLines(String s) {
         int count = 0;
         String[] lines = s.split("\n", -1);
         for (String line : lines) {
             String t = line.trim();
-            if (t.startsWith("const my_") || t.startsWith("var my_")
-                || t.startsWith("const MY_") || t.startsWith("var MY_")
-                || t.startsWith("const _displayName") || t.startsWith("var input =")
-                || t.startsWith("var CALLBACK_") || t.startsWith("eval(getJs")) {
-                count++;
-            }
+            if (!t.isEmpty() && !t.startsWith("const my_") && !t.startsWith("var my_")
+                && !t.startsWith("const MY_") && !t.startsWith("var MY_")
+                && !t.startsWith("const _displayName") && !t.startsWith("var input =")
+                && !t.startsWith("var CALLBACK_") && !t.startsWith("eval(getJs")) break;
+            count++;
         }
         return count;
     }

@@ -11,7 +11,10 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.Undefined;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -112,7 +115,10 @@ public class HikerApi {
                 session.addToast(asString(arg(a, 0)));
                 return null;
             case "back":
+                return null;
             case "refresh":
+                // 官方 §0.2：refresh 是 setPageReverse 的 alias（兼容取向），非布尔一律 true
+                HikerSession.putProcessVar("__hiker_page_reverse", oneOrZero(arg(a, 0)));
                 return null;
             case "fetch":
                 return doFetch("fetch", arg(a, 0), arg(a, 1));
@@ -181,7 +187,8 @@ public class HikerApi {
                 session.setPagePicUrl(asString(arg(a, 0)));
                 return null;
             case "getAppVersion":
-                return "1900";
+                // 官方 §6/§7.12：Num 类型 versionCode（构建号），非版本名换算；对齐官方 8.83 兼容基线
+                return Integer.valueOf(883);
             // ---- C11: 结果列表动态变更（作用于当前 setResult 列表） ----
             case "updateItem":
                 session.updateItem(arg(a, 0), arg(a, 1));
@@ -215,18 +222,37 @@ public class HikerApi {
             case "hideLoading":
             case "confirm":
             case "showSelectOptions":
+                session.putVar("__hiker_select_options", asString(arg(a, 0)) == null ? "" : GSON.toJson(arg(a, 0)));
+                return null;
             case "openWeb":
             case "copy":
                 return null;
+            case "setPreLine": {
+                Object n = arg(a, 0);
+                if (n instanceof Number) session.setPreLine(((Number) n).intValue());
+                return null;
+            }
+            case "globalMap": {
+                String op = asString(arg(a, 0));
+                String k = asString(arg(a, 1));
+                if (op == null || k == null) return null;
+                if ("containsKey".equals(op)) return HikerSession.globalMapContains(k) ? "true" : "false";
+                if ("get".equals(op)) {
+                    return HikerSession.globalMapContains(k) ? HikerSession.globalMapGet(k) : arg(a, 2);
+                }
+                if ("put".equals(op)) { HikerSession.globalMapPut(k, arg(a, 2)); return null; }
+                if ("remove".equals(op)) return HikerSession.globalMapRemove(k);
+                return null;
+            }
             case "fileExist":
                 return HikerStore.fileExist(asString(arg(a, 0)), ruleTitle(arg(a, 1))) ? "true" : "false";
             case "readFile":
-                return strOrNull(HikerStore.readFile(asString(arg(a, 0)), ruleTitle(arg(a, 1))));
+                return strOrNull(HikerStore.readFile(asString(arg(a, 0)), ruleTitle(arg(a, 2)), fileMode(a, 1)));
             case "writeFile":
                 HikerStore.writeFile(asString(arg(a, 0)), asString(arg(a, 1)));
                 return null;
             case "saveFile":
-                HikerStore.saveFile(asString(arg(a, 0)), asString(arg(a, 1)), ruleTitle(arg(a, 2)));
+                HikerStore.saveFile(asString(arg(a, 0)), asString(arg(a, 1)), ruleTitle(arg(a, 3)), fileMode(a, 2));
                 return null;
             case "deleteFile":
                 HikerStore.deleteFile(asString(arg(a, 0)), ruleTitle(arg(a, 1)));
@@ -443,11 +469,92 @@ public class HikerApi {
             case "initChaquopy":
                 session.setError("Python/Chaquopy 运行已被 D3 安全沙箱拒绝");
                 return null;
+            // ---- 官方 8.83 API 对齐（29 项缺失可见名中的 Java 侧实现） ----
+            case "_pdfh":
+                return HikerHtmlParser.parseDomForUrl(asString(arg(a, 0)), asString(arg(a, 1)), "");
+            case "_pd":
+                return HikerHtmlParser.parseDomForUrl(asString(arg(a, 0)), asString(arg(a, 1)), asString(arg(a, 2)));
+            case "_pdfa":
+                return HikerHtmlParser.parseDomForArray(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "_pdfl":
+                return HikerHtmlParser.parseDomForUrlList(asString(arg(a, 0)), asString(arg(a, 1)),
+                    asString(arg(a, 2)), asString(arg(a, 3)), asString(arg(a, 4)));
+            case "toCorrectJSONString":
+                return HikerHandbook.toCorrectJSONString(asString(arg(a, 0)));
+            case "getUaObject":
+                return "{\"mobileUa\":" + GSON.toJson(HikerRuntime.MOBILE_UA)
+                    + ",\"pcUa\":" + GSON.toJson(HikerRuntime.PC_UA) + "}";
+            case "putVar2": {
+                String k = asString(arg(a, 0));
+                if (k != null && !k.isEmpty()) doPutVar(k, arg(a, 1));
+                return null;
+            }
+            case "cacheCode0":
+                doCacheCode0(arg(a, 0));
+                return null;
+            case "getEpubContent0":
+                return HikerHandbook.getEpubContent(asString(arg(a, 0)), asString(arg(a, 1)));
+            case "proxyClearM3u8":
+                return doClearM3u8Ad(arg(a, 0), arg(a, 1), arg(a, 2));
+            case "getJsPlugin":
+                return loadJsPluginResource();
+            case "getJsLazyPlugin":
+                // plugin.js 的导出已由 HikerRuntime 内联注入，返回空串避免重复定义
+                return "";
+            // 宿主/UI/安全专有能力：按 D3 沙箱安全降级，不崩溃、不开放反射与任意文件访问
+            case "findJavaClass":
+            case "getCurrentActivity":
+                return null;
+            case "isLogin":
+            case "checkPrivacyPassword":
+                return "true";
+            case "getPrivacyPasswordLen":
+            case "copyFiles":
+                return Integer.valueOf(0);
+            case "justTestSign":
+                return "";
+            case "addWebProxyRule":
+            case "removeWebProxyRule":
+            case "refreshWebProxyRule":
+            case "png2Ts":
+            case "refreshReadData":
+            case "refreshVideoSource":
+                return null;
             default:
                 session.setError("不支持的 Hiker API: " + name);
                 return null;
         }
     }
+
+    private static String jsPluginCache;
+
+    private static String loadJsPluginResource() {
+        if (jsPluginCache != null) return jsPluginCache;
+        try (InputStream in = HikerApi.class.getClassLoader().getResourceAsStream("hiker/Hikerurl.js")) {
+            if (in == null) return "";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            jsPluginCache = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            return jsPluginCache;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private void doCacheCode0(Object code) {
+        String s = asString(code);
+        if (s == null || s.trim().isEmpty()) return;
+        if (s.length() > 256 * 1024) s = s.substring(0, 256 * 1024);
+        session.putVar("__hiker_cache_code", s);
+        synchronized (CODE_CACHE) {
+            if (CODE_CACHE.size() >= 64) CODE_CACHE.remove(0);
+            CODE_CACHE.add(s);
+        }
+    }
+
+    private static final List<String> CODE_CACHE = new ArrayList<String>();
 
     // ---------- C7 helpers ----------
 
@@ -821,6 +928,17 @@ public class HikerApi {
 
     private void doSetError(Object o, Object ruleKey) {
         String msg = errorText(o);
+        // 规范 §6.4：Rhino 行号用 MY_PRE_LINE 换算回用户规则文件真实行号（N - MY_PRE_LINE - 1）
+        if (o instanceof Map) {
+            Object ln = ((Map<?, ?>) o).get("lineNumber");
+            Object src = ((Map<?, ?>) o).get("sourceName");
+            String source = src == null ? "" : String.valueOf(src);
+            if (ln instanceof Number && source.indexOf("eval") < 0) {
+                int real = ((Number) ln).intValue() - session.getPreLine() - 1;
+                if (real > 0) msg = msg + " (第 " + real + " 行)";
+            }
+        }
+        if (msg.length() > 2000) msg = msg.substring(0, 2000);
         String prefix = ruleTitle(ruleKey);
         String full = (prefix.isEmpty() ? "" : prefix) + "解析失败！" + msg;
         session.setError(full);
@@ -889,6 +1007,16 @@ public class HikerApi {
             if (mapped != null) return mapped;
         }
         return "";
+    }
+
+    /** 官方 readFile/saveFile 的 mode 默认 1（AES 加解密），仅显式 0/false 为明文 */
+    private static boolean fileMode(Object[] args, int idx) {
+        Object v = arg(args, idx);
+        if (v == null || v instanceof Undefined) return true;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        if (v instanceof Number) return ((Number) v).doubleValue() != 0;
+        String s = String.valueOf(v).trim();
+        return !s.isEmpty() && !"0".equals(s) && !"false".equalsIgnoreCase(s);
     }
 
     private static String prefixRuleTitle(Object ruleKey, String msg) {

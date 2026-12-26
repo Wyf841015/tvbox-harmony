@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * C7: Hiker 存储与虚拟文件。
@@ -216,16 +217,27 @@ public final class HikerStore {
     }
 
     public static String readFile(String path, String ruleTitle) {
+        return readFile(path, ruleTitle, true);
+    }
+
+    /** 官方 §7.7：mode==1 时纯文件名走规则私有目录 AES 解密；含分隔符/协议前缀一律明文读 */
+    public static String readFile(String path, String ruleTitle, boolean decrypt) {
         if (path == null) return "";
         String p = path.trim();
         if (p.isEmpty() || "undefined".equalsIgnoreCase(p)) return "";
         boolean hasSep = p.indexOf('/') >= 0 || p.indexOf('\\') >= 0;
-        File target = (hasSep || p.startsWith("hiker://") || p.startsWith("file://"))
-            ? resolvePublic(p) : resolvePrivate(ruleTitle, p);
+        boolean privateName = !(hasSep || p.startsWith("hiker://") || p.startsWith("file://"));
+        File target = privateName ? resolvePrivate(ruleTitle, p) : resolvePublic(p);
         if (target == null || !target.isFile()) return "";
         if (isBlocked(target.getPath())) return "";
         try {
-            return readText(target);
+            String text = readText(target);
+            if (privateName && decrypt) {
+                String key = getRuleFileKey(ruleTitle);
+                if (key.isEmpty()) return "";
+                return HikerCrypto.aesDecode(key, text);
+            }
+            return text;
         } catch (IOException e) {
             return "";
         }
@@ -238,17 +250,36 @@ public final class HikerStore {
     }
 
     public static void saveFile(String path, String content, String ruleTitle) {
+        saveFile(path, content, ruleTitle, true);
+    }
+
+    /** 官方 §7.7：mode==1 时纯文件名写规则私有目录并 AES 加密；密钥存规则 storage 的 'i--' 键，首次自动生成 */
+    public static void saveFile(String path, String content, String ruleTitle, boolean encrypt) {
         if (path == null) return;
         String p = path.trim();
         if (p.isEmpty()) return;
-        File target;
-        if (p.startsWith("hiker://files/")) {
-            target = resolvePublic(p);
-        } else {
-            target = resolvePrivate(ruleTitle, p);
-        }
+        boolean hasSep = p.indexOf('/') >= 0 || p.indexOf('\\') >= 0;
+        boolean privateName = !(hasSep || p.startsWith("hiker://"));
+        File target = privateName ? resolvePrivate(ruleTitle, p) : resolvePublic(p);
         if (target == null || isBlocked(target.getPath())) return;
-        writeText(target, content == null ? "" : content);
+        String text = content == null ? "" : content;
+        if (privateName && encrypt) {
+            String key = getRuleFileKey(ruleTitle);
+            if (key.isEmpty()) return;
+            text = HikerCrypto.aesEncode(key, text);
+        }
+        writeText(target, text);
+    }
+
+    /** 规则文件 AES 密钥：存于规则 storage 的 'i--' 键，首次访问自动生成 */
+    private static String getRuleFileKey(String ruleTitle) {
+        if (ruleTitle == null || ruleTitle.isEmpty()) return "";
+        String key = getItem(ruleTitle, "i--", "");
+        if (key.isEmpty()) {
+            key = UUID.randomUUID().toString().replace("-", "");
+            setItem(ruleTitle, "i--", key);
+        }
+        return key;
     }
 
     public static void deleteFile(String path, String ruleTitle) {
@@ -280,8 +311,49 @@ public final class HikerStore {
         return "file://" + f.getPath().replace('\\', '/');
     }
 
-    /** HikerHttp ResourceReader：读取 hiker://files/ 或 file://（限 files 根） */
+    /** 官方 hiker://assets/ 白名单：仅 6 项，其余一律 ''（误判清单 #46） */
+    private static final String[] ASSET_WHITELIST = {
+        "home.js", "beautify.js", "crypto-java.js", "wasm.js", "localmanager.txt"
+    };
+
+    /** 读取宿主内置 classpath 资源（hiker://assets/ 白名单使用） */
+    private static String readClasspathResource(String name) {
+        if (name == null || name.isEmpty()) return "";
+        String res = "crypto-java.js".equals(name) ? "hiker/aes.js" : "hiker/assets/" + name;
+        try (InputStream in = HikerStore.class.getClassLoader().getResourceAsStream(res)) {
+            if (in == null) return "";
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static String readAsset(String url) {
+        String rest = url.substring("hiker://assets/".length());
+        int cut = rest.indexOf('?');
+        if (cut >= 0) rest = rest.substring(0, cut);
+        cut = rest.indexOf('#');
+        if (cut >= 0) rest = rest.substring(0, cut);
+        if (rest.isEmpty() || rest.indexOf('\\') >= 0 || rest.indexOf("..") >= 0 || rest.startsWith("/")) return "";
+        boolean allowed = rest.startsWith("translate/");
+        if (!allowed) {
+            for (int i = 0; i < ASSET_WHITELIST.length; i++) {
+                if (ASSET_WHITELIST[i].equals(rest)) { allowed = true; break; }
+            }
+        }
+        if (!allowed) return "";
+        return readClasspathResource(rest);
+    }
+
+    /** HikerHttp ResourceReader：读取 hiker://files/、hiker://assets/（白名单）或 file://（限 files 根） */
     public static String readResource(String url, boolean toHex) throws IOException {
+        if (url != null && url.startsWith("hiker://assets/")) {
+            return readAsset(url);
+        }
         File f = resolvePublic(url);
         if (f == null) throw new IOException("路径不允许或越界: " + url);
         if (!f.isFile()) throw new IOException("文件不存在: " + url);

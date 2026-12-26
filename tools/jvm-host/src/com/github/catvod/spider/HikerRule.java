@@ -799,9 +799,17 @@ public class HikerRule extends Spider {
     }
 
     private static final Pattern UI_PUT_VAR = Pattern.compile(
-        "(?:putMyVar|setMyVar)\\s*\\(\\s*['\"]([^'\"]+)['\"]\\s*,\\s*([^);]+)\\)");
+        "(?:putMyVar|setMyVar)\\s*\\(\\s*((?:['\"][^'\"]*['\"]|[A-Za-z_$][A-Za-z0-9_$.]*|\\s*\\+\\s*)+)\\s*,\\s*([^);]+)\\)");
     private static final Pattern UI_CALL_ARG = Pattern.compile(
         "\\)\\s*\\(\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'([^']*)'|([^)]*?))\\s*\\)\\s*$");
+    /** 按钮动作尾部的 IIFE 实参列表，如 )("vod/detail?vodId=1", 2) */
+    private static final Pattern UI_CALL_ARGS = Pattern.compile(
+        "\\)\\s*\\(\\s*((?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[^,()]+)"
+        + "(?:\\s*,\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[^,()]+))*)\\s*\\)\\s*$");
+    /** 按钮动作中的形参声明，如 (str1, yzi) => { 或 function (str1, yzi) { */
+    private static final Pattern UI_FN_PARAMS = Pattern.compile(
+        "(?:function\\s*\\(|\\()\\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\\s*,\\s*[A-Za-z_$][A-Za-z0-9_$]*)*)\\s*\\)"
+        + "\\s*(?:=>|\\{)");
 
     /** 从按钮动作 JS 中解析 (状态键, 状态值, 可执行动作) */
     private static final Pattern UI_DECODE_URI = Pattern.compile(
@@ -819,11 +827,14 @@ public class HikerRule extends Spider {
         return false;
     }
 
+    /** 从按钮动作 JS 中解析 (状态键, 状态值, 可执行动作)；支持字符串拼接键与多实参 IIFE */
     private static String[] parseUiButtonAction(String js) {
         if (js == null || js.isEmpty()) return null;
         Matcher pm = UI_PUT_VAR.matcher(js);
         if (!pm.find()) return null;
-        String key = pm.group(1).trim();
+        Map<String, String> args = uiCallArgs(js);
+        String key = simplifyUiExpr(pm.group(1), args);
+        if (key == null || key.isEmpty()) return null;
         String raw = pm.group(2).trim();
         String val = "";
         if (raw.startsWith("decodeURIComponent")) {
@@ -831,22 +842,115 @@ public class HikerRule extends Spider {
             Matcher dm = UI_DECODE_URI.matcher(js);
             if (!dm.find() || dm.start() < pm.start(2) || dm.start() > pm.end()) return null;
             val = urlDecode(dm.group(2));
-        } else if (raw.length() >= 2 && (raw.startsWith("\"") && raw.endsWith("\"")
-            || raw.startsWith("'") && raw.endsWith("'"))) {
-            val = raw.substring(1, raw.length() - 1);
-        } else if (raw.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
-            Matcher cm = UI_CALL_ARG.matcher(js.trim());
-            if (cm.find()) {
-                val = firstNonEmpty(cm.group(1), cm.group(2), cm.group(3)).trim();
-                if (val.startsWith("\"") || val.startsWith("'")) {
-                    val = val.length() >= 2 ? val.substring(1, val.length() - 1) : "";
+        } else {
+            val = simplifyUiExpr(raw, args);
+            if (val == null && raw.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+                // 兼容形参声明不在动作内的旧规则：从尾部单参调用补齐实参
+                Matcher cm = UI_CALL_ARG.matcher(js.trim());
+                if (cm.find()) {
+                    val = firstNonEmpty(cm.group(1), cm.group(2), cm.group(3)).trim();
+                    if (val.startsWith("\"") || val.startsWith("'")) {
+                        val = val.length() >= 2 ? val.substring(1, val.length() - 1) : "";
+                    }
                 }
             }
-        } else {
-            return null;
         }
-        if (key.isEmpty() || val.isEmpty() || "全部".equals(val)) return null;
+        if (val == null || val.isEmpty() || "全部".equals(val)) return null;
         return new String[]{key, val, stripRefresh(js)};
+    }
+
+    /** 提取按钮动作尾部 IIFE 的形参→实参字面量映射，供动态键/值常量折叠 */
+    private static Map<String, String> uiCallArgs(String js) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        Matcher fm = UI_FN_PARAMS.matcher(js);
+        Matcher cm = UI_CALL_ARGS.matcher(js);
+        if (!fm.find() || !cm.find()) return out;
+        List<String> params = splitUiArgs(fm.group(1));
+        List<String> values = splitUiArgs(cm.group(1));
+        for (int i = 0; i < params.size() && i < values.size(); i++) {
+            String lit = uiStringLiteral(values.get(i));
+            if (lit != null) out.put(params.get(i).trim(), lit);
+        }
+        return out;
+    }
+
+    /** 按顶层逗号拆分实参/形参列表，忽略引号内的逗号 */
+    private static List<String> splitUiArgs(String s) {
+        List<String> out = new ArrayList<String>();
+        if (s == null || s.trim().isEmpty()) return out;
+        int depth = 0;
+        char quote = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && i + 1 < s.length()) { i++; continue; }
+                if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '\'' || c == '"') { quote = c; continue; }
+            if (c == '(' || c == '[' || c == '{') depth++;
+            else if (c == ')' || c == ']' || c == '}') depth--;
+            else if (c == ',' && depth == 0) {
+                out.add(s.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        out.add(s.substring(start).trim());
+        return out;
+    }
+
+    /** 将字符串/数字字面量还原为纯文本；非字面量返回 null */
+    private static String uiStringLiteral(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if (t.length() >= 2 && ((t.startsWith("\"") && t.endsWith("\""))
+            || (t.startsWith("'") && t.endsWith("'")))) {
+            return t.substring(1, t.length() - 1);
+        }
+        if (t.matches("-?\\d+(\\.\\d+)?")) return t;
+        return null;
+    }
+
+    /** 简化 putMyVar 的键/值表达式：字面量、形参变量和字符串拼接均可折叠 */
+    private static String simplifyUiExpr(String expr, Map<String, String> args) {
+        if (expr == null) return null;
+        String t = expr.trim();
+        String lit = uiStringLiteral(t);
+        if (lit != null) return lit;
+        if (t.matches("[A-Za-z_$][A-Za-z0-9_$]*")) return args.get(t);
+        if (t.indexOf(',') >= 0) return null;
+        List<String> terms = splitUiPlus(t);
+        if (terms.size() < 2) return null;
+        StringBuilder sb = new StringBuilder();
+        for (String term : terms) {
+            String v = simplifyUiExpr(term, args);
+            if (v == null) return null;
+            sb.append(v);
+        }
+        return sb.toString();
+    }
+
+    /** 按顶层 + 拆分字符串拼接表达式 */
+    private static List<String> splitUiPlus(String s) {
+        List<String> out = new ArrayList<String>();
+        char quote = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && i + 1 < s.length()) { i++; continue; }
+                if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '\'' || c == '"') { quote = c; continue; }
+            if (c == '+') {
+                out.add(s.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        out.add(s.substring(start).trim());
+        return out;
     }
 
     private static void mergeUiGroups(List<HikerUiGroup> target, List<HikerUiGroup> extra) {
@@ -1399,7 +1503,7 @@ public class HikerRule extends Spider {
             }
             DetailLines detailLines = null;
             if (detailMode > 0) {
-                detailLines = expandDetailLines(items, base, paramsJson, detailMode, detailCode, detailRunUrl, detailInput);
+                detailLines = expandDetailLines(items, base, paramsJson, detailMode, detailCode, detailRunUrl, detailInput, raw);
             }
             Map<String, Object> vod = toDetailVod(items, base, raw, detailLines);
             Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -1971,7 +2075,8 @@ public class HikerRule extends Spider {
             || k.contains("type") || k.contains("cate") || k.contains("class") || k.contains("area")
             || k.contains("year") || k.contains("lang") || k.contains("size")) return false;
         return k.contains("line") || k.contains("route") || k.contains("luxian")
-            || k.contains("线路") || k.contains("線路");
+            || k.contains("线路") || k.contains("線路")
+            || k.contains("index") || k.contains("idx");
     }
 
     /** 识别详情页连续按钮行中由 putMyVar 驱动的线路切换组（当前选中项常为无动作的 hiker://empty 按钮） */
@@ -2009,6 +2114,7 @@ public class HikerRule extends Spider {
                         String[] pa = parsed.get(String.valueOf(k));
                         DetailLineOpt opt = new DetailLineOpt();
                         opt.label = cleanSingleLineTitle(items.get(k).title == null ? "" : items.get(k).title)
+                            .replaceFirst("^[“\"'●•·✓✔√\\s]+", "")
                             .replace("$", " ").replace("#", " ").trim();
                         if (opt.label.isEmpty() || seenLabels.contains(opt.label)) continue;
                         opt.key = bestKey;
@@ -2064,11 +2170,14 @@ public class HikerRule extends Spider {
         });
 
     private DetailLines expandDetailLines(List<HikerItem> currentItems, String base, String paramsJson,
-                                          int mode, String code, String runUrl, String input) {
+                                          int mode, String code, String runUrl, String input, String rawId) {
         List<DetailLineOpt> opts = findDetailLineOptions(currentItems);
         if (opts.size() < 2) return null;
         if (opts.size() > 8) opts = opts.subList(0, 8);
-        String cacheKey = ruleTitleNamespace() + "|" + base + "|" + paramsJson + "|" + input;
+        // 缓存键必须包含原始详情入口：小程序式规则常把多个影片的 base 写成同一个 hiker://empty#page=fypage，
+        // 仅按 base+paramsJson 会串台，把上一部影片的线路剧集套给下一部。
+        String cacheKey = ruleTitleNamespace() + "|" + base + "|" + paramsJson + "|" + input
+            + "|" + rawId + "|" + code;
         Object[] cached = DETAIL_LINES_CACHE.get(cacheKey);
         if (cached != null && System.currentTimeMillis() - (Long) cached[0] < DETAIL_LINES_CACHE_TTL_MS
             && !((DetailLines) cached[1]).names.isEmpty()

@@ -217,7 +217,7 @@ public class ModuleTest {
             "setPublicItem('pk', 'pv');\n" +
             "setStrResult(getPublicItem('pk', '') + '|' + getAppVersion());");
         check("ui degrade error", s.getError(), null);
-        check("ui degrade str", s.getStrResult(), "pv|1900");
+        check("ui degrade str", s.getStrResult(), "pv|883");
         check("ui page title", s.getPageTitle(), "新标题");
         check("ui page pic", s.getPagePicUrl(), "p.jpg");
         check("ui refresh flag", s.isRefreshRequested(), true);

@@ -45,20 +45,20 @@ public final class HikerHandbook {
     /** 规则媒体缓存（hiker://files/_cache/*.mp4）流式落盘上限，防磁盘/内存滥用 */
     private static final long MAX_CACHE_MEDIA_BYTES = 200L * 1024 * 1024;
 
-    /** 手册 §03 / help_col_type.json 明确列出的全部 53 种显示样式 */
+    /** 手册 §03 与官方 getColTypes() 对齐：57 个枚举剔除 header/footer，导出 55 个 */
     public static final String[] COL_TYPES = {
         "movie_3", "movie_3_marquee", "movie_2", "movie_1", "movie_1_left_pic",
         "icon_1_left_pic", "movie_1_vertical_pic", "movie_1_vertical_pic_blur",
         "text_1", "text_center_1", "text_2", "text_3", "text_4", "text_5",
         "long_text", "rich_text", "pic_3", "pic_3_square", "pic_2", "pic_2_card",
-        "pic_1", "pic_1_full", "pic_1_center", "icon_4", "icon_4_card",
+        "pic_1", "pic_1_full", "pic_1_center", "pic_1_card", "icon_4", "icon_4_card",
         "icon_small_4", "icon_small_3", "icon_3_round_fill", "icon_3_fill",
         "icon_round_4", "icon_round_small_4", "icon_2", "icon_2_round",
-        "icon_5", "icon_5_no_crop", "混用", "line", "line_blank", "avatar",
-        "text_icon", "blank_block", "x5_webview_single", "flex_button",
-        "scroll_button", "card_pic_2", "card_pic_1", "card_pic_2_2",
-        "card_pic_2_2_left", "card_pic_3", "card_pic_3_center", "input",
-        "icon_1_search", "video"
+        "icon_5", "icon_5_no_crop", "line", "line_blank", "avatar",
+        "text_icon", "blank_block", "big_blank_block", "big_big_blank_block",
+        "x5_webview_single", "flex_button", "scroll_button", "card_pic_2", "card_pic_1",
+        "card_pic_2_2", "card_pic_2_2_left", "card_pic_3", "card_pic_3_center",
+        "input", "icon_1_search", "video"
     };
 
     private HikerHandbook() {}
@@ -67,6 +67,64 @@ public final class HikerHandbook {
         JsonArray arr = new JsonArray();
         for (String c : COL_TYPES) arr.add(c);
         return arr.toString();
+    }
+
+    /** 官方 API toCorrectJSONString：容错解析对象文本并规范化输出；只接受对象，失败返回字面量 'null' */
+    public static String toCorrectJSONString(String text) {
+        if (text == null || text.trim().isEmpty()) return "null";
+        String s = text.trim();
+        if (!s.startsWith("{")) return "null";
+        StringBuilder sb = new StringBuilder(s.length());
+        boolean inStr = false;
+        char quote = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inStr) {
+                if (c == '\\' && i + 1 < s.length()) {
+                    sb.append(c).append(s.charAt(++i));
+                    continue;
+                }
+                if (c == quote) {
+                    inStr = false;
+                    sb.append('"');
+                    continue;
+                }
+                if (c == '"') sb.append('\\');
+                sb.append(c);
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                inStr = true;
+                quote = c;
+                sb.append('"');
+                continue;
+            }
+            if (c == '/' && i + 1 < s.length() && s.charAt(i + 1) == '/') {
+                while (i < s.length() && s.charAt(i) != '\n') i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < s.length() && s.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < s.length() && !(s.charAt(i) == '*' && s.charAt(i + 1) == '/')) i++;
+                i++;
+                continue;
+            }
+            sb.append(c);
+        }
+        String norm = sb.toString();
+        // 给未加引号的对象键补双引号
+        norm = Pattern.compile("([{,])(\\s*)([A-Za-z_$][A-Za-z0-9_$-]*)(\\s*:)")
+            .matcher(norm).replaceAll("$1$2\"$3\"$4");
+        // 去掉尾逗号
+        norm = Pattern.compile(",\\s*([}\\]])")
+            .matcher(norm).replaceAll("$1");
+        try {
+            JsonElement el = new JsonParser().parse(norm);
+            if (el == null || !el.isJsonObject()) return "null";
+            return GSON.toJson(el.getAsJsonObject());
+        } catch (Exception ignored) {
+            return "null";
+        }
     }
 
     /** 手册 §70：空格分词精准匹配，不忽略大小写时严格按 token 顺序匹配 */

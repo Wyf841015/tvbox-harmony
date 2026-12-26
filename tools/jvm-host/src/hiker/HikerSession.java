@@ -36,6 +36,10 @@ public class HikerSession {
     private volatile String pageTitle;
     private volatile String pagePicUrl;
     private volatile boolean refreshRequested;
+    private volatile int preLine;
+
+    public int getPreLine() { return preLine; }
+    public void setPreLine(int n) { this.preLine = n > 0 ? n : 0; }
 
     private final List<String> logs = Collections.synchronizedList(new ArrayList<String>());
     private final List<String> toasts = Collections.synchronizedList(new ArrayList<String>());
@@ -73,6 +77,36 @@ public class HikerSession {
 
     public static int processVarCount() {
         return PROCESS_VARS.size();
+    }
+
+    /** 官方 _globalMap：作用域对象上的进程级共享 Map（plugin.js globalMap0 的后端） */
+    private static final int MAX_GLOBAL_MAP = 4000;
+    private static final Map<String, Object> GLOBAL_MAP =
+        Collections.synchronizedMap(new LinkedHashMap<String, Object>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Object> eldest) {
+                return size() > MAX_GLOBAL_MAP;
+            }
+        });
+
+    public static boolean globalMapContains(String key) {
+        return key != null && GLOBAL_MAP.containsKey(key);
+    }
+
+    public static Object globalMapGet(String key) {
+        return key == null ? null : GLOBAL_MAP.get(key);
+    }
+
+    public static void globalMapPut(String key, Object value) {
+        if (key != null && value != null) GLOBAL_MAP.put(key, value);
+    }
+
+    public static Object globalMapRemove(String key) {
+        return key == null ? null : GLOBAL_MAP.remove(key);
+    }
+
+    public static void clearGlobalMap() {
+        GLOBAL_MAP.clear();
     }
 
     /** 快照与恢复进程级变量（宿主探测规则内 UI 筛选时避免污染首页状态，不暴露给规则 JS） */
