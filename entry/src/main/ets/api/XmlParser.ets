@@ -5,6 +5,7 @@
  */
 import { AbsXml, VodItem, VodInfo, VodSeries, emptyAbsXml, HomeResult, splitPlayEpisode } from '../model/Movie';
 import { MovieSort, SortData, createSortData, createMovieSort } from '../model/MovieSort';
+import { filterNonVideoSortList } from '../utils/ContentCategoryFilter';
 import { AbsXml as AbsXmlType } from '../model/Movie';
 // 每个 VIDEO 会重复调用 getTagContent 约 16 次；预编译缓存正则，避免每条记录重复分配/编译
 const regexCache: Map<string, RegExp> = new Map<string, RegExp>();
@@ -25,12 +26,13 @@ interface JsonClassItem {
   type_pid?: string | number;
 }
 
-export function parseXmlHome(str: string): HomeResult {
+export function parseXmlHome(str: string, filterCategories: boolean = true,
+  sourceTitle: string = ''): HomeResult {
   const sort = createMovieSort();
   const list: AbsXml = emptyAbsXml();
   const trimmed = str.trim();
   if (trimmed.startsWith('{')) {
-    return parseJsonHomeCompat(str);
+    return parseJsonHomeCompat(str, filterCategories, sourceTitle);
   }
   if (trimmed.startsWith('<')) {
     const tyPattern = /<ty\s+id="([^"]*)"[^>]*>([^<]*)<\/ty>/g;
@@ -39,6 +41,7 @@ export function parseXmlHome(str: string): HomeResult {
       const sd = createSortData(m[1], m[2]);
       sort.sortList.push(sd);
     }
+    if (filterCategories) sort.sortList = filterNonVideoSortList(sort.sortList, sourceTitle);
     list.videoList = parseXmlVideoList(str);
   }
   return new HomeResult(sort, list);
@@ -197,7 +200,8 @@ function decodeXml(s: string): string {
 }
 
 // JSON 兼容解析 (部分 XML 源可能返回 JSON)
-function parseJsonHomeCompat(str: string): HomeResult {
+function parseJsonHomeCompat(str: string, filterCategories: boolean = true,
+  sourceTitle: string = ''): HomeResult {
   const sort = createMovieSort();
   const list = emptyAbsXml();
   try {
@@ -208,6 +212,7 @@ function parseJsonHomeCompat(str: string): HomeResult {
         if (c['type_pid'] !== undefined && c['type_pid'] !== 0 && c['type_pid'] !== '0') continue;
         sort.sortList.push(createSortData(String(c['type_id'] ?? ''), String(c['type_name'] ?? '')));
       }
+      if (filterCategories) sort.sortList = filterNonVideoSortList(sort.sortList, sourceTitle);
     }
     list.videoList = jsonToVodList(obj['list']);
   } catch (_e) { /* ignore */ }

@@ -34,6 +34,7 @@ import { PageNav } from '../components/PageNav';
 import { BottomSheet } from '../components/BottomSheet';
 import { RichMediaMeta, RichCast, RichCompany, RichSimilar, RichParental, PersonDetail, CompanyDetail, fetchRichMediaMeta, fetchPersonDetail, fetchCompanyDetail, clearRichMetaCache } from '../utils/RichMediaMeta';
 import { isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
+import { isHikerApi, hikerRuleTypeForKey } from '../utils/HikerRuleStore';
 
 const AGG_ALL_SOURCES: string = '__ALL__';
 /** 剧集分页：每页行数（列数按屏幕断点自动变化） */
@@ -44,6 +45,8 @@ interface DetailParams {
   sourceKey: string;
   name: string;
   pic?: string;
+  /** 进入详情时首页选中的分类名（如「听书」），海阔规则本身 type=video/other 时用于识别听书 */
+  categoryName?: string;
 }
 
 interface MpvEpisodeParam {
@@ -63,6 +66,8 @@ struct DetailPage {
   @State sourceKey: string = '';
   @State name: string = '';
   @State pic: string = '';
+  /** 首页传入的分类名（收藏/历史/搜索无此上下文，靠 URL 特征兜底判听书） */
+  private categoryName: string = '';
   @State vodInfo: VodInfo | null = null;
   @State loading: boolean = false;
   @State hasError: boolean = false;
@@ -154,6 +159,7 @@ struct DetailPage {
       this.sourceKey = params.sourceKey;
       this.name = params.name;
       this.pic = params.pic !== undefined ? params.pic : '';
+      this.categoryName = params.categoryName !== undefined ? params.categoryName : '';
     }
     this.initAdaptation();
     this.loadDetail();
@@ -803,7 +809,8 @@ struct DetailPage {
         vodId: item.id,
         sourceKey: item.sourceKey,
         name: item.name,
-        pic: item.pic
+        pic: item.pic,
+        categoryName: item.type
       }
     });
   }
@@ -1013,6 +1020,29 @@ struct DetailPage {
     SourceViewModel.setTicketRefreshContext(
       this.sourceKey, this.vodId, flag.name, epIndex, series[epIndex].name);
 
+    // 听书/音频内容：独立 AVPlayer 播放页（参考 legado 后台音频会话 + 顶部控制窗），不走 mpv/视频页
+    if (this.isAudioPlaybackTarget(flag.name, series)) {
+      SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, series[epIndex].url);
+      router.pushUrl({
+        url: 'pages/AudioPlayerPage',
+        params: {
+          vodId: this.vodId,
+          sourceKey: this.sourceKey,
+          name: info.name,
+          flag: flag.name,
+          epIndex: epIndex,
+          epName: series[epIndex].name,
+          epUrl: series[epIndex].url,
+          pic: info.pic,
+          resumeMs: resumeMs,
+          episodes: episodes
+        }
+      }).catch((e: Object): void => {
+        promptAction.showToast({ message: '打开听书播放器失败：' + formatError(e) });
+      });
+      return;
+    }
+
     if (engine === 'mpv 内核') {
       if (this.mpvLaunching) return;
       this.mpvLaunching = true;
@@ -1074,6 +1104,65 @@ struct DetailPage {
         resumeMs: resumeMs
       }
     });
+  }
+
+  /**
+   * 判断当前内容是否走听书独立 AVPlayer：
+   * 1. 海阔规则自身 type=audio/music（规则级音频源）；
+   * 2. 首页分类名 / 详情类型 / 线路名 / 源名称带听书、有声、评书、音频等语义；
+   *    很多源（如红果短剧、275听书）自身只声明 type=video/other，没有音频类型，只能靠分类名或 URL 识别；
+   * 3. 详情/选集 URL 带音频信号：isMusic=true / ignoreVideo=true / hiker://page/audio / hiker://page/aplay / 音频后缀；
+   *    明确带 isVideo=true 或视频页特征的不按听书处理。
+   * 不拿片名匹配（避免《音乐之声》这类电影误判），不使用 mpv。
+   */
+  private isAudioPlaybackTarget(flagName: string, series: VodSeries[]): boolean {
+    // 选集明确标注 isVideo=true（如红果短剧 page/ep 剧集）一律按视频走原播放器
+    if (series.length > 0 && this.hasExplicitVideoTag(series[0].url || '')) return false;
+    const bean: SourceBean | null = getApiConfig().getSource(this.sourceKey);
+    if (bean !== null && isHikerApi(bean.api)) {
+      const rt: string = hikerRuleTypeForKey(this.sourceKey);
+      if (rt === 'audio' || rt === 'music') return true;
+    }
+    // 首页分类名（听书 / 有声书 / 广播剧 …）
+    if (this.isAudioSemanticText(this.categoryName)) return true;
+    const typeText: string = this.vodInfo !== null ? this.vodInfo.type : '';
+    const beanName: string = bean !== null ? bean.name : '';
+    const combined: string = `${typeText} ${flagName} ${beanName}`;
+    if (this.isAudioSemanticText(combined)) return true;
+    // 详情 ID / 选集 URL 的音频页或 isMusic=true 信号
+    if (this.hasAudioUrlSignal(this.vodId)) return true;
+    if (series.length > 0) {
+      if (this.hasAudioUrlSignal(series[0].url || '')) return true;
+      const sampleCount: number = Math.min(series.length, 5);
+      let audioCount: number = 0;
+      for (let i: number = 1; i < sampleCount; i++) {
+        if (this.hasAudioUrlSignal(series[i].url || '')) audioCount++;
+      }
+      if (audioCount * 2 >= sampleCount) return true;
+    }
+    return false;
+  }
+
+  /** 分类/类型/线路/源名里的听书语义（只认明确的音频分类词，不匹配普通短剧/漫剧） */
+  private isAudioSemanticText(text: string): boolean {
+    if (text.length === 0) return false;
+    if (/听书|有声|评书|音频|广播剧|相声|播客|电台|有声书|戏曲|听剧|有声剧/.test(text)) return true;
+    return /(^|[^a-z])(audio|music|audiobook|podcast)([^a-z]|$)/i.test(text);
+  }
+
+  /** 选集 URL 的明确视频标识 */
+  private hasExplicitVideoTag(url: string): boolean {
+    return url.toLowerCase().indexOf('isvideo=true') >= 0;
+  }
+
+  /** 详情/选集 URL 的音频信号：音频子页、isMusic=true、ignoreVideo=true、音频后缀 */
+  private hasAudioUrlSignal(url: string): boolean {
+    if (url.length === 0) return false;
+    const u: string = url.toLowerCase();
+    if (u.indexOf('isvideo=true') >= 0) return false;
+    if (u.indexOf('ismusic=true') >= 0 || u.indexOf('ignorevideo=true') >= 0) return true;
+    if (u.indexOf('hiker://page/audio') >= 0 || u.indexOf('hiker://page/aplay') >= 0) return true;
+    return /\.(mp3|m4a|m4b|aac|flac|wav|ogg|opus)(\?|#|$)/i.test(u);
   }
 
   goBack() {

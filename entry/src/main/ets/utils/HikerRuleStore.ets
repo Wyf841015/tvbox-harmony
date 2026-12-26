@@ -9,6 +9,7 @@
  *
  * 支持导入形态：
  * - 云口令：云6oooole/xxxxxx/<id>（GET pasteme.tyrantg.com + Referer，解 ￥home_rule_v2￥ / base64://@name@payload）
+ * - 云口令：云5oooole/<id> 或 https://cmd.im/<id>（GET cmd.im/<id>，提取 test_box 正文口令）
  * - 单个 rule.json（JSON 对象）
  * - 规则合集（JSON 数组 / home_rule_url / search_engine_url）
  * - .hkzip / .hk小程序.zip（内含 rule.json + 可选 libs.zip/data.zip/require.json）
@@ -47,6 +48,7 @@ const MAX_ZIP_ENTRIES: number = 256;
 const MAX_ZIP_UNCOMPRESSED: number = 64 * 1024 * 1024;
 const CLOUD_API_BASE: string = 'https://pasteme.tyrantg.com/api/getContent/';
 const CLOUD_REFERER: string = 'https://pasteme.tyrantg.com/';
+const CLOUD5_API_BASE: string = 'https://cmd.im/';
 /** 内置聚合直播规则（ZRF聚合直播，type=live）：仅写入直播列表，不写入影视线路 */
 export const HIKER_BUILTIN_LIVE_KEY: string = 'hiker:7a52464d454c4956';
 const HIKER_BUILTIN_LIVE_ASSET: string = 'hiker/7a52464d454c4956.json';
@@ -80,7 +82,7 @@ export interface HikerImportResult {
 
 /** 从分享文本中提取的一条海阔云口令 */
 export interface HikerCloudCodeEntry {
-  /** 规范化口令：云6oooole/xxxxxx/<id> */
+  /** 规范化口令：云5oooole/<id> 或 云6oooole/xxxxxx/<id> */
   code: string;
   /** 口令 ID */
   id: string;
@@ -307,13 +309,66 @@ function ruleHasVideoLayout(obj: Record<string, Object>): boolean {
   return false;
 }
 
+/** 汇总规则中所有字符串字段（含 pages 子对象），仅用于关键词判定，不执行脚本 */
+function collectRuleText(obj: Record<string, Object>): string {
+  const parts: string[] = [];
+  for (const key of Object.keys(obj)) {
+    const v: Object | undefined = obj[key];
+    if (typeof v === 'string') {
+      parts.push(v as string);
+    } else if (Array.isArray(v)) {
+      for (const sub of v as Object[]) {
+        if (sub !== null && typeof sub === 'object') {
+          const rec: Record<string, Object> = sub as Record<string, Object>;
+          for (const sk of Object.keys(rec)) {
+            const sv: Object | undefined = rec[sk];
+            if (typeof sv === 'string') parts.push(sv as string);
+          }
+        }
+      }
+    }
+  }
+  return parts.join('\n').toLowerCase();
+}
+
+/** 直播规则专属特征（频道源数组、直播专用协议、频道接口） */
+function ruleHasStrongLiveSignal(obj: Record<string, Object>): boolean {
+  const text: string = collectRuleText(obj);
+  if (/livesource|livesourcename|kdsvod:\/\/|htmlplay:\/\/|get_channel\.php|get_source\.php/.test(text)) {
+    return true;
+  }
+  const cls: string = (typeof obj['class_name'] === 'string' ? obj['class_name'] as string : '')
+    + (typeof obj['class_url'] === 'string' ? obj['class_url'] as string : '');
+  return /央视/.test(cls) && /卫视/.test(cls) && /直播|频道|iptv|m3u8/i.test(text);
+}
+
+/** 直播规则组合特征（频道分类 + m3u8/live 语义） */
+function ruleHasLiveSignal(obj: Record<string, Object>): boolean {
+  if (ruleHasStrongLiveSignal(obj)) return true;
+  const text: string = collectRuleText(obj);
+  const cls: string = (typeof obj['class_name'] === 'string' ? obj['class_name'] as string : '')
+    + (typeof obj['class_url'] === 'string' ? obj['class_url'] as string : '');
+  const hasChannelClass: boolean = /央视|卫视|电视台|电视频道/.test(cls);
+  return hasChannelClass && /m3u8|直播频道|iptv|hls/i.test(text);
+}
+
 /** 规则类别：缺省按 video 兼容早期无 type 字段的规则；
- * type=other 但带影视布局（col_type/sdetail_col_type/pages[].col_type）时按 video 处理 */
+ * type=all/other 且带直播特征时推断为 live（供直播列表消费），
+ * 其中 type=other 且带影视布局时仍按 video 处理 */
 export function hikerRuleTypeOf(obj: Record<string, Object>): string {
   const t: Object | undefined = obj['type'];
   const s: string = typeof t === 'string' ? (t as string).trim().toLowerCase() : '';
   if (s.length === 0) return 'video';
-  if (s === 'other' && ruleHasVideoLayout(obj)) return 'video';
+  if (s === 'all') {
+    if (ruleHasStrongLiveSignal(obj)) return 'live';
+    if (ruleHasVideoLayout(obj)) return 'video';
+    if (ruleHasLiveSignal(obj)) return 'live';
+    return s;
+  }
+  if (s === 'other') {
+    if (ruleHasVideoLayout(obj)) return 'video';
+    if (ruleHasLiveSignal(obj)) return 'live';
+  }
   return s;
 }
 
@@ -357,40 +412,111 @@ export function unsupportedHikerRuleLabel(obj: Record<string, Object>, fallback:
   return ruleTitle(obj, fallback) + '（' + hikerRuleTypeLabel(hikerRuleTypeOf(obj)) + '）';
 }
 
-/** 提取云口令 ID；云5 未验证，明确报错不猜测映射 */
+/** 提取云口令 ID；云5 为二段 云5oooole/<id>（或 cmd.im/<id>），云6 为三段 云6oooole/xxxxxx/<id> */
 export function parseHikerCloudCode(code: string): string {
-  const m: RegExpMatchArray | null = code.trim().match(/云([56])oooole\/[A-Za-z0-9]+\/([A-Za-z0-9]+)/i);
-  if (m === null || m.length < 3) return '';
-  if (m[1] === '5') {
-    throw fail('云5oooole 映射未验证，暂不支持；请使用云6oooole 口令');
-  }
-  return m[2];
+  const t: string = code.trim();
+  const m5: RegExpMatchArray | null = t.match(/^(?:云5oooole\/|https?:\/\/cmd\.im\/)([A-Za-z0-9]+)/i);
+  if (m5 !== null && m5.length >= 2) return m5[1];
+  const m6: RegExpMatchArray | null = t.match(/^云6oooole\/[A-Za-z0-9]+\/([A-Za-z0-9]+)/i);
+  if (m6 !== null && m6.length >= 2) return m6[1];
+  const m6url: RegExpMatchArray | null = t.match(/^https?:\/\/pasteme\.tyrantg\.com\/xxxxxx\/([A-Za-z0-9]+)/i);
+  if (m6url !== null && m6url.length >= 2) return m6url[1];
+  return '';
+}
+
+/** 是否为云5（CmdImporter / cmd.im）口令 */
+export function isHikerCloud5Code(code: string): boolean {
+  const t: string = code.trim();
+  return /^云5oooole\/[A-Za-z0-9]+/i.test(t) || /^https?:\/\/cmd\.im\/[A-Za-z0-9]+/i.test(t);
 }
 
 /**
  * 从任意粘贴文本中按顺序提取全部唯一海阔云口令。
- * 自动忽略「小程序：xxx」等说明行、空行与标点，并按 ID 去重（同一口令只出现一次）。
+ * 自动忽略「小程序：xxx」等说明行、空行与标点，并按「版本 + ID」去重（同一口令只出现一次）。
  */
 export function extractHikerCloudCodes(text: string): HikerCloudCodeEntry[] {
   const src: string = text === undefined || text === null ? '' : text;
   const out: HikerCloudCodeEntry[] = [];
   const seen: Record<string, boolean> = {};
-  const re: RegExp = /云([56])oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)/gi;
+  const re: RegExp = /云6oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)|云5oooole\/([A-Za-z0-9]+)|https?:\/\/cmd\.im\/([A-Za-z0-9]+)/gi;
   let m: RegExpExecArray | null = re.exec(src);
   while (m !== null) {
-    const version: string = m[1];
-    const id: string = m[3];
-    if (seen[id] !== true) {
-      seen[id] = true;
-      out.push({
-        code: '云' + version + 'oooole/' + m[2] + '/' + id,
-        id: id,
-        version: version
-      });
+    let version: string = '6';
+    let id: string = '';
+    let code: string = '';
+    if (m[1] !== undefined && m[2] !== undefined) {
+      version = '6';
+      id = m[2];
+      code = '云6oooole/' + m[1] + '/' + id;
+    } else if (m[3] !== undefined) {
+      version = '5';
+      id = m[3];
+      code = '云5oooole/' + id;
+    } else if (m[4] !== undefined) {
+      version = '5';
+      id = m[4];
+      code = 'https://cmd.im/' + id;
+    }
+    const dedupe: string = version + '|' + id;
+    if (id.length > 0 && seen[dedupe] !== true) {
+      seen[dedupe] = true;
+      out.push({ code: code, id: id, version: version });
     }
     m = re.exec(src);
   }
   return out;
+}
+
+/** 解码 cmd.im 页面正文中的常见 HTML 实体 */
+function decodeHtmlEntities(text: string): string {
+  let out: string = text;
+  out = out.replace(/&amp;/g, '&');
+  out = out.replace(/&lt;/g, '<');
+  out = out.replace(/&gt;/g, '>');
+  out = out.replace(/&quot;/g, '"');
+  out = out.replace(/&#39;/g, "'");
+  out = out.replace(/&apos;/g, "'");
+  out = out.replace(/&nbsp;/g, ' ');
+  return out;
+}
+
+/** 从 cmd.im 笔记页提取 test_box 正文（即海阔口令原文，非 JSON 信封） */
+function extractCmdImText(html: string): string {
+  const startTag: string = '<div class="test_box">';
+  const from: number = html.indexOf(startTag);
+  if (from < 0) return '';
+  const bodyStart: number = from + startTag.length;
+  const end: number = html.indexOf('</div>', bodyStart);
+  if (end < 0) return '';
+  let body: string = html.substring(bodyStart, end).trim();
+  // 书签类纯 HTML 内容没有海阔口令标记，需剥离标签取文本；口令类内容保留原样
+  if (body.indexOf('￥') < 0 && body.indexOf('@import=js:') < 0 && body.indexOf('<') >= 0) {
+    body = body.replace(/<[^>]+>/g, ' ');
+  }
+  return decodeHtmlEntities(body).trim();
+}
+
+/** 拉取云5口令内容（GET https://cmd.im/<id>，正文为口令文本） */
+export async function fetchHikerCloud5Payload(id: string): Promise<string> {
+  if (!/^[A-Za-z0-9]+$/.test(id)) throw fail('非法云5口令 ID');
+  const client: http.HttpRequest = http.createHttp();
+  try {
+    const resp: http.HttpResponse = await client.request(CLOUD5_API_BASE + id, {
+      method: http.RequestMethod.GET,
+      header: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      connectTimeout: 15000,
+      readTimeout: 20000,
+      expectDataType: http.HttpDataType.STRING,
+    });
+    if (resp.responseCode !== 200) throw fail('云5口令请求失败 HTTP ' + resp.responseCode);
+    const body: string = typeof resp.result === 'string' ? resp.result : String(resp.result);
+    if (body.length > MAX_RULE_BYTES * 2) throw fail('云5口令响应超过大小限制');
+    const payload: string = extractCmdImText(body);
+    if (payload.length === 0) throw fail('云5口令页面未找到正文内容');
+    return payload;
+  } finally {
+    client.destroy();
+  }
 }
 
 /** 拉取云口令内容（带 Hiker 要求的 Referer） */
@@ -563,18 +689,32 @@ export function extractHikerImportEntries(text: string): HikerImportEntry[] {
   const src: string = text === undefined || text === null ? '' : text;
   const items: HikerIndexedEntry[] = [];
   const seen: Record<string, boolean> = {};
-  // 云口令
-  const re: RegExp = /云([56])oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)/gi;
+  // 云口令（云6 三段 / 云5 二段 / cmd.im 直链）
+  const re: RegExp = /云6oooole\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)|云5oooole\/([A-Za-z0-9]+)|https?:\/\/cmd\.im\/([A-Za-z0-9]+)/gi;
   let m: RegExpExecArray | null = re.exec(src);
   while (m !== null) {
-    const version: string = m[1];
-    const id: string = m[3];
-    const dedupe: string = 'cloud|' + id;
-    if (seen[dedupe] !== true) {
+    let version: string = '6';
+    let id: string = '';
+    let code: string = '';
+    if (m[1] !== undefined && m[2] !== undefined) {
+      version = '6';
+      id = m[2];
+      code = '云6oooole/' + m[1] + '/' + id;
+    } else if (m[3] !== undefined) {
+      version = '5';
+      id = m[3];
+      code = '云5oooole/' + id;
+    } else if (m[4] !== undefined) {
+      version = '5';
+      id = m[4];
+      code = 'https://cmd.im/' + id;
+    }
+    const dedupe: string = 'cloud|' + version + '|' + id;
+    if (id.length > 0 && seen[dedupe] !== true) {
       seen[dedupe] = true;
       const cloudEntry: HikerImportEntry = {
         kind: 'cloud' + version,
-        code: '云' + version + 'oooole/' + m[2] + '/' + id,
+        code: code,
         payload: id,
         cloudId: id,
         cloudVersion: version
@@ -1007,7 +1147,11 @@ async function importHikerFileProtocol(payload: string): Promise<HikerImportResu
 
 /** 解析云端/规则类口令对应的规则列表（不落盘）；非规则协议返回空数组 */
 async function resolveEntryRules(entry: HikerImportEntry): Promise<Record<string, Object>[]> {
-  if (entry.kind === 'cloud5') throw fail('云5oooole 映射未验证，暂不支持；请使用云6oooole 口令');
+  if (entry.kind === 'cloud5') {
+    const id: string = entry.cloudId !== undefined && entry.cloudId.length > 0 ? entry.cloudId : entry.payload;
+    const payload: string = await fetchHikerCloud5Payload(id);
+    return await collectRulesFromPayload(payload, '海阔规则');
+  }
   if (entry.kind === 'cloud6') {
     const id: string = entry.cloudId !== undefined && entry.cloudId.length > 0 ? entry.cloudId : entry.payload;
     const payload: string = await fetchHikerCloudPayload(id);
@@ -1055,11 +1199,12 @@ export async function importHikerCloudCode(code: string): Promise<HikerImportRes
     if (entries.length > 0) return await importHikerEntry(entries[0]);
     const id: string = parseHikerCloudCode(clean);
     if (id.length > 0) {
-      const payload: string = await fetchHikerCloudPayload(id);
+      const payload: string = isHikerCloud5Code(clean)
+        ? await fetchHikerCloud5Payload(id) : await fetchHikerCloudPayload(id);
       const rules: Record<string, Object>[] = await collectRulesFromPayload(payload, '海阔规则');
       return storeRulesList(rules, '海阔规则');
     }
-    throw fail('未识别云口令，格式应为 云6oooole/xxxxxx/<id> 或 ￥home_rule_url￥URL');
+    throw fail('未识别云口令，格式应为 云5oooole/<id>、云6oooole/xxxxxx/<id> 或 ￥home_rule_url￥URL');
   } catch (e) {
     return { ok: false, imported: [], skipped: 0, error: e instanceof Error ? e.message : String(e) };
   }
@@ -1155,7 +1300,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
     ok: false, imported: [], keys: [], duplicates: [], failed: [], unsupported: [], total: all.length, error: ''
   };
   if (entries.length === 0) {
-    res.error = '未识别到海阔口令，支持 云6oooole/xxxxxx/<id> 与 ￥home_rule_url￥URL 等 ￥xxx￥ 导入协议';
+    res.error = '未识别到海阔口令，支持 云5oooole/<id>、云6oooole/xxxxxx/<id> 与 ￥home_rule_url￥URL 等 ￥xxx￥ 导入协议';
     return res;
   }
   const map: Record<string, string> = await loadHikerCloudCodeMap();
@@ -1165,10 +1310,10 @@ export async function batchImportHikerCloudCodes(rawText: string,
   for (let i: number = 0; i < entries.length; i++) {
     const entry: HikerImportEntry = entries[i];
     try {
-      if (entry.kind === 'cloud5') throw fail('云5 映射未验证，暂不支持');
-      if (entry.kind === 'cloud6') {
+      if (entry.kind === 'cloud5' || entry.kind === 'cloud6') {
         const id: string = entry.cloudId !== undefined && entry.cloudId.length > 0 ? entry.cloudId : entry.payload;
-        const knownKey: string | undefined = map[id];
+        const mapKey: string = entry.kind + '|' + id;
+        const knownKey: string | undefined = map[mapKey] ?? map[id];
         if (knownKey !== undefined && indexKeys[knownKey] !== undefined) {
           res.duplicates.push(indexKeys[knownKey].name);
         } else {
@@ -1180,7 +1325,7 @@ export async function batchImportHikerCloudCodes(rawText: string,
           for (const d of o.duplicates) res.duplicates.push(d);
           for (const u of o.unsupported) res.unsupported.push(u);
           if (o.firstKey.length > 0) {
-            map[id] = o.firstKey;
+            map[mapKey] = o.firstKey;
             mapDirty = true;
           }
         }
@@ -1498,6 +1643,15 @@ function hikerRuleTypeByKey(key: string, hint: string = ''): string {
     }
   }
   return hint.trim().toLowerCase();
+}
+
+/** 按规则 key 读取规则类别（video/audio/music/live 等），供详情页分流音频播放器使用 */
+export function hikerRuleTypeForKey(key: string): string {
+  const clean: string = key.trim();
+  if (clean.length === 0) return '';
+  const entry: HikerIndexEntry | undefined = loadHikerIndex().find(
+    (e: HikerIndexEntry): boolean => e.key === clean);
+  return hikerRuleTypeByKey(clean, entry !== undefined ? entry.type : '');
 }
 
 /** 已导入规则是否属于支持写入线路的视频/音频类（非视频类线路不支持） */

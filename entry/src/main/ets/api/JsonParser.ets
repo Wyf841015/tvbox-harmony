@@ -4,6 +4,7 @@
  */
 import { AbsXml, VodItem, VodInfo, VodSeries, VodSeriesFlag, PlayInfo, emptyAbsXml, HomeResult, splitPlayEpisode } from '../model/Movie';
 import { MovieSort, SortData, SortFilter, createSortData, createMovieSort } from '../model/MovieSort';
+import { filterNonVideoSortList } from '../utils/ContentCategoryFilter';
 
 interface JsonClass {
   type_id: string | number;
@@ -37,7 +38,8 @@ interface JsonFilter {
   value: FilterValue[];
 }
 
-export function parseJsonHome(jsonStr: string): HomeResult {
+export function parseJsonHome(jsonStr: string, filterCategories: boolean = true,
+  sourceTitle: string = ''): HomeResult {
   const sort = createMovieSort();
   const list = emptyAbsXml();
   try {
@@ -50,6 +52,7 @@ export function parseJsonHome(jsonStr: string): HomeResult {
         sd.flag = c.type_flag ?? '';
         sort.sortList.push(sd);
       }
+      if (filterCategories) sort.sortList = filterNonVideoSortList(sort.sortList, sourceTitle);
     }
     const filters = obj['filters'] as Record<string, JsonFilter[]> | undefined;
     if (filters) {

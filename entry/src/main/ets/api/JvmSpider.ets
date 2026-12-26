@@ -24,6 +24,7 @@ import { formatError, isPublicHttpUrl, isHostPendingContent, httpGetBytesWithMir
 import { SourceStage } from './SourceStage';
 import { toLocalProxyUrl } from '../util/ProxyUtil';
 import { registerProxyJar, unregisterProxyJar } from '../util/LocalProxyServer';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 /** FNV-1a 哈希，把 jar URL 映射成缓存文件名 */
@@ -470,7 +471,13 @@ export class JvmSpider extends Spider {
           throw new Error('JVM 运行环境尚未就绪，请稍候重试');
         }
       }
-      const ext: string = this.sourceBean !== null ? this.sourceBean.ext : '';
+      let ext: string = this.sourceBean !== null ? this.sourceBean.ext : '';
+      // 用户关闭「隐藏非视频分类」时，透传 hideNonVideo=0 给宿主 HikerRule
+      if (this.spiderClass === 'com.github.catvod.spider.HikerRule'
+        && !PreferencesUtil.getBoolSync('filter_nonvideo_categories', true)
+        && ext.indexOf('hideNonVideo=') < 0) {
+        ext = ext.length > 0 ? ext + ';hideNonVideo=0' : 'hideNonVideo=0';
+      }
       if (this.guardMode) {
         if (this.jarPath.length === 0) await this.ensureGuardJar();
         if (this.jarPath.length > 0) {

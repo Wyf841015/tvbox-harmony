@@ -92,10 +92,12 @@ export class SourceViewModel {
       // JS / Python 脚本源 always return JSON
       const isJsSource: boolean = bean.api.endsWith('.js') || bean.api.includes('.js?')
         || /\.py(\?|#|$)/i.test(bean.api);
+      const filterCategories: boolean = getApiConfig().isFilterNonVideoCategories();
+      const sourceTitle: string = bean.name || '';
       if (bean.type === 0 && !isJsSource) {
-        result = parseXmlHome(content);
+        result = parseXmlHome(content, filterCategories, sourceTitle);
       } else {
-        result = parseJsonHome(content);
+        result = parseJsonHome(content, filterCategories, sourceTitle);
       }
 
       result.list.sourceKey = sourceKey;

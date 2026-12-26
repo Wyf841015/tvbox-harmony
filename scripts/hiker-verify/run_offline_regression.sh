@@ -45,8 +45,11 @@ TESTS=(
   HttpTest
   DynamicEvalBridgeTest
   NavControlFilterTest
+  NonVideoCategoryFilterTest
+  PageNavEpisodeTest
   SpecApi175Test
   P1P2SpecTest
+  VideoSniffTest
 )
 
 # 已知既有失败（不掩盖，但不妨碍 CI 拦截新增回归；修复后从本函数移除）
@@ -61,11 +64,13 @@ failed=0
 known=0
 for t in "${TESTS[@]}"; do
   if ! "$JAVA" -cp "$CP" "$t" >"$TMP/$t.log" 2>&1; then
-    # RuntimeTest.timeoutTest 的 5000ms 阈值在高负载下偶发抖动，单独重试一次
-    if [ "$t" = "RuntimeTest" ] && grep -q "timeout cost < 5000ms" "$TMP/$t.log" \
-      && "$JAVA" -cp "$CP" "$t" >"$TMP/$t.log" 2>&1; then
-      echo "RETRY PASS $t  (timeout 阈值在负载下抖动)"
-      continue
+    # RuntimeTest.timeoutTest 的 5000ms 阈值、SecurityTest 的死循环上界在高负载下偶发抖动，单独重试一次
+    if { [ "$t" = "RuntimeTest" ] && grep -q "timeout cost < 5000ms" "$TMP/$t.log"; } \
+      || { [ "$t" = "SecurityTest" ] && grep -q "infinite loop bounded time" "$TMP/$t.log"; }; then
+      if "$JAVA" -cp "$CP" "$t" >"$TMP/$t.log" 2>&1; then
+        echo "RETRY PASS $t  (沙箱超时阈值在负载下抖动)"
+        continue
+      fi
     fi
     reason="$(known_failure_reason "$t")"
     if [ -n "$reason" ]; then

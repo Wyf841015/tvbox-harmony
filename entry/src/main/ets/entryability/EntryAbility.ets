@@ -16,6 +16,8 @@ import { BackupService } from '../utils/BackupService';
 import { fileIo } from '@kit.CoreFileKit';
 import { BP_WIDTH, BP_HEIGHT, BP_KEY, BP_IS_LAND, BP_ASPECT, getBreakpointByVp, getVerticalBreakpointByVp } from '../utils/ScreenAdapter';
 import { DataCache } from '../utils/DataCache';
+import { AudioFloatOverlay } from '../components/AudioFloatOverlay';
+import { AudioSessionHolder } from '../playback/AudioSession';
 import qjs from 'libqjs_napi.so';
 
 interface PipFullParams {
@@ -79,6 +81,7 @@ export default class EntryAbility extends UIAbility {
     setPreferencesContext(this.context);
     BackupService.runScheduledIfDue().catch((_e: Object): void => {});
     AppStorage.setOrCreate('currentColorMode', this.context.config.colorMode);
+    AppStorage.setOrCreate<boolean>('appForeground', true);
     ThemeManager.refreshIsDark(this.context.config.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     // 应用已保存的主题模式（需先初始化 Preferences）
     // 没有本地配置（首次安装）时不要启动 mpv/JVM 原生库：
@@ -288,6 +291,31 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'EntryAbility', 'showLaunchNotices sync failed: %{public}s', String(e));
       }
     });
+    // 顶部听书控制窗：必须在 loadContent 发起之后再取 getMainWindow()，
+    // 提前取会早于 UIContent 创建，getUIContext() 抛 Uicontent is nullptr。
+    this.attachAudioFloatWithRetry(windowStage, 0);
+  }
+
+  private attachAudioFloatWithRetry(windowStage: window.WindowStage, attempt: number): void {
+    windowStage.getMainWindow().then((win: window.Window): void => {
+      try {
+        AudioFloatOverlay.attach(win.getUIContext());
+      } catch (e) {
+        this.retryAudioFloatAttach(windowStage, attempt, String(e));
+      }
+    }).catch((e: Object): void => {
+      this.retryAudioFloatAttach(windowStage, attempt, String(e));
+    });
+  }
+
+  private retryAudioFloatAttach(windowStage: window.WindowStage, attempt: number, reason: string): void {
+    if (attempt >= 8) {
+      hilog.error(DOMAIN, 'EntryAbility', 'AudioFloatOverlay attach gave up: %{public}s', reason);
+      return;
+    }
+    setTimeout((): void => {
+      this.attachAudioFloatWithRetry(windowStage, attempt + 1);
+    }, 500);
   }
 
   private mainWindow: window.Window | null = null;
@@ -388,8 +416,12 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate<boolean>('floatPipActive', false);
     this.restoreFromPiP();
     PlaybackManager.resumeFromBackground();
+    AppStorage.setOrCreate<boolean>('appForeground', true);
     this.context.eventHub.emit('app-foreground');
-    this.stopBackgroundRunning();
+    // 听书会话自己持有长时任务与 AVSession，回前台不能停掉它的后台保活
+    if (!AudioSessionHolder.has()) {
+      this.stopBackgroundRunning();
+    }
     BackupService.runScheduledIfDue().catch((_e: Object): void => {});
   }
 
@@ -407,6 +439,7 @@ export default class EntryAbility extends UIAbility {
     setPreferencesContext(this.context);
     DataCache.flush();
     AppStorage.setOrCreate<boolean>('floatPipActive', true);
+    AppStorage.setOrCreate<boolean>('appForeground', false);
     // 请求短时任务延迟挂起，确保 setVolume(0)/pause() 有时间生效
     try {
       const delayInfo: backgroundTaskManager.DelaySuspendInfo = backgroundTaskManager.requestSuspendDelay('PausePlayback', () => {
@@ -427,6 +460,7 @@ export default class EntryAbility extends UIAbility {
     } catch (_e) {}
     // 退出应用通常只走 onBackground（进程保留），不能只在 onDestroy 里备份
     BackupService.backupOnExitIfEnabled().catch((_e: Object): void => {});
+    // 听书长时任务由 AudioMediaSessionBridge 自己持有；这里重复申请会报 9800005（已申请连续任务）
     if (AppStorage.get<boolean>('isCasting') === true) {
       this.startBackgroundRunning();
     }
@@ -447,7 +481,10 @@ export default class EntryAbility extends UIAbility {
       await backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
       hilog.info(DOMAIN, 'EntryAbility', 'startBackgroundRunning ok');
     } catch (e) {
-      hilog.error(DOMAIN, 'EntryAbility', 'startBackgroundRunning failed: %{public}s', (e as Error).message);
+      const msg: string = (e as Error).message ?? String(e);
+      if (msg.indexOf('9800005') < 0) {
+        hilog.error(DOMAIN, 'EntryAbility', 'startBackgroundRunning failed: %{public}s', msg);
+      }
     }
   }
 

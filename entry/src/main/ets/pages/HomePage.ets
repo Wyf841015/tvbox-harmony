@@ -39,6 +39,7 @@ import { SplashOverlay } from '../components/SplashOverlay';
 import { getSourceScanCosts, formatScanCost, sortSourcesByScanCost } from '../utils/SourceScanCost';
 import { DataCache } from '../utils/DataCache';
 import { BottomSheet } from '../components/BottomSheet';
+import { LineSwitchSheet } from '../components/LineSwitchSheet';
 import { getActiveLineKind, getActiveHikerKey, LINE_KIND_HIKER } from '../utils/ConfigLineStore';
 import { isHikerApi, isHikerRulesEnabledSync, loadHikerSourceBeans } from '../utils/HikerRuleStore';
 const WEEK_DAYS: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -86,6 +87,8 @@ struct HomePage {
   @State private sourceMenuList: SourceBean[] = [];
   /** 切源面板：源数量多时改用可滚动半模态 + 搜索，Menu 对长列表会截断 */
   @State private showSourceSheet: boolean = false;
+  /** 左上角 APP 图标：原地弹出的「线路切换」面板（不跳转设置页） */
+  @State private showLineSwitchSheet: boolean = false;
   @State private sourceSearchText: string = '';
   /** 切源面板是否处于海阔线路模式（填充全部海阔线路，点击切换海阔规则） */
   @State private hikerMenuActive: boolean = false;
@@ -1416,13 +1419,21 @@ struct HomePage {
 
   goDetail(item: VodItem) {
     this.animateFilter(false);
+    // 把当前选中分类名带给详情页：红果短剧/275听书等规则本身声明 type=video 或 other，
+    // 详情页需要靠「听书」分类上下文识别并分流到独立听书播放器（普通短剧分类名不会命中）。
+    let categoryName: string = '';
+    if (!this.isRecommendTab && this.currentTidIndex >= 0 && this.currentTidIndex < this.sortList.length) {
+      categoryName = this.sortList[this.currentTidIndex].name;
+    }
+    if (categoryName.length === 0) categoryName = item.type;
     router.pushUrl({
       url: 'pages/DetailPage',
       params: {
         vodId: item.id,
         sourceKey: item.sourceKey,
         name: item.name,
-        pic: item.pic
+        pic: item.pic,
+        categoryName: categoryName
       }
     });
   }
@@ -1431,12 +1442,18 @@ struct HomePage {
   TopBar() {
     Row() {
       // 品牌标识：色块 + 应用名（影视类 App 的视觉锤）
+      // 左上角 APP 图标：点击进入设置页并直接弹出「线路切换」菜单（与设置页同一套切换/检测/编辑逻辑）
       Row({ space: 8 }) {
         Image(getIconById(this.appIconId).res)
           .width(28)
           .height(28)
           .borderRadius(8)
           .objectFit(ImageFit.Cover)
+          .responseRegion({ x: -8, y: -8, width: 44, height: 44 })
+          .stateStyles({ pressed: { opacity: 0.65 }, disabled: { opacity: 0.4 } })
+          .accessibilityDescription('切换线路')
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .onClick(() => this.openLineSwitchMenu())
         Text('鸿视')
           .fontSize(DS.titleFont(this.bp) - 4)
           .fontColor(Palette.textPrimary(this.isDark))
@@ -1452,6 +1469,7 @@ struct HomePage {
             .backgroundColor(Palette.glassBorder(this.isDark))
         }
       }
+      .padding({ right: 8, top: 6, bottom: 6 })
 
       Blank()
 
@@ -1477,10 +1495,7 @@ struct HomePage {
         .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
         .accessibilityDescription('切换数据源')
         .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .onClick(() => {
-          this.refreshSourceMenuList();
-          this.showSourceSheet = true;
-        })
+        .onClick(() => this.openSourceSheet())
       }
 
       // 搜索入口：视觉 36vp / 热区 44vp
@@ -1539,6 +1554,61 @@ struct HomePage {
     const hit: SourceBean | undefined = loadHikerSourceBeans().find(
       (b: SourceBean): boolean => b.key === key);
     return hit !== undefined && hit.name.length > 0 ? hit.name : key;
+  }
+
+  /** 打开线路/源切换面板（右上角当前源 chip 使用，首页已有的数据源下拉） */
+  private openSourceSheet(): void {
+    this.refreshSourceMenuList();
+    this.showSourceSheet = true;
+  }
+
+  /** 左上角 APP 图标：直接弹出线路切换面板（与设置页同一套线路列表/切换/编辑/删除） */
+  private openLineSwitchMenu(): void {
+    this.openLineSwitchSheet();
+  }
+
+  /** 左上角 APP 图标：直接弹出线路切换面板 */
+  private openLineSwitchSheet(): void {
+    this.animateFilter(false);
+    this.showLineSwitchSheet = true;
+  }
+
+  /** 线路切换开始：立即清空旧首页数据并进入加载态 */
+  private onLineSwitchStart(): void {
+    this.clearStaleHomeData('正在切换线路，请稍候…');
+  }
+
+  /** 线路切换完成/失败回退：关闭面板并按当前生效线路重新加载首页 */
+  private async reloadHomeAfterLineSwitch(): Promise<void> {
+    this.showLineSwitchSheet = false;
+    const seq: number = ++this.switchSourceSeq;
+    const config = getApiConfig();
+    this.configLoaded = true;
+    const bean = config.getHomeSource();
+    this.hasHomeSource = bean !== null || config.getHomeSourceKey().length > 0;
+    this.refreshSourceMenuList();
+    // 等待可能仍在途的上一轮加载门闩释放，避免新线路结果因门闩直接返回
+    let waited: number = 0;
+    while (this.runtimeGateRunning && waited < 10000) {
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 100); });
+      waited += 100;
+    }
+    if (seq !== this.switchSourceSeq) return;
+    const curKey: string = config.getHomeSourceKey();
+    const curBean = config.getHomeSource();
+    this.beginSourceSwitchUi(curKey, curBean ? curBean.name : '', '正在加载数据，请稍候…');
+    try {
+      await this.loadHomeWithRuntimeGate();
+    } finally {
+      if (seq === this.switchSourceSeq) {
+        this.switchingSource = false;
+        const syncSeq: number = ++this.swiperSyncSeq;
+        this.swiperSyncing = true;
+        setTimeout((): void => {
+          if (syncSeq === this.swiperSyncSeq) { this.swiperSyncing = false; }
+        }, 220);
+      }
+    }
   }
 
   private refreshSourceMenuList(): void {
@@ -2479,6 +2549,21 @@ struct HomePage {
         .height('100%')
 
   
+      }
+
+      // 左上角 APP 图标线路切换面板：原地弹出，选中线路直接切换并刷新首页
+      if (this.showLineSwitchSheet) {
+        LineSwitchSheet({
+          onClose: (): void => {
+            this.showLineSwitchSheet = false;
+          },
+          onSwitchStart: (): void => {
+            this.onLineSwitchStart();
+          },
+          onSwitched: (): void => {
+            this.reloadHomeAfterLineSwitch().catch((): void => {});
+          }
+        })
       }
 
       // 切源面板：遵循 HarmonyOS 7 响应式弹窗规范，窄屏底部弹出、宽屏居中；

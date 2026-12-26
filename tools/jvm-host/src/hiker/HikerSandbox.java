@@ -42,6 +42,11 @@ public class HikerSandbox {
 
         @Override
         protected void observeInstructionCount(Context cx, int instructionCount) {
+            // 看门狗触发 owner.interrupt() 后，Rhino 解释循环不会主动响应中断，
+            // 否则需等待 MAX_INSTRUCTIONS 才退出（实测 2~12s）；此处主动检查并快速熔断。
+            if (Thread.currentThread().isInterrupted()) {
+                throw new RuntimeException("hiker script timeout");
+            }
             Long prev = INSTRUCTIONS.get();
             long used = (prev == null ? 0L : prev.longValue()) + instructionCount;
             INSTRUCTIONS.set(Long.valueOf(used));
@@ -115,6 +120,9 @@ public class HikerSandbox {
             try {
                 result = body.run(cx, global);
             } catch (RhinoException e) {
+                if (!nested && timedOut.get() != 0) {
+                    throw new IllegalStateException("hiker script timeout " + t + "ms");
+                }
                 if (isInstructionLimit(e)) {
                     throw new IllegalStateException("hiker script instruction limit exceeded");
                 }

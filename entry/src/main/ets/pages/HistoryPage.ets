@@ -178,6 +178,32 @@ struct HistoryPage {
   private async openDetail(rec: HistoryRecord): Promise<void> {
     const engine: string = await PreferencesUtil.get('player_engine', 'mpv 内核');
     const epUrl: string = rec.epUrl ?? '';
+    // 听书记录（AudioSession 落盘 playerEngine='音频播放'，或选集是听书页/音频直链）续播走独立 AVPlayer
+    if (epUrl.length > 0 && this.isAudioHistory(rec, epUrl)) {
+      let episodes: MpHistoryEpisode[] = [];
+      try { episodes = JSON.parse(rec.episodes ?? '[]') as MpHistoryEpisode[]; } catch (_e) { episodes = []; }
+      if (episodes.length === 0) {
+        episodes = [{ name: rec.epName.length > 0 ? rec.epName : '第1集', url: epUrl }];
+      }
+      router.pushUrl({
+        url: 'pages/AudioPlayerPage',
+        params: {
+          vodId: rec.vodId,
+          sourceKey: rec.sourceKey,
+          name: rec.name,
+          flag: rec.flag,
+          epIndex: rec.epIndex,
+          epName: rec.epName,
+          epUrl: epUrl,
+          pic: rec.pic,
+          resumeMs: rec.position,
+          episodes: episodes
+        }
+      }).catch((_e: Object): void => {
+        promptAction.showToast({ message: '打开听书播放器失败，请重试' });
+      });
+      return;
+    }
     if (engine === 'mpv 内核' && epUrl.length > 0) {
       let episodes: MpHistoryEpisode[] = [];
       try { episodes = JSON.parse(rec.episodes ?? '[]') as MpHistoryEpisode[]; } catch (_e) { episodes = []; }
@@ -225,8 +251,17 @@ struct HistoryPage {
     });
   }
 
-  private formatProgress(position: number, duration: number): string {
-    if (duration <= 0 || position <= 0) { return ''; }
+  /** 是否听书记录：优先用落盘的 playerEngine，其次按详情/选集 URL 特征判断（isMusic=true、page/aplay、音频后缀） */
+  private isAudioHistory(rec: HistoryRecord, epUrl: string): boolean {
+    if (rec.playerEngine === '音频播放') return true;
+    const text: string = `${rec.vodId} ${epUrl}`.toLowerCase();
+    if (text.indexOf('isvideo=true') >= 0) return false;
+    if (text.indexOf('ismusic=true') >= 0 || text.indexOf('ignorevideo=true') >= 0) return true;
+    if (text.indexOf('hiker://page/aplay') >= 0 || text.indexOf('hiker://page/audio') >= 0) return true;
+    return /\.(mp3|m4a|m4b|aac|flac|wav|ogg|opus)(\?|#|$)/i.test(epUrl);
+  }
+
+  private formatProgress(position: number, duration: number): string {    if (duration <= 0 || position <= 0) { return ''; }
     const p: number = Math.min(1, position / duration);
     const m: number = Math.floor(position / 60000);
     const s: number = Math.floor((position % 60000) / 1000);

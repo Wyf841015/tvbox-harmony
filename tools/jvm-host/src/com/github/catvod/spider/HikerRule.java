@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,6 +73,30 @@ public class HikerRule extends Spider {
         "收藏", "我的收藏", "搜索", "历史", "播放记录", "观看记录", "下载", "我的下载", "设置", "关于", "反馈",
         "清除缓存", "清理缓存", "清空缓存", "清除数据", "清理数据", "清空数据"
     ));
+    /** 非音视频/非直播分类名关键词：小说/漫画/图片/文章等；听书/音频/音乐予以保留（可解析播放） */
+    private static final Pattern NON_VIDEO_CATEGORY_NAME = Pattern.compile(
+        "小说|网文|电子书|书城|图书|书籍|书库|书架|阅读|文学|漫画|条漫|四格|连环画|绘本|画册|字帖|书法"
+        + "|图片|壁纸|美图|写真|图库|相册|图集|高清图|头像|表情包|表情|插画|摄影|套图|街拍|福利图|动图|闪图"
+        + "|段子|笑话|文案|语录|文章|资讯|科普"
+        + "|(?i)\\b(gif|jpg|png|webp)\\b",
+        Pattern.CASE_INSENSITIVE);
+    /** 非音视频分类 type_id / 接口路径关键词（audio/music 不属于过滤目标） */
+    private static final Pattern NON_VIDEO_CATEGORY_ID = Pattern.compile(
+        "(?i)(?:^|[^a-z])(novel|books?|read|reader|manga|comic|pics?|pictures?|images?|photos?|wallpapers?"
+        + "|avatars?|emoji|gallery|article|articles|joke|txt|epub|pdf"
+        + "|meitu|shutu|xiezhen|xiaoshuo|manhua)(?:$|[^a-z])"
+        + "|(?:fq=)(comic|novel|book|pic|image|photo|wallpaper)",
+        Pattern.CASE_INSENSITIVE);
+    /** 明确属于音视频/直播的分类词，命中时优先保留（如「小说改编剧」「音乐MV」「听书」） */
+    private static final Pattern POSITIVE_VIDEO_CATEGORY = Pattern.compile(
+        "视频|影视|影片|电影|剧|综艺|动漫|动画|纪录|直播|频道|卫视|央视"
+        + "|影院|片场|预告|短片|MV|追剧|看剧|大片|点播|回看|播放|舞台|演唱会"
+        + "|听书|评书|有声|音频|音乐|歌曲|广播|电台|播客|MP3",
+        Pattern.CASE_INSENSITIVE);
+    /** 规则标题自身即非音视频内容（且无音视频语义）时，隐藏其全部分类（例如「XX小说」「XX图库」） */
+    private static final Pattern NON_VIDEO_RULE_TITLE = Pattern.compile(
+        "小说|漫画|图片|壁纸|美图|图库|阅读|书城|绘本|相册|文案|语录|段子",
+        Pattern.CASE_INSENSITIVE);
     /** 导航动作缓存：key=规则标识，value=按合成 class 下标存放的 HikerItem */
     private static final Map<String, List<HikerItem>> NAV_ACTIONS = new ConcurrentHashMap<String, List<HikerItem>>();
 
@@ -186,6 +211,8 @@ public class HikerRule extends Spider {
     }
 
     private String ruleJson = "";
+    /** 是否在分类解析时隐藏小说/图片/听书等非视频分类（默认开启，可由 ext hideNonVideo=0 关闭） */
+    private boolean hideNonVideo = true;
     private HikerRuleModel model;
     private String ruleKey = "";
     private final HikerRuleParser.RuleLookup lookup = new HikerRuleParser.RuleLookup() {
@@ -221,11 +248,20 @@ public class HikerRule extends Spider {
         ruleJson = "";
         model = null;
         ruleKey = "";
+        hideNonVideo = true;
         String ext = extend == null ? "" : extend.trim();
         if (ext.isEmpty()) return;
-        // 允许直接把规则 JSON 作为 ext（测试/调试用）
+        // 允许直接把规则 JSON 作为 ext（测试/调试用），尾部可附 ;hideNonVideo=0
         if (ext.startsWith("{")) {
-            setRuleJson(ext);
+            String tail = ";hideNonVideo=";
+            int idx = ext.lastIndexOf(tail);
+            if (idx > 0) {
+                String flag = ext.substring(idx + tail.length()).trim();
+                hideNonVideo = !"0".equals(flag) && !"false".equalsIgnoreCase(flag);
+                setRuleJson(ext.substring(0, idx));
+            } else {
+                setRuleJson(ext);
+            }
             return;
         }
         String dir = "";
@@ -237,6 +273,7 @@ public class HikerRule extends Spider {
             String v = part.substring(eq + 1).trim();
             if ("dir".equals(k)) dir = v;
             else if ("key".equals(k)) key = v;
+            else if ("hideNonVideo".equals(k)) hideNonVideo = !"0".equals(v) && !"false".equalsIgnoreCase(v);
         }
         if (dir.isEmpty() && context != null) {
             try {
@@ -323,13 +360,13 @@ public class HikerRule extends Spider {
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             List<HikerItem> navItems = extractNavItems(items);
             HikerCategorySchema schema = categorySchema(items, navItems);
+            Map<String, Object> filters = new LinkedHashMap<String, Object>();
             if (schema.available()) {
                 // 小程序式规则优先使用规则自身真实分类筛选（平台/类型/分类/地区/语言/年份/排序），
                 // 首页导航按钮（含收藏、搜索等无内容项）不再冒充 TVBox 分类。
                 classes = schema.classes();
                 items = removeNavItems(items, navItems);
-                out.put("class", classList(classes));
-                out.put("filters", schema.filters());
+                filters.putAll(schema.filters());
             } else {
                 // 兜底：无结构化筛选配置时，从首页导航项合成可切换分类
                 if (classes.length == 0 && !navItems.isEmpty()) {
@@ -337,9 +374,11 @@ public class HikerRule extends Spider {
                     classes = navClasses(navItems);
                     items = removeNavItems(items, navItems);
                 }
-                out.put("class", classList(classes));
-                out.put("filters", new LinkedHashMap<String, Object>());
             }
+            // 小说/图片/听书等非视频分类在分类解析阶段直接隐藏，不依赖规则 type 字段
+            classes = filterVideoClasses(classes);
+            out.put("class", classList(classes));
+            out.put("filters", filterNonVideoFilterOptions(filters, classes));
             out.put("list", toVodList(items));
             return GSON.toJson(out);
         } catch (Exception e) {
@@ -1554,6 +1593,9 @@ public class HikerRule extends Spider {
                 resolved = HikerRuleParser.resolveLazyRule(r, base, ruleJson, paramsJson);
                 if (resolved == null || resolved.trim().isEmpty()) return errorPlay("播放解析返回空");
                 resolved = resolved.trim();
+            } else if (base.startsWith("hiker://page/")) {
+                // 小程序式规则（如红果听书）：选集是子页目录项，播放须执行对应子页脚本取真实音视频直链
+                return playFromPage(base, paramsJson);
             }
             return playJson(resolved);
         } catch (Exception e) {
@@ -1561,6 +1603,43 @@ public class HikerRule extends Spider {
             resetTicketSessionCaches(msg);
             return errorPlay(msg);
         }
+    }
+
+    /**
+     * 执行 hiker://page/<name> 子页脚本并从渲染结果中提取首个真实可播载荷。
+     * 通用语义，不依赖具体规则名或页面名；优先取条目 url，其次取 extra.url。
+     */
+    private String playFromPage(String pageUrl, String paramsJson) {
+        List<HikerItem> items;
+        try {
+            items = runPageRule(pageUrl, "", paramsJson);
+        } catch (Exception e) {
+            return errorPlay("子页播放解析失败: " + e.getMessage());
+        }
+        if (items != null) {
+            for (int pass = 0; pass < 2; pass++) {
+                for (HikerItem it : items) {
+                    if (it == null) continue;
+                    String u;
+                    if (pass == 0) {
+                        u = it.url == null ? "" : it.url.trim();
+                    } else {
+                        if (it.extra == null) continue;
+                        Map<String, Object> ex = HikerSession.asExtraMap(it.extra);
+                        u = ex == null ? "" : strOf(ex.get("url")).trim();
+                    }
+                    u = HikerUrl.clearTag(u);
+                    if (u.isEmpty() || u.startsWith("hiker://page/")) continue;
+                    if (isDirectPlayPayload(u) || u.startsWith("{")
+                        || HikerProtocol.HTTP.equals(HikerProtocol.classify(HikerHttp.parseUrl(u).url))
+                            && HikerUrl.isVideoOrMusic(HikerHttp.parseUrl(u).url)) {
+                        String out = playJson(u);
+                        if (!out.contains("\"error\"")) return out;
+                    }
+                }
+            }
+        }
+        return errorPlay("子页未解析出可播地址: " + pageUrl);
     }
 
     /**
@@ -1632,9 +1711,13 @@ public class HikerRule extends Spider {
         Map<String, String> headers = new LinkedHashMap<String, String>(spec.headers);
         headers.putAll(jsonHeaders);
         if (url.startsWith("video://")) {
-            String sniff = sniffVideoFromPage(url.substring("video://".length()), headers);
-            if (sniff == null) return errorPlay("当前不支持 video:// 网页嗅探播放，请换线路");
-            return playJson(sniff);
+            SniffResult sniff = sniffVideoFromPage(url.substring("video://".length()), headers);
+            if (sniff == null) return errorPlay("video:// 网页嗅探未找到可播直链，请换线路");
+            Map<String, Object> sniffOut = new LinkedHashMap<String, Object>();
+            sniffOut.put("parse", 0);
+            sniffOut.put("url", sniff.url);
+            sniffOut.put("header", sniff.headers);
+            return GSON.toJson(sniffOut);
         }
         if (url.isEmpty() || url.startsWith("hiker://empty")) return errorPlay("播放解析失败：未获取到直链");
         if (url.startsWith("toast://")) return errorPlay(HikerProtocol.payload(url));
@@ -1716,17 +1799,159 @@ public class HikerRule extends Spider {
         return GSON.toJson(out);
     }
 
-    /** 手册 §43：video:// 指向网页时尝试从源码中提取首个 http(s) 音视频直链 */
-    private static String sniffVideoFromPage(String pageUrl, Map<String, String> headers) {
+    /** video:// 网页嗅探结果：真实媒体直链 + 继承的请求头 */
+    private static final class SniffResult {
+        final String url;
+        final Map<String, String> headers;
+
+        SniffResult(String url, Map<String, String> headers) {
+            this.url = url;
+            this.headers = headers;
+        }
+    }
+
+    private static final Pattern SNIFF_UNICODE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
+    private static final Pattern SNIFF_JSON_FIELD = Pattern.compile(
+        "\"(?:url|play_url|video_url|m3u8|src|file)\"\\s*:\\s*\"([^\"]{8,2048})\"",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_ABS_MEDIA = Pattern.compile(
+        "https?://[^\\s\"'<>\\\\]+?\\.(?:m3u8|mp4|flv|mkv|ts|mpd)(?:\\?[^\\s\"'<>\\\\]*)?",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_REL_MEDIA = Pattern.compile(
+        "[\"']([^\"'<>\\\\]{3,1024}?\\.(?:m3u8|mp4|flv|mkv|ts)(?:\\?[^\"'<>\\\\]*)?)[\"']",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_MEDIA_EXT = Pattern.compile(
+        "(?:\\.m3u8|\\.mp4|\\.flv|\\.mkv|\\.ts|\\.mpd)(?:\\?|#|$)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_BASE = Pattern.compile("^(https?://[^/]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_IFRAME = Pattern.compile(
+        "<iframe[^>]+src\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_PLAY_HREF = Pattern.compile(
+        "(?:data-href|href)\\s*=\\s*[\"']([^\"']*(?:vodplay|/play/|player|play\\.html)[^\"']*)[\"']",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern SNIFF_LOCATION = Pattern.compile(
+        "(?:window\\.)?location(?:\\.href)?\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final int SNIFF_MAX_DEPTH = 2;
+    private static final int SNIFF_MAX_LINKS = 8;
+
+    /** 解码页面里的 JS/JSON 转义与常见 HTML 实体，使 \/、\u002F、&amp; 包裹的直链可匹配 */
+    private static String decodeForSniff(String s) {
+        if (s == null) return "";
+        String out = s.replace("\\/", "/")
+            .replace("\\u002F", "/").replace("\\u002f", "/")
+            .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+            .replace("\\\"", "\"");
+        Matcher m = SNIFF_UNICODE.matcher(out);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            try {
+                m.appendReplacement(sb,
+                    Matcher.quoteReplacement(String.valueOf((char) Integer.parseInt(m.group(1), 16))));
+            } catch (Exception ignored) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group(0)));
+            }
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String absForSniff(String base, String ref) {
+        if (ref == null || ref.trim().isEmpty()) return "";
+        String u = ref.trim();
+        Matcher bm = SNIFF_BASE.matcher(base);
+        String origin = bm.find() ? bm.group(1) : "";
+        if (u.startsWith("//")) {
+            return (base.toLowerCase(Locale.ROOT).startsWith("https://") ? "https:" : "http:") + u;
+        }
+        if (u.startsWith("http://") || u.startsWith("https://")) return u;
+        if (origin.isEmpty()) return "";
+        if (u.startsWith("/")) return origin + u;
+        int slash = base.lastIndexOf('/');
+        if (slash <= origin.length()) return origin + "/" + u;
+        return base.substring(0, slash + 1) + u;
+    }
+
+    private static boolean isSniffMediaUrl(String u) {
+        if (u == null) return false;
+        String s = u.trim();
+        if (!s.startsWith("http://") && !s.startsWith("https://")) return false;
+        if (isHtmlPageUrl(s)) return false;
+        String path = s.split("[?#]")[0].toLowerCase(Locale.ROOT);
+        if (path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".jpg")
+            || path.endsWith(".png") || path.endsWith(".gif") || path.endsWith(".webp")) return false;
+        return SNIFF_MEDIA_EXT.matcher(s).find();
+    }
+
+    /** 手册 §43 增强：按 JSON 字段 → 绝对直链 → 相对直链优先级提取媒体地址 */
+    private static String extractSniffMedia(String html, String baseUrl) {
+        String text = decodeForSniff(html);
+        Matcher jf = SNIFF_JSON_FIELD.matcher(text);
+        while (jf.find()) {
+            String cand = absForSniff(baseUrl, jf.group(1).trim());
+            if (isSniffMediaUrl(cand)) return cand;
+        }
+        Matcher abs = SNIFF_ABS_MEDIA.matcher(text);
+        while (abs.find()) {
+            String cand = HikerUrl.clearTag(abs.group(0).trim());
+            if (isSniffMediaUrl(cand)) return cand;
+        }
+        Matcher rel = SNIFF_REL_MEDIA.matcher(text);
+        while (rel.find()) {
+            String cand = absForSniff(baseUrl, rel.group(1).trim());
+            if (isSniffMediaUrl(cand)) return cand;
+        }
+        return null;
+    }
+
+    private static void collectSniffLinks(Set<String> out, Matcher m, String baseUrl) {
+        int count = 0;
+        while (m.find() && count < SNIFF_MAX_LINKS) {
+            String u = absForSniff(baseUrl, m.group(1).trim());
+            String low = u.toLowerCase(Locale.ROOT);
+            if (low.startsWith("javascript:") || isSniffMediaUrl(u)) continue;
+            if (low.endsWith(".js") || low.endsWith(".css") || low.endsWith(".jpg")
+                || low.endsWith(".png") || low.endsWith(".gif") || low.endsWith(".webp")) continue;
+            if (out.add(u)) count++;
+        }
+    }
+
+    /** 详情页往往只给播放页链接，继续跟进 iframe / data-href / location 跳转 */
+    private static List<String> extractSniffNextPages(String html, String baseUrl) {
+        String text = decodeForSniff(html);
+        Set<String> out = new LinkedHashSet<String>();
+        collectSniffLinks(out, SNIFF_IFRAME.matcher(text), baseUrl);
+        collectSniffLinks(out, SNIFF_PLAY_HREF.matcher(text), baseUrl);
+        collectSniffLinks(out, SNIFF_LOCATION.matcher(text), baseUrl);
+        return new ArrayList<String>(out);
+    }
+
+    /** 手册 §43：video:// 指向网页时嗅探真实音视频直链（支持转义 JSON、播放页下钻与 iframe） */
+    private static SniffResult sniffVideoFromPage(String pageUrl, Map<String, String> headers) {
         if (!isPlayableUrl(pageUrl)) return null;
+        return sniffVideoRecursive(pageUrl, headers, 0, new HashSet<String>());
+    }
+
+    private static SniffResult sniffVideoRecursive(String pageUrl, Map<String, String> headers,
+                                                   int depth, Set<String> visited) {
+        if (depth > SNIFF_MAX_DEPTH || !visited.add(pageUrl)) return null;
+        Map<String, String> fetchHeaders = new LinkedHashMap<String, String>();
+        if (headers != null) fetchHeaders.putAll(headers);
+        if (depth > 0 && !fetchHeaders.containsKey("Referer")) fetchHeaders.put("Referer", pageUrl);
         Map<String, Object> opts = new HashMap<String, Object>();
-        if (headers != null && !headers.isEmpty()) opts.put("headers", headers);
+        if (!fetchHeaders.isEmpty()) opts.put("headers", fetchHeaders);
         String html = HikerHttp.fetch(pageUrl, opts);
         if (html == null || html.isEmpty()) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-            "https?://[^\\s\"'<>\\\\]+?\\.(?:m3u8|mp4|flv|mkv|ts)(?:\\?[^\\s\"'<>\\\\]*)?",
-            java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
-        return m.find() ? m.group(0) : null;
+        String media = extractSniffMedia(html, pageUrl);
+        if (media != null) {
+            Map<String, String> outHeaders = new LinkedHashMap<String, String>();
+            if (headers != null) outHeaders.putAll(headers);
+            return new SniffResult(media, outHeaders);
+        }
+        if (depth >= SNIFF_MAX_DEPTH) return null;
+        for (String next : extractSniffNextPages(html, pageUrl)) {
+            SniffResult r = sniffVideoRecursive(next, headers, depth + 1, visited);
+            if (r != null) return r;
+        }
+        return null;
     }
 
     // ---------- 规则执行辅助 ----------
@@ -1858,6 +2083,93 @@ public class HikerRule extends Spider {
             if (!t.isEmpty()) out.add(t);
         }
         return out.toArray(new String[0]);
+    }
+
+    /** 直播规则不做内容类型过滤（央视/卫视/购物等均为直播频道分类） */
+    private boolean isLiveRuleModel() {
+        if (model == null) return false;
+        if ("live".equalsIgnoreCase(model.getType())) return true;
+        String j = ruleJson.toLowerCase(Locale.ROOT);
+        if (j.contains("livesource") || j.contains("get_channel.php") || j.contains("kdsvod://")) return true;
+        String cls = getString("class_name") + getString("class_url");
+        return cls.contains("央视") && cls.contains("卫视");
+    }
+
+    private boolean shouldHideNonVideoCategories() {
+        return hideNonVideo && !isLiveRuleModel();
+    }
+
+    /** 规则标题自身就是非音视频内容且无音视频语义时，隐藏其全部分类（例如「XX听书」不隐藏） */
+    private boolean isNonVideoRuleByTitle() {
+        if (model == null) return false;
+        String title = getName();
+        if (title == null || title.isEmpty() || "HikerRule".equals(title)) return false;
+        String t = title.toLowerCase(Locale.ROOT);
+        return NON_VIDEO_RULE_TITLE.matcher(t).find() && !POSITIVE_VIDEO_CATEGORY.matcher(t).find();
+    }
+
+    private static boolean isNonVideoCategory(String name, String id) {
+        String n = name == null ? "" : name.trim();
+        String u = id == null ? "" : id.trim().toLowerCase(Locale.ROOT);
+        // 明确音视频/直播语义优先保留（如「小说改编剧」「音乐MV」「听书」）
+        if (POSITIVE_VIDEO_CATEGORY.matcher(n).find()) return false;
+        if (NON_VIDEO_CATEGORY_NAME.matcher(n).find()) return true;
+        return NON_VIDEO_CATEGORY_ID.matcher(u).find();
+    }
+
+    /** 在分类解析阶段剔除小说/图片/听书等非视频类；不修改规则自身，仅影响 TVBox 分类输出 */
+    private String[][] filterVideoClasses(String[][] classes) {
+        if (classes == null || classes.length == 0 || !shouldHideNonVideoCategories()) return classes;
+        boolean ruleNonVideo = isNonVideoRuleByTitle();
+        List<String[]> out = new ArrayList<String[]>();
+        for (String[] c : classes) {
+            if (c == null || c.length < 2) continue;
+            if (ruleNonVideo) continue;
+            if (isNonVideoCategory(c[0], c[1])) continue;
+            out.add(c);
+        }
+        return out.toArray(new String[out.size()][2]);
+    }
+
+    /** 同步剔除筛选选项中与分类同语义的非视频项，并丢弃已隐藏分类的 filters */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> filterNonVideoFilterOptions(Map<String, Object> filters, String[][] classes) {
+        if (filters == null || filters.isEmpty()) return new LinkedHashMap<String, Object>();
+        if (!shouldHideNonVideoCategories()) return filters;
+        Set<String> validIds = new HashSet<String>();
+        for (String[] c : classes) validIds.add(c[1]);
+        boolean ruleNonVideo = isNonVideoRuleByTitle();
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        for (Map.Entry<String, Object> e : filters.entrySet()) {
+            if (!validIds.contains(e.getKey())) continue;
+            Object v = e.getValue();
+            if (!(v instanceof List)) {
+                out.put(e.getKey(), v);
+                continue;
+            }
+            List<Object> groups = new ArrayList<Object>();
+            for (Object g : (List<Object>) v) {
+                if (!(g instanceof Map)) continue;
+                Map<String, Object> gm = (Map<String, Object>) g;
+                Object rawVals = gm.get("value");
+                if (rawVals instanceof List) {
+                    List<Object> kept = new ArrayList<Object>();
+                    for (Object opt : (List<Object>) rawVals) {
+                        if (!(opt instanceof Map)) continue;
+                        String n = String.valueOf(((Map<?, ?>) opt).get("n"));
+                        String ov = String.valueOf(((Map<?, ?>) opt).get("v"));
+                        if (!ruleNonVideo && !isNonVideoCategory(n, ov)) kept.add(opt);
+                    }
+                    Map<String, Object> copy = new LinkedHashMap<String, Object>(gm);
+                    copy.put("value", kept);
+                    groups.add(copy);
+                } else {
+                    groups.add(g);
+                }
+            }
+            out.put(e.getKey(), groups);
+        }
+        return out;
     }
 
     private static List<Map<String, Object>> classList(String[][] classes) {
@@ -1996,6 +2308,12 @@ public class HikerRule extends Spider {
             }
         } else {
             List<HikerItem> chosen = selectDetailPlayItems(items, baseId);
+            // 小程序式目录页（如 hiker://page/audio → hiker://page/aplay）把章节写进 extra.url，
+            // 常规选集识别为空或其数量少于目录项时，把子页目录项提升为标准选集。
+            if (chosen.size() < 2) {
+                List<HikerItem> navEps = pageNavEpisodeItems(items);
+                if (navEps.size() > chosen.size()) chosen = navEps;
+            }
             int count = 0;
             for (HikerItem it : chosen) {
                 String u = it.url == null ? "" : HikerUrl.clearTag(it.url.trim());
@@ -2042,6 +2360,7 @@ public class HikerRule extends Spider {
                 || u.equals(baseId) || u.startsWith(baseId + "#")) continue;
             if (u.contains("@lazyRule=") || u.contains("@rule=")
                 || HikerUrl.isVideoOrMusic(u)
+                || u.trim().startsWith("{")
                 || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
                 playCandidates.add(it);
             }
@@ -2067,6 +2386,55 @@ public class HikerRule extends Spider {
         }
         if (chosen == null) chosen = playCandidates;
         return chosen;
+    }
+
+    /**
+     * 小程序式子页目录选集提取：某些规则（如红果听书）把章节列表渲染成 UI 项，
+     * 真实章节动作写在 extra.url（hiker://page/<playPage>?...），按目标子页路径分组，
+     * 取数量最多的一组提升为 TVBox 标准选集；至少 2 集才认定，避免误把单个按钮当选集。
+     */
+    private List<HikerItem> pageNavEpisodeItems(List<HikerItem> items) {
+        List<HikerItem> out = new ArrayList<HikerItem>();
+        if (items == null) return out;
+        Map<String, List<HikerItem>> groups = new LinkedHashMap<String, List<HikerItem>>();
+        for (HikerItem it : items) {
+            if (it == null || it.extra == null) continue;
+            Map<String, Object> extra = HikerSession.asExtraMap(it.extra);
+            if (extra == null) continue;
+            String eu = strOf(extra.get("url")).trim();
+            if (!eu.startsWith("hiker://page/")) continue;
+            String ct = lower(it.colType);
+            // 封面/详情头卡（movie_* 或带图）不是章节行，排除以免与第 1 集重复
+            if (ct.startsWith("movie_") || (it.pic != null && !it.pic.isEmpty() && !"*".equals(it.pic))) continue;
+            if (ct.equals("flex_button") || ct.equals("scroll_button") || ct.startsWith("line")
+                || ct.startsWith("icon_") || ct.startsWith("blank")) continue;
+            if (isUiControlItem(ct, it.title, eu)) continue;
+            int q = eu.indexOf('?');
+            String path = q >= 0 ? eu.substring(0, q) : eu;
+            if (path.length() <= "hiker://page/".length()) continue;
+            List<HikerItem> g = groups.get(path);
+            if (g == null) {
+                g = new ArrayList<HikerItem>();
+                groups.put(path, g);
+            }
+            g.add(it);
+        }
+        List<HikerItem> best = null;
+        for (List<HikerItem> g : groups.values()) {
+            if (best == null || g.size() > best.size()) best = g;
+        }
+        if (best == null || best.size() < 2) return out;
+        for (HikerItem it : best) {
+            Map<String, Object> extra = HikerSession.asExtraMap(it.extra);
+            HikerItem ep = new HikerItem();
+            ep.title = cleanSingleLineTitle(it.title);
+            ep.url = strOf(extra.get("url")).trim();
+            ep.colType = it.colType;
+            ep.pic = it.pic;
+            ep.desc = it.desc;
+            out.add(ep);
+        }
+        return out;
     }
 
     private static final class DetailLines {
@@ -2258,8 +2626,21 @@ public class HikerRule extends Spider {
     }
 
     /** 统一语义判定：按标题与 @lazyRule/@rule 动作语义区分 UI 控件/描述行与真实播放项，不依赖规则专属 col_type 枚举 */
+    /** 直播/多线路规则常把真实播放直链命名为「线路1」「线路2」，按标题判定控件前先放行真实播放载荷 */
+    private static boolean isDirectPlayPayload(String u) {
+        if (u == null || u.isEmpty()) return false;
+        String s = HikerUrl.clearTag(u.trim());
+        if (s.startsWith("{") && s.contains("\"urls\"")) return true;
+        if (s.startsWith("video://") || s.startsWith("kdsvod://") || s.startsWith("htmlplay://")) return true;
+        return HikerUrl.isVideoOrMusic(s);
+    }
+
     private static boolean isUiControlItem(String ct, String title, String url) {
         String u = url == null ? "" : url.trim();
+        if (isDirectPlayPayload(u)) return false;
+        // 横向滚动按钮/弹性按钮（如 275听书的 1-50、51-100 区间切换按钮、线路切换按钮）不是章节条目
+        String buttonCt = lower(ct);
+        if (buttonCt.equals("scroll_button") || buttonCt.equals("flex_button")) return true;
         String t = cleanNavTitle(title).replaceAll("\\s+", "");
         // 1) 描述/入口/控件文字（繁简兼容），不承载播放链接
         if (t.matches(".*(收藏|搜索|歷史|历史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|诊断|診斷"
@@ -2297,7 +2678,9 @@ public class HikerRule extends Spider {
         String action = firstNonEmpty(actionOf(u, "@lazyRule="), actionOf(u, "@rule="));
         if (action.isEmpty() || isFetchAction(action)) return false;
         // 播放解析脚本常含大段逻辑与兜底错误提示（如 toast://...）；仅短小的纯 UI 动作才算控件
-        if (action.length() > 500) return false;
+        // 区间分页按钮常把长书名 URL 编码进参数，action 总长会超 500，但含 refreshPage+empty 返回仍是纯控件
+        if (action.length() > 500
+            && !(action.contains("refreshPage(") && action.contains("hiker://empty"))) return false;
         return action.contains("refreshPage(") || action.contains("toast://")
             || action.contains("putMyVar(") || action.contains("putVar(")
             || action.contains("setItem(") || action.contains("txToggleFav") || action.contains("yzFavToggle");

@@ -136,6 +136,7 @@ const PREF_KEY_HOME_API = 'home_api';
 const PREF_KEY_HOME_API_USER_PICKED = 'home_api_user_picked';
 const PREF_KEY_FILTER_NONVIDEO = 'filter_nonvideo';
 const PREF_KEY_SOURCE_FILTER_KEYWORDS = 'source_filter_keywords';
+const PREF_KEY_FILTER_NONVIDEO_CATEGORIES = 'filter_nonvideo_categories';
 const PREF_KEY_HIDE_EMPTY_SOURCES = 'hide_empty_sources';
 const PREF_KEY_EMPTY_SOURCE_KEYS = 'empty_source_keys';
 // 检测成功的源白名单：一旦成功就立即落盘，检测中断/失败不会丢失已有成果。
@@ -1477,6 +1478,14 @@ export class ApiConfig {
   /** 设置“过滤非视频源”开*/
   async setFilterNonVideo(on: boolean): Promise<void> {
     await PreferencesUtil.putBool(PREF_KEY_FILTER_NONVIDEO, on);
+  }
+
+  /** 是否开启“分类解析时隐藏小说/图片/听书等非视频分类”（默认开启） */
+  isFilterNonVideoCategories(): boolean {
+    return PreferencesUtil.getBoolSync(PREF_KEY_FILTER_NONVIDEO_CATEGORIES, true);
+  }
+  async setFilterNonVideoCategories(on: boolean): Promise<void> {
+    await PreferencesUtil.putBool(PREF_KEY_FILTER_NONVIDEO_CATEGORIES, on);
   }
 
   /** 隐藏无资源的源（依赖尝试探测后得到的 empty 集合） */

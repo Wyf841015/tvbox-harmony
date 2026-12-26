@@ -332,11 +332,13 @@ struct SettingsPage {
   @State backupIntervalHours: number = 24;
   @State backupExitEnabled: boolean = false;
   @State backupTarget: string = 'local';
-    @State filterNonVideo: boolean = false;
+  @State filterNonVideo: boolean = false;
+  @State filterNonVideoCategories: boolean = true;
   @State sourceFilterKeywords: string = '';
   @State showSourceFilterDialog: boolean = false;
   @State inputSourceFilterKeywords: string = '';
   @State inputFilterNonVideo: boolean = false;
+  @State inputFilterNonVideoCategories: boolean = true;
   @State hideEmptySources: boolean = false;
   @State showEmptySourceDialog: boolean = false;
   @State emptyKeysCount: number = 0;
@@ -456,6 +458,8 @@ struct SettingsPage {
   /** keyboardHeightChange 回调引用，同上：匿名回调无法 off */
   private kbCb: ((h: number) => void) | null = null;
   private kbWin: window.Window | null = null;
+  /** 从首页左上角 APP 图标进入：数据加载完成后自动弹出「线路切换」菜单 */
+  private pendingOpenLineSwitch: boolean = false;
 
 
 
@@ -483,6 +487,7 @@ struct SettingsPage {
       if (params !== null && params !== undefined) {
         const tab = params['tab'] as number;
         if (tab >= 0 && tab <= SETTINGS_TAB_MAX) this.settingsTab = tab;
+        if (params['openLineSwitch'] === true) this.pendingOpenLineSwitch = true;
       }
     } catch (_e) {}
     setTimeout((): void => { this.centerSettingsTab(this.settingsTab); }, 120);
@@ -642,6 +647,7 @@ struct SettingsPage {
       this.sourceList = config.getSources();
       this.currentSourceKey = config.getHomeSourceKey();
         this.filterNonVideo = config.isFilterNonVideo();
+        this.filterNonVideoCategories = config.isFilterNonVideoCategories();
       this.sourceFilterKeywords = config.getSourceFilterKeywordsRaw();
       this.hideEmptySources = config.isHideEmptySources();
       this.emptyKeysCount = config.getEmptySourceKeys().length;
@@ -664,6 +670,10 @@ struct SettingsPage {
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadData failed: %{public}s', formatError(e));
+    }
+    if (this.pendingOpenLineSwitch) {
+      this.pendingOpenLineSwitch = false;
+      setTimeout((): void => { this.openHistoryDialog(); }, 180);
     }
   }
 
@@ -1497,7 +1507,7 @@ struct SettingsPage {
 
   private configInputPlaceholder(): string {
     if (this.inputConfigKind === LINE_KIND_HIKER) {
-      return '粘贴海阔口令：云6oooole/xxxxxx/<id>、￥home_rule_url￥http://... 合集、￥home_sub￥订阅、￥home_rule￥JSON、base64 口令或 rule.json（可多行批量）；点「批量导入海阔口令」一次全部加入线路';
+      return '粘贴海阔口令：云5oooole/<id>、云6oooole/xxxxxx/<id>、￥home_rule_url￥http://... 合集、￥home_sub￥订阅、￥home_rule￥JSON、base64 口令或 rule.json（可多行批量）；点「批量导入海阔口令」一次全部加入线路';
     }
     if (this.inputConfigKind === LINE_KIND_CATVOD) {
       return '输入猫源地址（.js.md5 或 .js），将启动猫源 Node 运行时（最多 10 条）';
@@ -1611,6 +1621,7 @@ struct SettingsPage {
     }
     this.sourceList = cfg.getSources();
     this.filterNonVideo = cfg.isFilterNonVideo();
+    this.filterNonVideoCategories = cfg.isFilterNonVideoCategories();
     this.statusTotal = record.total;
     this.statusDone = record.total;
     this.statusOk = record.ok;
@@ -1656,6 +1667,7 @@ struct SettingsPage {
   openSourceFilterDialog(): void {
     this.closeOtherPopups('sourceFilter');
     this.inputFilterNonVideo = this.filterNonVideo;
+    this.inputFilterNonVideoCategories = this.filterNonVideoCategories;
     this.inputSourceFilterKeywords = this.sourceFilterKeywords;
     this.showSourceFilterDialog = true;
   }
@@ -1668,6 +1680,10 @@ struct SettingsPage {
     if (this.filterNonVideo !== this.inputFilterNonVideo) {
       await config.setFilterNonVideo(this.inputFilterNonVideo);
       this.filterNonVideo = this.inputFilterNonVideo;
+    }
+    if (this.filterNonVideoCategories !== this.inputFilterNonVideoCategories) {
+      await config.setFilterNonVideoCategories(this.inputFilterNonVideoCategories);
+      this.filterNonVideoCategories = this.inputFilterNonVideoCategories;
     }
     this.sourceList = config.getSources();
     this.currentSourceKey = config.getHomeSourceKey();
@@ -2079,6 +2095,7 @@ struct SettingsPage {
         this.activeLineKind = getActiveLineKind();
         this.activeHikerKey = '';
         this.filterNonVideo = config.isFilterNonVideo();
+        this.filterNonVideoCategories = config.isFilterNonVideoCategories();
         this.sourceFilterKeywords = config.getSourceFilterKeywordsRaw();
         this.parseList = config.getParseBeanList();
         // 默认选中自动解析
@@ -2443,7 +2460,7 @@ struct SettingsPage {
     const raw: string = this.inputConfigUrl;
     const codes: number = extractHikerImportEntries(raw).length;
     if (codes === 0) {
-      this.inputUrlHint = '未识别到海阔口令：支持 云6oooole/xxxxxx/<id>、￥home_rule_url￥URL 等 ￥xxx￥ 导入协议（支持多行）';
+      this.inputUrlHint = '未识别到海阔口令：支持 云5oooole/<id>、云6oooole/xxxxxx/<id>、￥home_rule_url￥URL 等 ￥xxx￥ 导入协议（支持多行）';
       promptAction.showToast({ message: this.inputUrlHint } as ToastOptions);
       return;
     }
@@ -5384,7 +5401,7 @@ struct SettingsPage {
                           .width('100%')
                           .enabled(!this.loading && !this.hikerBatchImporting)
                           .onClick(() => { this.batchImportHikerCodes().catch((): void => {}); })
-                        Text('支持多行混贴：云6oooole 口令、￥home_rule_url￥合集、￥home_sub￥订阅、￥home_rule￥规则 JSON 等 ￥xxx￥ 协议；重复口令与相同规则自动跳过，不切换当前播放线路')
+                        Text('支持多行混贴：云5oooole / 云6oooole 口令、￥home_rule_url￥合集、￥home_sub￥订阅、￥home_rule￥规则 JSON 等 ￥xxx￥ 协议；重复口令与相同规则自动跳过，不切换当前播放线路')
                           .fontSize(DS.smallFont(this.bp) - 2)
                           .fontColor(Palette.textTertiary(this.isDark))
                           .width('100%')
@@ -5843,7 +5860,7 @@ struct SettingsPage {
             BottomSheet({
               show: true,
               title: '源过滤',
-              sheetHeight: 480,
+              sheetHeight: 580,
               onClose: () => { this.showSourceFilterDialog = false; }
             }) {
               Column() {
@@ -5863,6 +5880,27 @@ struct SettingsPage {
                         .systemMaterial(materialFor(GlassScene.FLOATING_PILL, this.materialRevision))
                         .selectedColor(Palette.accentFill())
                         .onChange((v: boolean): void => { this.inputFilterNonVideo = v; })
+                    }
+                    .width('100%')
+                    .padding({ top: 6, bottom: 6 })
+                    .alignItems(VerticalAlign.Center)
+
+                    Row() {
+                      Column({ space: 3 }) {
+                        Text('隐藏非视频分类')
+                          .fontSize(DS.bodyFont(this.bp))
+                          .fontColor(Palette.textPrimary(this.isDark))
+                        Text('分类解析时隐藏小说/漫画/图片/文章等，保留视频、直播与听书/音频')
+                          .fontSize(DS.smallFont(this.bp))
+                          .fontColor(Palette.textSecondary(this.isDark))
+                          .maxLines(2)
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
+                      Toggle({ type: ToggleType.Switch, isOn: this.inputFilterNonVideoCategories })
+                        .systemMaterial(materialFor(GlassScene.FLOATING_PILL, this.materialRevision))
+                        .selectedColor(Palette.accentFill())
+                        .onChange((v: boolean): void => { this.inputFilterNonVideoCategories = v; })
                     }
                     .width('100%')
                     .padding({ top: 6, bottom: 6 })

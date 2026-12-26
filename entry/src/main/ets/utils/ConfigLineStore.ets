@@ -64,7 +64,8 @@ export function isHikerProtocolText(text: string): boolean {
 /** 根据地址形态推断线路类型；用户显式选择的类型优先 */
 export function detectConfigLineKind(url: string): string {
   const t: string = url.trim();
-  if (/^云[56]oooole\/[A-Za-z0-9]+\/[A-Za-z0-9]+/i.test(t)
+  if (/^云[56]oooole\/[A-Za-z0-9]+/i.test(t)
+    || /^https?:\/\/cmd\.im\/[A-Za-z0-9]+/i.test(t)
     || /^(https?:\/\/)?pasteme\.tyrantg\.com\/xxxxxx\/[A-Za-z0-9]+/i.test(t)
     || /^base64:\/\/@/i.test(t)
     || isHikerProtocolText(t)
