@@ -42,4 +42,4 @@
 
 以下 7 条候选来自公开教程/云剪贴板，拉取 `data` 为空，属口令过期或来源失效，未纳入测试表：`omsothgqecmecj52`、`iyhkru1sw8jeq3od`、`obize4hgwcqcnrv8`、`2wi8x3epjeholvw6`、`qvy3cecpjl7ikygn`、`vwbvvj5xy7omjlgg`、`plte1yqdv0o440fp`。
 
-> 说明：本测试仅验证规则解析引擎能力，未下载或分发任何媒体内容；口令与规则文件仅保存在 D 盘调试目录，真机 `hdc list targets` 当前为空，未做真机复验。
+> 说明：本测试仅验证规则解析引擎能力，未下载或分发任何媒体内容；口令与规则文件仅保存在 D 盘调试目录。本轮按要求仅做本地测试，未做真机全链路复验。
