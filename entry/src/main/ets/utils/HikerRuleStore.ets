@@ -47,6 +47,9 @@ const MAX_ZIP_ENTRIES: number = 256;
 const MAX_ZIP_UNCOMPRESSED: number = 64 * 1024 * 1024;
 const CLOUD_API_BASE: string = 'https://pasteme.tyrantg.com/api/getContent/';
 const CLOUD_REFERER: string = 'https://pasteme.tyrantg.com/';
+/** 内置聚合直播规则（ZRF聚合直播，type=live）：仅写入直播列表，不写入影视线路 */
+export const HIKER_BUILTIN_LIVE_KEY: string = 'hiker:7a52464d454c4956';
+const HIKER_BUILTIN_LIVE_ASSET: string = 'hiker/7a52464d454c4956.json';
 
 export interface HikerIndexEntry {
   key: string;
@@ -314,15 +317,25 @@ export function hikerRuleTypeOf(obj: Record<string, Object>): string {
   return s;
 }
 
-/** 该类别是否支持写入海阔线路（视频 / 音频） */
+/** 该类别是否支持写入海阔线路（视频 / 音频；live 走直播列表） */
 export function isHikerLineType(type: string): boolean {
   const t: string = type.trim().toLowerCase();
   return t.length === 0 || HIKER_LINE_TYPES.indexOf(t) >= 0;
 }
 
-/** 规则是否属于可写入线路的视频/音频类 */
+/** 该类别是否允许导入并存入本地规则库（含直播类，供直播列表消费） */
+export function isHikerStoredType(type: string): boolean {
+  return isHikerLineType(type) || type.trim().toLowerCase() === 'live';
+}
+
+/** 规则是否属于可写入视频/音频线路的海阔规则 */
 export function isHikerRuleSupported(obj: Record<string, Object>): boolean {
   return isHikerLineType(hikerRuleTypeOf(obj));
+}
+
+/** 规则是否属于可存入本地规则库的海阔规则（含直播） */
+export function isHikerRuleStorable(obj: Record<string, Object>): boolean {
+  return isHikerStoredType(hikerRuleTypeOf(obj));
 }
 
 /** 规则类别显示名 */
@@ -812,7 +825,7 @@ function storeRulesList(objs: Record<string, Object>[], fallbackName: string): H
       skipped++;
       continue;
     }
-    if (!isHikerRuleSupported(obj)) {
+    if (!isHikerRuleStorable(obj)) {
       const label: string = unsupportedHikerRuleLabel(obj, fallbackName);
       if (unsupported.indexOf(label) < 0) unsupported.push(label);
       continue;
@@ -1103,7 +1116,7 @@ function storeFreshRules(rules: Record<string, Object>[], fallback: string,
   const seen: Record<string, boolean> = {};
   for (const obj of rules) {
     if (!isRuleObject(obj)) continue;
-    if (!isHikerRuleSupported(obj)) {
+    if (!isHikerRuleStorable(obj)) {
       const label: string = unsupportedHikerRuleLabel(obj, fallback);
       if (out.unsupported.indexOf(label) < 0) out.unsupported.push(label);
       continue;
@@ -1537,4 +1550,76 @@ export function loadHikerSourceBeans(): SourceBean[] {
     out.push(bean);
   }
   return out;
+}
+
+/**
+ * 安装内置聚合直播规则（type=live，随包 resfile）：
+ * - 只落 filesDir/hiker/rules 与 index.json，不写 config_json、不进影视线路；
+ * - 若用户已显式禁用该规则，则尊重禁用状态不重装；
+ * - 返回规则 key，失败返回空串。
+ */
+export function ensureBuiltinLiveRule(): string {
+  const key: string = HIKER_BUILTIN_LIVE_KEY;
+  const id: string = safeRuleFileName(key);
+  if (id.length === 0) return '';
+  const entries: HikerIndexEntry[] = loadHikerIndex();
+  const existing: HikerIndexEntry | undefined = entries.find(
+    (e: HikerIndexEntry): boolean => e.key === key);
+  if (existing !== undefined && !existing.enabled) return '';
+  const path: string = rulesDir() + '/' + id + '.json';
+  if (!fs.accessSync(path)) {
+    try {
+      const data: Uint8Array = contextOf().resourceManager.getRawFileContentSync(HIKER_BUILTIN_LIVE_ASSET);
+      const text: string = new util.TextDecoder('utf-8').decodeToString(data);
+      if (text.length === 0) return '';
+      writeTextAtomic(path, text);
+    } catch (_e) {
+      return '';
+    }
+  }
+  const json: string = readTextAllowMissing(path);
+  const obj: Record<string, Object> | null = parseRuleJson(json);
+  if (obj === null) return '';
+  if (existing === undefined) {
+    entries.unshift({
+      key: key, name: ruleTitle(obj, 'ZRF聚合直播'), version: ruleVersion(obj),
+      type: hikerRuleTypeOf(obj), enabled: true, updatedAt: Date.now(), bytes: json.length
+    });
+    saveHikerIndex(entries);
+  } else if (existing.type !== 'live') {
+    existing.type = 'live';
+    saveHikerIndex(entries);
+  }
+  return key;
+}
+
+/** 已启用的直播类海阔规则索引（内置 + 用户导入），供直播列表消费 */
+export function loadLiveHikerEntries(): HikerIndexEntry[] {
+  const out: HikerIndexEntry[] = [];
+  for (const e of loadHikerIndex()) {
+    if (!e.enabled) continue;
+    const t: string = hikerRuleTypeByKey(e.key, e.type);
+    if (t !== 'live') continue;
+    out.push(e);
+  }
+  return out;
+}
+
+/** 按规则 key 构造内存 SourceBean（不写回 config_json） */
+export function buildHikerSourceBeanByKey(key: string): SourceBean | null {
+  const json: string = readHikerRuleJson(key);
+  if (json.length === 0) return null;
+  const obj: Record<string, Object> | null = parseRuleJson(json);
+  if (obj === null) return null;
+  const bean: SourceBean = emptySource();
+  bean.key = key;
+  bean.name = ruleTitle(obj, key);
+  bean.api = 'csp_HikerRule';
+  bean.type = 3;
+  bean.ext = buildHikerExt(key);
+  bean.jar = '';
+  bean.searchable = 0;
+  bean.quickSearch = 0;
+  bean.filterable = 0;
+  return bean;
 }

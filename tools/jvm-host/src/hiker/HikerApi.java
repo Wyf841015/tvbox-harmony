@@ -655,7 +655,7 @@ public class HikerApi {
                 try {
                     JsonObject obj = GSON.fromJson(pr.rawJson, JsonObject.class);
                     if (obj != null && obj.has("rule") && obj.get("rule").isJsonPrimitive()) {
-                        obj.addProperty("rule", HikerJsCompat.transform(obj.get("rule").getAsString()));
+                        obj.addProperty("rule", pageRuleCode(obj.get("rule").getAsString()));
                     }
                     return obj == null ? pr.rawJson : obj.toString();
                 } catch (Exception ignored) {
@@ -665,7 +665,7 @@ public class HikerApi {
             Map<String, Object> m = new LinkedHashMap<String, Object>();
             m.put("path", pr.path);
             if (pr.name != null && !pr.name.isEmpty()) m.put("name", pr.name);
-            m.put("rule", HikerJsCompat.transform(pr.rule));
+            m.put("rule", pageRuleCode(pr.rule));
             if (pr.colType != null && !pr.colType.isEmpty()) m.put("col_type", pr.colType);
             return GSON.toJson(m);
         } catch (Exception e) {
@@ -673,13 +673,18 @@ public class HikerApi {
         }
     }
 
+    /** 子页面规则统一转为可直接 eval 的 JS：剥离 js: 标记后再做兼容变换 */
+    private static String pageRuleCode(String r) {
+        if (r == null || r.isEmpty()) return "";
+        if (r.startsWith("js:")) r = r.substring(3);
+        return HikerJsCompat.transform(r);
+    }
+
     /** $.require 取子页面代码：去掉 js: 前缀后返回给 JS eval */
     private String pageCode(String url) {
         try {
             HikerRuleParser.PageResult pr = HikerRuleParser.parsePage(ruleJson, url, ruleLookup);
-            String r = pr.rule == null ? "" : pr.rule;
-            if (r.startsWith("js:")) r = r.substring(3);
-            return HikerJsCompat.transform(r);
+            return pageRuleCode(pr.rule);
         } catch (Exception e) {
             return "";
         }

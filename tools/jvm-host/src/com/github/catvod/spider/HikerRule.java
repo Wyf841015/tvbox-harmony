@@ -1961,7 +1961,17 @@ public class HikerRule extends Spider {
 
         StringBuilder playFrom = new StringBuilder();
         StringBuilder playUrl = new StringBuilder();
+        // 线路重放可能识别到切换按钮但未产出有效选集；此时回退用当前页 items，避免 vod_play_url 为空
+        boolean useLines = false;
         if (detailLines != null && detailLines.names.size() >= 2) {
+            for (int i = 0; i < detailLines.names.size(); i++) {
+                if (!selectDetailPlayItems(detailLines.itemsList.get(i), baseId).isEmpty()) {
+                    useLines = true;
+                    break;
+                }
+            }
+        }
+        if (useLines) {
             for (int i = 0; i < detailLines.names.size(); i++) {
                 List<HikerItem> chosen = selectDetailPlayItems(detailLines.itemsList.get(i), baseId);
                 if (chosen.isEmpty()) continue;

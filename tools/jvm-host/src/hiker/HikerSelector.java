@@ -91,6 +91,17 @@ public class HikerSelector {
     }
 
     private static Elements selectElementsWithoutOr(Element element, String rule) {
+        // 规则常以 `body&&a` 形式写相对选择器；当传入 root 已是 DOM 片段（无 body 子元素）时，
+        // 把 body 视为当前 root 本身，避免片段内查找 `body&&a` 恒为空。
+        if ("body".equalsIgnoreCase(rule.trim())) {
+            Elements bodies = element.select("body");
+            if (bodies.isEmpty()) {
+                Elements self = new Elements();
+                self.add(element);
+                return self;
+            }
+            return bodies;
+        }
         String[] parts = rule.split(",", -1);
         if (parts.length <= 1) return element.select(rule);
         String[] range = parts[1].split(":", -1);

@@ -7,6 +7,7 @@ import { ColorHex } from '../utils/ColorHex';
 import { router, promptAction } from '@kit.ArkUI';
 import { LiveChannelItem, LiveChannelGroup } from '../model/LiveChannel';
 import { parseLiveContentAsync } from '../api/LiveParser';
+import { isHikerLiveUrl, loadHikerLiveGroups, resolveHikerLiveUrl } from '../api/HikerLiveProvider';
 import { getApiConfig } from '../api/ApiConfig';
 import { httpGet, formatError } from '../utils/HttpUtil';
 import { getLocalPackageManager } from '../utils/LocalPackageManager';
@@ -135,6 +136,8 @@ struct LivePlayPage {
     new ArrayDataSource<LiveChannelItem>((): LiveChannelItem => new LiveChannelItem());
   private lineDS: ArrayDataSource<string> = new ArrayDataSource<string>((): string => '');
   private historyDS: ArrayDataSource<string> = new ArrayDataSource<string>((): string => '');
+  /** 聚合直播异步取链的换台序号，避免快速切台时旧请求覆盖新频道 */
+  private hikerLiveSeq: number = 0;
 
   onGroupListChange(): void {
     this.groupDS.setData(this.groupList);
@@ -230,6 +233,7 @@ struct LivePlayPage {
     this.sourceIndex = 0;
     this.sourceNum = 0;
     this.groupList = [];
+    this.hikerLiveSeq++;
     this.hasError = false;
     this.errorMsg = '';
     this.loading = true;
@@ -802,8 +806,22 @@ struct LivePlayPage {
       this.liveUrl = config.getLiveUrl();
     }
     if (this.liveUrl.length === 0) {
-      this.hasError = true;
-      this.errorMsg = '请先在设置中配置直播地址';
+      // 未配置普通直播源时仍展示聚合直播，避免直播页完全空白
+      this.loading = true;
+      this.hasError = false;
+      this.errorMsg = '';
+      this.appendHikerLiveGroups().then((): void => {
+        this.loading = false;
+        if (this.groupList.length > 0) {
+          this.currentGroupIndex = 0;
+          this.browsingGroupIndex = 0;
+          this.currentChannelIndex = 0;
+          this.playCurrentChannel();
+        } else {
+          this.hasError = true;
+          this.errorMsg = '请先在设置中配置直播地址';
+        }
+      });
       return;
     }
     await this.loadLiveContent();
@@ -849,12 +867,29 @@ struct LivePlayPage {
         }
         this.browsingGroupIndex = this.currentGroupIndex;
         this.playCurrentChannel();
+        // 异步追加聚合直播分组，不阻塞普通直播源首播
+        this.appendHikerLiveGroups();
       }
     } catch (e) {
       this.hasError = true;
       this.errorMsg = formatError(e);
     } finally {
       this.loading = false;
+    }
+  }
+
+  /** 把海阔 live 规则解析出的频道追加到直播列表末尾（不改动已有索引） */
+  async appendHikerLiveGroups(): Promise<void> {
+    try {
+      const baseGroup: number = this.groupList.length;
+      let baseChannel: number = 0;
+      for (const g of this.groupList) baseChannel += g.liveChannelItems.length;
+      const extra: LiveChannelGroup[] = await loadHikerLiveGroups(baseGroup, baseChannel, baseChannel);
+      if (extra.length === 0) return;
+      this.groupList = this.groupList.concat(extra);
+      hilog.info(DOMAIN, TAG, 'hiker live groups appended: %{public}d', extra.length);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'appendHikerLiveGroups failed: %{public}s', JSON.stringify(e));
     }
   }
 
@@ -907,8 +942,28 @@ struct LivePlayPage {
     this.hasStartedPlaying = false;
     this.aborting = false;
 
-    // 切台：更新 URL 并按系统「默认播放器」设置起播
-    const newUrl: string = ch.getUrl();
+    // 切台：聚合直播伪地址需先换取真实直链，普通直播源维持原有同步起播
+    const rawUrl: string = ch.getUrl();
+    if (isHikerLiveUrl(rawUrl)) {
+      const seq: number = ++this.hikerLiveSeq;
+      this.loading = true;
+      resolveHikerLiveUrl(rawUrl).then((res): void => {
+        if (seq !== this.hikerLiveSeq) return;
+        ch.channelHeader = res.header;
+        this.applyResolvedPlayUrl(res.url);
+      }).catch((e: Object): void => {
+        if (seq !== this.hikerLiveSeq) return;
+        this.loading = false;
+        this.hasError = true;
+        this.errorMsg = '聚合直播解析失败：' + formatError(e);
+      });
+      return;
+    }
+    this.hikerLiveSeq++;
+    this.applyResolvedPlayUrl(rawUrl);
+  }
+
+  private applyResolvedPlayUrl(newUrl: string): void {
     this.playUrl = newUrl;
     this.loading = true;
 
@@ -925,7 +980,7 @@ struct LivePlayPage {
     PreferencesUtil.putInt(PREF_KEY_LIVE_CHANNEL_INDEX, this.currentChannelIndex);
     this.showChannelNumIndicator();
     this.showControlsAutoHide();
-    hilog.info(DOMAIN, TAG, 'playChannel: %{public}s url=%{public}s', ch.channelName, this.playUrl);
+    hilog.info(DOMAIN, TAG, 'playChannel: %{public}s url=%{public}s', this.channelName, this.playUrl);
   }
 
   switchSource() {

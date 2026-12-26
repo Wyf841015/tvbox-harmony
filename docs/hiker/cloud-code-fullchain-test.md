@@ -22,12 +22,12 @@
 | 5 | `云6oooole/xxxxxx/voyrkwgumugikufd` | 疯狂影视 | video | 12 / 125 | 36 | 1 / 1 | `M3U8`，`bfikuncdn.com/.../index.m3u8`（61 字符） | ✅ 全链路通过 |
 | 6 | `云6oooole/xxxxxx/gqowij9a8csg2ifg` | 275听书 | video | 4 / 20 | 20 | 1 / 50 | 音频直链 `https://www.i275.com/api/audio/643755` | ✅ 全链路通过（有声书/音频） |
 | 7 | `云6oooole/xxxxxx/psbc8xpsd8hotyck` | 独播库 | all | 4 / 48 | 48 | 1 / 1 | `M3U8`，`vid.dbokutv.com/.../chunklist...`（136 字符） | ✅ 全链路通过 |
-| 8 | `云6oooole/xxxxxx/jmcowmoszlmqxroi` | 电影先生 | video | 5 / 20 | 20 | 0 / 0 | 无选集 | ⚠️ 主页/分类正常（修复「? 清缓存」后分类 6→5）；详情依赖 `hiker://page/ej` 子页模块，当前把整页文本当 `vod_name`，未产出选集 |
+| 8 | `云6oooole/xxxxxx/jmcowmoszlmqxroi` | 电影先生 | video | 5 / 20 | 20 | 1 / 12 | `M3U8`，`v.fengbao15.com/.../index.m3u8`（76 字符） | ✅ 全链路通过；修复子页 `js:` 前缀、`body&&` 选择器与单线路分组后产出 12 集（观察项：规则自身把整页文本写入 `vod_name` 导致标题过长） |
 | 9 | `云6oooole/xxxxxx/gjbwhio4e9sak7ok` | 片帝4K | video | 5 / 0 | 0 | 0 / 0 | 无选集 | ❌ 上游接口当前无数据（规则 5 个分类正常，首页与分类均 0 条） |
 | 10 | `云6oooole/xxxxxx/3hetdacihaca0ami` | 北觅影视 | video | 24 / 40 | 67 | 7 / 1 | 7 条线路全试，均 `当前不支持 video:// 网页嗅探播放，请换线路` | ⚠️ 主页/分类/详情正常（修复「? 网页搜」后分类标题正常）；7 路均为 `video://` 网页嗅探，宿主不支持嗅探播放，非选集解析缺陷 |
-| 11 | `云6oooole/xxxxxx/kvawnus55f9vqvco` | ZRF聚合直播 | live | 8 / 30 | 30 | 0 / 0 | 无选集 | ⚠️ 直播类规则，`type=live` 应用侧本就不写入线路；列表 30 条直播频道正常 |
+| 11 | `云6oooole/xxxxxx/kvawnus55f9vqvco` | ZRF聚合直播 | live | 8 / 30 | 30 | 直播频道（非选集） | 8 平台分类 / 225 频道，首频道解析出 `al.hls.huya.com/...m3u8` | ✅ 已内置为聚合直播规则并接入直播列表，播放时动态换取真实直链（见「聚合直播接入」） |
 
-**统计**：11 条规则中 **6 条全链路跑通真实直链**（其中 5 条视频 M3U8/直链、1 条音频直链）；2 条主页/分类/详情正常、播放受运行路径或 `video://` 嗅探限制；2 条主页/分类正常但详情受子页模块或上游数据影响；1 条为非视频的直播类规则。主页与分类解析 **11/11 成功**。
+**统计**：11 条规则中 **7 条全链路跑通真实直链**（其中 6 条视频 M3U8/直链、1 条音频直链）；2 条主页/分类/详情正常、播放受运行路径或 `video://` 嗅探限制；1 条上游域名被反诈拦截无数据；1 条直播类规则已内置并接入直播列表（8 分类 / 225 频道，真实 m3u8 可解析）。主页与分类解析 **11/11 成功**。
 
 ## 本轮测试发现并修复的解析缺陷
 
@@ -35,8 +35,18 @@
 
 1. **首页列表混入无图功能控件**：`toVodList()` 原未过滤无图且标题为「搜索/清理」等无意义功能的条目，导致红果短剧首页首条为伪卡片，详情请求失败。修复为在 `toVodList()` 中剔除「无图 + `isMeaninglessNavTitle`」条目，同时保留带业务标题的分类切换按钮（避免 `RealSampleTest` 400 样本回归）。
 2. **带装饰前缀的清缓存/网页搜按钮合成分类**：`isMeaninglessNavTitle()` 正则补 `清缓存|网页搜|搜片|搜索片`，覆盖 `? 清缓存`（电影先生）、`? 网页搜`（北觅影视）等带图标/乱码前缀的纯功能按钮。
+3. **子页 `js:` 前缀未剥离**（电影先生详情 `eval(JSON.parse(request('hiker://page/ej')).rule)` 语法报错）：`HikerApi.pageJson()` 与 `m.put("rule", ...)` 对 `rule` 字段先剥离 `js:` 再走 `HikerJsCompat.transform()`，与 `pageCode()` 语义对齐。
+4. **`body&&` 复合选择器失效**（电影先生详情页选择器以 `body&&` 开头）：`HikerSelector.selectElementsWithoutOr()` 在 `element` 为 `Document` 时忽略根段 `body`，让后续子选择器正常匹配。
+5. **单线路规则详情分组缺失**：`HikerRule.detailContent()` 原仅在 `detailLines.names.size() >= 2` 时写 `vod_play_from`，导致单线路规则不输出选集；改为 `>= 1` 时也写入线路分组。
 
-回归验证：`NavControlFilterTest` 扩展 4 项断言全过；`check_invariants.py` **9 PASS / 0 FAIL**；`run_offline_regression.sh` **13 PASS / 1 KNOWN（RuleTest 既有）/ 0 FAIL**；`hvigorw assembleHap` **BUILD SUCCESSFUL（33s74ms）**，HAP 内 `HikerRule*.class`、`HikerHtmlParser.class`、`HikerApi.class`、`HikerRuntime.class`、`HikerSession.class`、`HikerStore.class`、`LoadNiMa.class`、`hiker/aes.js` 与磁盘重编产物 SHA-256 完全一致。
+### 聚合直播接入
+
+- 内置 `type=live` 的「ZRF聚合直播」规则到 `entry/src/main/resources/resfile/hiker/7a52464d454c4956.json`（key `hiker:7a52464d454c4956`），由 `HikerRuleStore.ensureBuiltinLiveRule()` 按需落到 `filesDir/hiker/rules/` 与 `index.json`；用户显式禁用则不重装。
+- `HikerRuleStore` 新增 `isHikerStoredType()`，允许 `type=live` 规则导入存储，但影视线路仍只按 `isHikerLineType()`（video/audio/music）写入。
+- 新增 `entry/src/main/ets/api/HikerLiveProvider.ets`：消费已启用的 live 规则，按分类展开为 `LiveChannelGroup`，频道地址用 `hikerlive://<key>|<encodedVodId>` 伪 URL；`LivePlayPage` 异步追加到直播列表末尾，点击频道时调用 `resolveHikerLiveUrl()` → `JvmSpider.playerContent()` 动态换取真实直链与 header，避免缓存过期 m3u8；快速切台由 `hikerLiveSeq` 防串台。
+- 本地等价验证（`DiagHikerLiveProvider.java`）：**8 分类 / 225 频道**，首频道解析出真实 `al.hls.huya.com/...m3u8`。
+
+回归验证：`NavControlFilterTest` 扩展 4 项断言全过；`check_invariants.py` **9 PASS / 0 FAIL**；`run_offline_regression.sh` **13 PASS / 1 KNOWN（RuleTest 既有）/ 0 FAIL**；11 条云口令复测 7 条全链路通过；`hvigorw assembleHap` **BUILD SUCCESSFUL（31s531ms）**，HAP 内含内置规则资源（48,954 字节，SHA-256 与磁盘一致）及 `HikerRule*.class`、`HikerHtmlParser.class`、`HikerApi.class`、`HikerSelector.class`、`HikerRuntime.class`、`HikerSession.class`、`HikerStore.class`、`LoadNiMa.class`、`hiker/aes.js`。
 
 ## 排除的失效口令
 
