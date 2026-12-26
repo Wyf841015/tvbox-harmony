@@ -111,6 +111,8 @@ struct PlayerPage {
   @State epName: string = '';
   @State epUrl: string = '';
   @State playUrl: string = '';
+  /** 源解析结果是需复制的链接/口令（如磁力），而非可播放媒体地址 */
+  private copyPayload: boolean = false;
   @State loading: boolean = false;
   @State bufferingHint: boolean = false;
   @State hasError: boolean = false;
@@ -1382,6 +1384,7 @@ struct PlayerPage {
   async loadPlayUrl(selectedPanIndex: number = -1) {
     const seq: number = ++this.playRequestSeq;
     this.loading = true;
+    this.copyPayload = false;
     this.hasError = false;
     this.errorRetryCount = 0;
     this.hasActuallyPlayed = false;
@@ -1406,6 +1409,7 @@ struct PlayerPage {
       if (seq !== this.playRequestSeq || this.disposed) { return; }
       if (playInfo && playInfo.url.length > 0) {
         this.playUrl = playInfo.url;
+        this.copyPayload = playInfo.copy === true;
         this.playHeaders = playInfo.header;
         this.basePlayHeaders = new Map<string, string>();
         playInfo.header.forEach((v: string, k: string): void => { this.basePlayHeaders.set(k, v); });
@@ -1415,29 +1419,32 @@ struct PlayerPage {
         this.basePlayHeaders = new Map();
       }
       // 统一兜底：playInfo 为 null / epUrl 本身是伪直链 / 未经过 SourceViewModel 的地址
-      // 在此换成真实 HTTP(S) 直链，失败则给出可读提示，避免丢给 AVPlayer/mpv 报 Filename too long
-      try {
-        const normalized = await resolvePlaybackUrl(this.playUrl, this.playHeaders);
-        this.playUrl = normalized.url;
-        this.playHeaders = normalized.headers;
-        if (normalized.converted) {
-          this.basePlayHeaders = new Map<string, string>(normalized.headers);
+      // 在此换成真实 HTTP(S) 直链，失败则给出可读提示，避免丢给 AVPlayer/mpv 报 Filename too long；
+      // 复制载荷（磁力/口令）不做直链规范化，保持原样交给下方一键复制弹窗。
+      if (!this.copyPayload) {
+        try {
+          const normalized = await resolvePlaybackUrl(this.playUrl, this.playHeaders);
+          this.playUrl = normalized.url;
+          this.playHeaders = normalized.headers;
+          if (normalized.converted) {
+            this.basePlayHeaders = new Map<string, string>(normalized.headers);
+          }
+        } catch (e) {
+          this.hasError = true;
+          this.errorMsg = (e as Error).message;
+          this.loading = false;
+          return;
         }
-      } catch (e) {
-        this.hasError = true;
-        this.errorMsg = (e as Error).message;
-        this.loading = false;
-        return;
       }
       if (seq !== this.playRequestSeq || this.disposed) { return; }
       this.loadVideoSkipConfig().catch((): void => {});
       this.updateCastMetadata();
-      // 磁力链/电驴链：AVPlayer 不支持，本地也没有 BT 下载内核，代理层无法转成 HTTP 流。
-      // 明确告知用户并提供复制，避免进入播放器后只报笼统的 CONTAINER_ERR。
-      if (/^(magnet:|thunder:|ed2k:)/i.test(this.playUrl.trim())) {
+      // 磁力链/电驴链或规则显式标记的复制内容：AVPlayer 不支持，本地也没有 BT 下载内核，
+      // 明确告知用户并提供一键复制，避免进入播放器后只报笼统的 CONTAINER_ERR。
+      if (this.copyPayload || /^(magnet:|thunder:|ed2k:)/i.test(this.playUrl.trim())) {
         this.loading = false;
         this.hasError = true;
-        this.errorMsg = '该源返回磁力链接，无法直接播放或本地代理；请复制链接到下载工具打开。';
+        this.errorMsg = '该源返回的是磁力链接或分享口令，无法直接播放；请复制到下载工具打开。';
         promptAction.showDialog({
           title: '无法直接播放',
           message: this.errorMsg,

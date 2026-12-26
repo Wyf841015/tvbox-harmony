@@ -845,6 +845,9 @@ public class HikerRule extends Spider {
     private static final Pattern UI_CALL_ARGS = Pattern.compile(
         "\\)\\s*\\(\\s*((?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[^,()]+)"
         + "(?:\\s*,\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[^,()]+))*)\\s*\\)\\s*$");
+    /** 尾部 IIFE 传入对象实参，如 })({"title":"种子吧","id":"zzs","base":"..."}) */
+    private static final Pattern UI_CALL_OBJ_ARG = Pattern.compile(
+        "\\)\\s*\\(\\s*(\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\})\\s*\\)\\s*$");
     /** 按钮动作中的形参声明，如 (str1, yzi) => { 或 function (str1, yzi) { */
     private static final Pattern UI_FN_PARAMS = Pattern.compile(
         "(?:function\\s*\\(|\\()\\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\\s*,\\s*[A-Za-z_$][A-Za-z0-9_$]*)*)\\s*\\)"
@@ -902,8 +905,25 @@ public class HikerRule extends Spider {
     private static Map<String, String> uiCallArgs(String js) {
         Map<String, String> out = new LinkedHashMap<String, String>();
         Matcher fm = UI_FN_PARAMS.matcher(js);
+        boolean hasFn = fm.find();
+        Matcher om = UI_CALL_OBJ_ARG.matcher(js);
+        if (om.find()) {
+            try {
+                Map<?, ?> obj = GSON.fromJson(om.group(1), Map.class);
+                if (obj != null && hasFn) {
+                    List<String> params = splitUiArgs(fm.group(1));
+                    String p = params.isEmpty() ? "item" : params.get(0).trim();
+                    for (String field : new String[]{"id", "value", "key", "url"}) {
+                        Object v = obj.get(field);
+                        if (v != null) out.put(p + "." + field, String.valueOf(v));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return out;
+        }
         Matcher cm = UI_CALL_ARGS.matcher(js);
-        if (!fm.find() || !cm.find()) return out;
+        if (!hasFn || !cm.find()) return out;
         List<String> params = splitUiArgs(fm.group(1));
         List<String> values = splitUiArgs(cm.group(1));
         for (int i = 0; i < params.size() && i < values.size(); i++) {
@@ -958,6 +978,8 @@ public class HikerRule extends Spider {
         String lit = uiStringLiteral(t);
         if (lit != null) return lit;
         if (t.matches("[A-Za-z_$][A-Za-z0-9_$]*")) return args.get(t);
+        // 对象实参的形如 item.id 的属性访问，已由 uiCallArgs 折叠为字面量
+        if (t.matches("[A-Za-z_$][A-Za-z0-9_$]*\\.[A-Za-z_$][A-Za-z0-9_$]*")) return args.get(t);
         if (t.indexOf(',') >= 0) return null;
         List<String> terms = splitUiPlus(t);
         if (terms.size() < 2) return null;
@@ -1295,7 +1317,7 @@ public class HikerRule extends Spider {
                 || "flex_button".equals(ct);
             if (!navType) continue;
             String title = cleanNavTitle(it.title);
-            if (isMeaninglessNavTitle(title)) continue;
+            if (isMeaninglessNavTitle(title) || isMeaningfulSearchEntryTitle(title)) continue;
             if (!seen.add(title)) continue;
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
@@ -1356,8 +1378,24 @@ public class HikerRule extends Spider {
     /** 通用无意义导航标题判定（繁简与装饰符号兼容） */
     private static boolean isMeaninglessNavTitle(String t) {
         if (t == null || t.isEmpty() || MEANINGLESS_NAV_TITLES.contains(t)) return true;
+        // 工具型规则（如磁力搜索）的全局搜索结果常返回「🔍 + 实际关键词」作为进入规则内页的入口，
+        // 它承载真实业务关键词，不能与纯「搜索 / 🔍」功能按钮一并过滤。
+        if (isMeaningfulSearchEntryTitle(t)) return false;
         return t.matches(".*(收藏|搜索|🔍|历史|歷史|播放记录|播放記錄|观看记录|下载|下載|设置|設置|关于|關於|反馈|反饋|诊断|診斷|切换|切換|更多|我的|个人中心|個人中心"
             + "|清除缓存|清理缓存|清空缓存|清缓存|清除数据|清理数据|清空数据|清除记录|清理记录|清空记录|缓存管理|网页搜|搜片|搜索片).*");
+    }
+
+    /** 仅「🔍 + 真实关键词」算有业务语义的搜索入口；纯 🔍 / 搜索 / 请输入关键词仍是控件 */
+    private static boolean isMeaningfulSearchEntryTitle(String t) {
+        if (t == null) return false;
+        String s = t.trim();
+        if (!s.startsWith("🔍")) return false;
+        // 按 Unicode 码点跳过 🔍（UTF-16 占 2 个 code unit，不能按 char 截断）
+        String kw = s.substring(Character.charCount(s.codePointAt(0)))
+            .replaceAll("^[\\s:：·-]+", "").trim();
+        if (kw.length() < 1) return false;
+        if (kw.matches("(?:请输入|输入)?(?:关键词|关键字|片名|搜索内容|搜索|搜片|网页搜|input keyword)")) return false;
+        return !kw.matches(".*(?:请输入|输入关键词|input keyword).*");
     }
 
     /** 通用非内容项判定：排除搜索入口、纯状态控制动作与无图片的无意义功能行 */
@@ -1540,6 +1578,13 @@ public class HikerRule extends Spider {
                     }
                 }
             }
+            // 通用：工具型规则（如磁力搜索）的详情页常只渲染站点/筛选状态按钮组，
+            // 无直接播放项；自动探测按钮状态并重绘详情，取首个能产出内容项的状态。
+            if (detailMode > 0) {
+                List<HikerItem> interactive = resolveInteractiveStateButtons(items, paramsJson,
+                    detailCode, detailRunUrl, detailInput, detailMode);
+                if (interactive != null && !interactive.isEmpty()) items = interactive;
+            }
             DetailLines detailLines = null;
             if (detailMode > 0) {
                 detailLines = expandDetailLines(items, base, paramsJson, detailMode, detailCode, detailRunUrl, detailInput, raw);
@@ -1579,30 +1624,147 @@ public class HikerRule extends Spider {
             String base = HikerUrl.clearTag(split.url);
             String paramsJson = paramsOfUrl(base);
             String resolved = raw;
+            String jsCode = "";
             if (!split.lazyRule.isEmpty()) {
+                String code = stripJsPrefix(split.lazyRule);
+                if (!code.isEmpty()) jsCode = code;
                 resolved = HikerRuleParser.resolveLazyRule(split.lazyRule, base, ruleJson, paramsJson);
-                if (resolved == null || resolved.trim().isEmpty()) return errorPlay("播放解析返回空");
+                if (resolved == null) resolved = "";
                 if (resolved.startsWith("error:")) return errorPlay(resolved);
                 resolved = resolved.trim();
             } else if (!split.rule.isEmpty()) {
                 // 播放链路里出现 @rule= 时不该二次跳详情，尝试按 lazyRule 语义执行
                 String r = split.rule.trim();
-                if (r.startsWith(".js:")) r = r.substring(4);
-                else if (r.startsWith("js:")) r = r.substring(3);
-                else return errorPlay("不支持的播放规则: " + r);
-                resolved = HikerRuleParser.resolveLazyRule(r, base, ruleJson, paramsJson);
-                if (resolved == null || resolved.trim().isEmpty()) return errorPlay("播放解析返回空");
+                String code = stripJsPrefix(r);
+                if (code.isEmpty()) return errorPlay("不支持的播放规则: " + r);
+                jsCode = code;
+                resolved = HikerRuleParser.resolveLazyRule(code, base, ruleJson, paramsJson);
+                if (resolved == null) resolved = "";
+                if (resolved.startsWith("error:")) return errorPlay(resolved);
                 resolved = resolved.trim();
             } else if (base.startsWith("hiker://page/")) {
                 // 小程序式规则（如红果听书）：选集是子页目录项，播放须执行对应子页脚本取真实音视频直链
                 return playFromPage(base, paramsJson);
             }
+            // 工具型规则的 JS 动作常用 setResult(...) 输出列表（如 Copy Magnet / Open Magnet），
+            // evalJs 只能拿到表达式返回值（常为空/undefined）；此时把动作当渲染脚本执行并提取可复制/可播载荷。
+            if (!jsCode.isEmpty() && isNoDirectResult(resolved)) {
+                String fromItems = playFromJsResultItems(jsCode, base, paramsJson);
+                if (!fromItems.isEmpty()) resolved = fromItems;
+            }
+            if (resolved.isEmpty()) return errorPlay("播放解析返回空");
             return playJson(resolved);
         } catch (Exception e) {
             String msg = "播放解析失败: " + e.getMessage();
             resetTicketSessionCaches(msg);
             return errorPlay(msg);
         }
+    }
+
+    private static String stripJsPrefix(String s) {
+        String r = s == null ? "" : s.trim();
+        if (r.startsWith(".js:")) return r.substring(4).trim();
+        if (r.startsWith("js:")) return r.substring(3).trim();
+        return "";
+    }
+
+    private static boolean isNoDirectResult(String resolved) {
+        if (resolved == null) return true;
+        String s = resolved.trim();
+        return s.isEmpty() || "undefined".equals(s) || "null".equals(s)
+            || s.startsWith("hiker://empty") || "hiker://empty".equals(HikerUrl.clearTag(s));
+    }
+
+    /** 规则 JS 动作通过 setResult 输出列表而非返回单个直链时，提取首个可复制/可播载荷 */
+    private String playFromJsResultItems(String jsCode, String base, String paramsJson) {
+        List<HikerItem> items = runJsRule(jsCode, base, "home", 1, "", "", "", paramsJson);
+        if (items == null || items.isEmpty()) return "";
+        // 1) 显式 copy:// 优先：规则通常把它排在 Open Magnet 前，代表「一键复制」主操作
+        for (HikerItem it : items) {
+            if (it == null || it.url == null) continue;
+            String u = HikerUrl.clearTag(it.url.trim());
+            if (u.startsWith("copy://")) return u;
+        }
+        // 2) magnet:/thunder:/ed2k: 下载协议
+        for (HikerItem it : items) {
+            if (it == null || it.url == null) continue;
+            String u = HikerUrl.clearTag(it.url.trim());
+            if (isCopyableLink(u)) return u;
+        }
+        // 3) 普通媒体直链 / 网页嗅探路由
+        for (HikerItem it : items) {
+            if (it == null || it.url == null) continue;
+            String u = HikerUrl.clearTag(it.url.trim());
+            if (isDirectPlayPayload(u) || isPlayableUrl(u) || u.startsWith("video://")) return u;
+        }
+        return "";
+    }
+
+    /**
+     * 通用：工具型规则的详情页只渲染一组 putMyVar + refreshPage 状态/站点按钮（如磁力搜索站点选择），
+     * 没有直接可播条目。逐个应用按钮状态并重绘同一详情脚本，取首个产出真实内容项的状态作为当前结果，
+     * 使用户无需在 TVBox 单页模型下手动点无播放动作的按钮。
+     */
+    private List<HikerItem> resolveInteractiveStateButtons(List<HikerItem> items, String paramsJson,
+            String detailCode, String detailRunUrl, String detailInput, int detailMode) {
+        if (items == null || items.isEmpty() || detailMode <= 0 || detailCode.isEmpty()) return null;
+        if (selectDetailPlayItems(items, "").size() >= 1 || !pageNavEpisodeItems(items).isEmpty()) return null;
+        List<String[]> candidates = new ArrayList<String[]>();
+        Map<String, Integer> keyCount = new LinkedHashMap<String, Integer>();
+        for (HikerItem it : items) {
+            if (it == null || it.url == null) continue;
+            String ct = lower(it.colType);
+            if (!ct.equals("scroll_button") && !ct.equals("flex_button") && !ct.startsWith("icon_")) continue;
+            String[] p = parseUiButtonAction(uiActionFromUrl(it.url));
+            if (p == null || p[2].isEmpty()) continue;
+            Integer n = keyCount.get(p[0]);
+            keyCount.put(p[0], n == null ? 1 : n + 1);
+            candidates.add(new String[]{p[0], p[1], p[2]});
+        }
+        if (candidates.size() < 2) return null;
+        String mainKey = "";
+        int best = 1;
+        for (Map.Entry<String, Integer> e : keyCount.entrySet()) {
+            if (e.getValue() >= best) { best = e.getValue(); mainKey = e.getKey(); }
+        }
+        if (mainKey.isEmpty() || best < 2) return null;
+        Map<String, String> saved = saveUiVars("");
+        boolean hit = false;
+        int probes = 0;
+        long t0 = System.currentTimeMillis();
+        HikerHttp.setProbeTimeoutMs(2500);
+        try {
+            for (String[] c : candidates) {
+                if (!c[0].equals(mainKey)) continue;
+                if (++probes > 4 || System.currentTimeMillis() - t0 > 10000) break;
+                restoreUiVars(saved);
+                try {
+                    runJsRule(c[2], detailRunUrl, "home", 1, "", "", "", paramsJson, "", 3000);
+                    List<HikerItem> rendered = rerenderDetailItems(detailMode, detailCode,
+                        detailRunUrl, detailInput, paramsJson);
+                    if (rendered != null && selectDetailPlayItems(rendered, "").size() >= 1) {
+                        hit = true;
+                        return rendered;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return null;
+        } finally {
+            HikerHttp.setProbeTimeoutMs(null);
+            if (!hit) restoreUiVars(saved);
+        }
+    }
+
+    private List<HikerItem> rerenderDetailItems(int mode, String code, String runUrl,
+            String input, String paramsJson) {
+        if (mode == 1 || mode == 2) {
+            return runJsRule(code, runUrl, "home", 1, "", "", "", paramsJson,
+                mode == 1 ? input : "", 3500);
+        }
+        if (mode == 3) return runPageRule(code, runUrl, paramsJson, 1, 3500);
+        if (mode == 4) return runDetailRule(code, runUrl, paramsJson);
+        return new ArrayList<HikerItem>();
     }
 
     /**
@@ -1721,6 +1883,18 @@ public class HikerRule extends Spider {
         }
         if (url.isEmpty() || url.startsWith("hiker://empty")) return errorPlay("播放解析失败：未获取到直链");
         if (url.startsWith("toast://")) return errorPlay(HikerProtocol.payload(url));
+        // 工具型规则（磁力搜索/口令提取等）以 copy:// 或 magnet:/thunder:/ed2k: 输出可复制内容。
+        // 归一化到协议载荷并标记 copy=true，由应用侧弹「复制链接」交由下载工具，绝不喂给播放器。
+        if (url.startsWith("copy://") || isCopyableLink(url)) {
+            String payload = url.startsWith("copy://") ? HikerProtocol.payload(url) : url;
+            if (payload.isEmpty()) return errorPlay("复制内容为空");
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("parse", 0);
+            out.put("url", payload);
+            out.put("header", new LinkedHashMap<String, String>());
+            out.put("copy", true);
+            return GSON.toJson(out);
+        }
         if (!isPlayableUrl(url)) {
             return errorPlay("播放解析结果不是可播放地址：" + url.substring(0, Math.min(40, url.length())));
         }
@@ -2354,12 +2528,17 @@ public class HikerRule extends Spider {
             String ct = lower(it.colType);
             String u = it.url == null ? "" : it.url.trim();
             if (u.isEmpty() || "hiker://empty".equals(HikerUrl.clearTag(u))) continue;
+            // 纯说明文本行（如 "BTSOW · 17 on this page"）即使带网页链接也不是选集
+            if ((ct.startsWith("text_") || ct.equals("rich_text") || ct.startsWith("blank"))
+                && (u.startsWith("http://") || u.startsWith("https://"))
+                && !u.contains("@rule=") && !u.contains("@lazyRule=")
+                && !isDirectPlayPayload(u)) continue;
             if (isUiControlItem(ct, it.title, u)) continue;
             if (ct.contains("vertical_pic_blur") || ct.contains("detail_header")
                 || ct.equals("avatar") || ct.startsWith("line")
                 || u.equals(baseId) || u.startsWith(baseId + "#")) continue;
             if (u.contains("@lazyRule=") || u.contains("@rule=")
-                || HikerUrl.isVideoOrMusic(u)
+                || HikerUrl.isVideoOrMusic(u) || isCopyableLink(u)
                 || u.trim().startsWith("{")
                 || HikerProtocol.HTTP.equals(HikerProtocol.classify(u))) {
                 playCandidates.add(it);
@@ -2632,7 +2811,16 @@ public class HikerRule extends Spider {
         String s = HikerUrl.clearTag(u.trim());
         if (s.startsWith("{") && s.contains("\"urls\"")) return true;
         if (s.startsWith("video://") || s.startsWith("kdsvod://") || s.startsWith("htmlplay://")) return true;
+        if (isCopyableLink(s)) return true;
         return HikerUrl.isVideoOrMusic(s);
+    }
+
+    /** 工具型规则产出的可复制链接/口令（copy:// 与常见下载协议），不是 UI 控件也不是媒体直链 */
+    private static boolean isCopyableLink(String u) {
+        if (u == null) return false;
+        String s = u.trim().toLowerCase(Locale.ROOT);
+        return s.startsWith("copy://") || s.startsWith("magnet:")
+            || s.startsWith("thunder:") || s.startsWith("ed2k:");
     }
 
     private static boolean isUiControlItem(String ct, String title, String url) {

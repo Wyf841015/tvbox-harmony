@@ -59,6 +59,13 @@ public final class HikerHttp {
     public static final int MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
     public static final int DEFAULT_TIMEOUT_MS = 10000;
     public static final int MAX_TIMEOUT_MS = 60000;
+    /** 详情页状态按钮探测等短预算场景的线程级 HTTP 超时上限（null 表示不限制） */
+    private static final ThreadLocal<Integer> PROBE_TIMEOUT_MS = new ThreadLocal<Integer>();
+
+    public static void setProbeTimeoutMs(Integer ms) {
+        if (ms == null) PROBE_TIMEOUT_MS.remove();
+        else PROBE_TIMEOUT_MS.set(ms);
+    }
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
@@ -411,6 +418,8 @@ public final class HikerHttp {
         boolean toHex = boolOpt(op, "toHex", false);
         boolean rejectCoding = boolOpt(op, "rejectCoding", false);
         int timeout = intOpt(op, "timeout", DEFAULT_TIMEOUT_MS);
+        Integer probeCap = PROBE_TIMEOUT_MS.get();
+        if (probeCap != null) timeout = Math.min(timeout, probeCap);
         if (timeout <= 0) timeout = DEFAULT_TIMEOUT_MS;
         if (timeout > MAX_TIMEOUT_MS) timeout = MAX_TIMEOUT_MS;
 

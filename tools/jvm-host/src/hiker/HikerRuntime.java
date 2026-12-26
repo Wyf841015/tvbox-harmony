@@ -982,6 +982,9 @@ public class HikerRuntime {
         String pageNum = page == null ? "" : page.trim();
         head.append("var MY_PAGE = ").append(pageNum.matches("\\d+") ? pageNum : HikerJs.jsString(page)).append(";\n");
         head.append(HikerJs.jsVar("MY_KEYWORD", keyword));
+        // 海阔官方搜索关键词变量 KEY：不少规则在 searchFind / 子页脚本里直接读 KEY，
+        // 与 MY_KEYWORD 同值注入，保证全局搜索与规则内页脚本都能拿到关键词。
+        head.append(HikerJs.jsVar("KEY", keyword));
         head.append(HikerJs.jsVar("MY_CLASS_NAME", className));
         head.append(HikerJs.jsVar("MY_CLASS_URL", classUrl));
         head.append(HikerJs.jsVar("MY_YEAR_NAME", ""));

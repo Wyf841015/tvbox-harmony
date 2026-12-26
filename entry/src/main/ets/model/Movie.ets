@@ -110,6 +110,8 @@ export interface PlayInfo {
   header: Map<string, string>;
   parse: number;
   jx: number;
+  /** 规则返回的是需要复制到下载工具的内容（如磁力链接），而非可直接播放的媒体地址 */
+  copy?: boolean;
 }
 
 /** 首页聚合结果 */

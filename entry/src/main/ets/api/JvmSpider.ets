@@ -663,8 +663,12 @@ export class JvmSpider extends Spider {
       const jx: number = parsed['jx'] !== undefined ? Number(parsed['jx']) : 0;
       // 注册本源 jar，供本地代理服务找到 ProxyOrigin；并转换 proxy:// → http://
       if (this.jarPath.length > 0) registerProxyJar(this.siteKey, this.jarPath);
-      const playableUrl: string = toLocalProxyUrl(url, this.siteKey);
-      return { url: playableUrl, header: headers, parse: parse, jx: jx };
+      // 工具型规则（如磁力搜索）以 copy=true 标记可直接复制的链接/口令，
+      // 不做本地代理转换，也不应被当作媒体直链交给播放器。
+      const isCopyPayload: boolean = parsed['copy'] === true
+        || /^(magnet:|thunder:|ed2k:)/i.test(url);
+      const playableUrl: string = isCopyPayload ? url : toLocalProxyUrl(url, this.siteKey);
+      return { url: playableUrl, header: headers, parse: parse, jx: jx, copy: isCopyPayload };
     } catch (e) {
       if (isHikerRulePlayId(id)) throw new Error(formatError(e as Object));
       return super.playerContent(flag, id);

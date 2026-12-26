@@ -671,7 +671,7 @@ export class SourceViewModel {
       // 统一播放地址规范化：部分源（如「快映|4K / 夸克原画」）返回 base64 JSON 网盘令牌而非直链，
       // 必须在离开 spider 层前换成真实 HTTP(S) 直链，否则 mpv 会把它当本地文件名报 Filename too long；
       // 同样拦截超过 MAX_PLAYBACK_URL_LEN 的伪直链，避免 AVPlayer / 本地代理 / 投屏被污染。
-      if (info !== null && info.url.length > 0 && isUnsafePlaybackUrl(info.url)) {
+      if (info !== null && info.url.length > 0 && !info.copy && isUnsafePlaybackUrl(info.url)) {
         const resolved = await resolvePlaybackUrl(info.url, info.header);
         info.url = resolved.url;
         info.header = resolved.headers;

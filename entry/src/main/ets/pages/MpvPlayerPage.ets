@@ -3,6 +3,7 @@
  * 控件布局对齐 AVPlayer：播放/暂停、从头/恢复、选集、上一集/下一集、倍速、比例、进度。
  */
 import { router, promptAction, PiPWindow, display, window } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { AVCastPicker } from '@kit.AVSessionKit';
 import { AVCastPickerState } from '@ohos.multimedia.avCastPickerParam';
 import { audio } from '@kit.AudioKit';
@@ -437,6 +438,32 @@ struct MpvPlayerPage {
     this.applyKeepScreenOn(false);
   }
 
+  /** 工具型规则（磁力搜索等）返回复制载荷：不交给 mpv，弹窗提供一键复制 */
+  private showCopyPayloadDialog(payload: string): void {
+    const message: string = '该源返回的是磁力链接或分享口令，无法直接播放；请复制到下载工具打开。';
+    this.showError(message);
+    this.buffering = false;
+    this.showBufferOverlay = false;
+    promptAction.showDialog({
+      title: '无法直接播放',
+      message: message,
+      buttons: [
+        { text: '取消', color: $r('app.color.font_secondary') },
+        { text: '复制链接', color: $r('app.color.font_on_brand') }
+      ]
+    }).then((r): void => {
+      if (r.index === 1) {
+        try {
+          const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload);
+          pasteboard.getSystemPasteboard().setDataSync(data);
+          promptAction.showToast({ message: '磁力链接已复制' });
+        } catch (_e) {
+          promptAction.showToast({ message: '复制失败' });
+        }
+      }
+    }).catch((): void => {});
+  }
+
   private setupEventSink(): void {
     const sink: MpvEventSink = new MpvEventSink();
     sink.onPlaying = (value: boolean): void => {
@@ -748,6 +775,8 @@ struct MpvPlayerPage {
       this.playing = true;
       let playUrl: string = this.url;
       let playHeaders: Map<string, string> = this.headers;
+      /** 工具型规则（如磁力搜索）返回的复制载荷，mpv 无法播放，需转交剪贴板 */
+      let copyPayload: boolean = false;
       const parseStartAt: number = Date.now();
       hilog.info(0x0001, 'MpvPlayerPage', 'mpv parse gate: resolved=%{public}s sourceKey=%{public}s flag=%{public}s urlLen=%{public}d head=%{public}s tail=%{public}s',
         String(p.resolved), this.sourceKey, this.flag, this.url.length,
@@ -773,6 +802,7 @@ struct MpvPlayerPage {
             playUrl = info.url;
             playHeaders = new Map<string, string>();
             info.header.forEach((v: string, k: string): void => { playHeaders.set(k, v); });
+            copyPayload = info.copy === true || /^(magnet:|thunder:|ed2k:)/i.test(playUrl.trim());
           } else {
             hilog.warn(0x0001, 'MpvPlayerPage', 'mpv parse result empty: infoNull=%{public}s', String(info === null));
           }
@@ -786,6 +816,12 @@ struct MpvPlayerPage {
         }
       }
       if (seq !== this.playRequestSeq || this.disposed) { return; }
+      // 磁力链/电驴链或规则显式标记的复制内容：AVPlayer/mpv 均无法直接打开，
+      // 明确告知用户并提供一键复制，避免只报「本地文件不存在」或 CONTAINER_ERR。
+      if (copyPayload || /^(magnet:|thunder:|ed2k:)/i.test(playUrl.trim())) {
+        this.showCopyPayloadDialog(playUrl.trim());
+        return;
+      }
       // 最终防线：解析后仍为海阔伪规则 ID 时不要交给 mpv 当文件名打开
       if (playUrl.startsWith('@lazyRule=') || playUrl.startsWith('@rule=') ||
           playUrl.startsWith('hiker://') || playUrl.startsWith('.js:') || playUrl.startsWith('js:')) {
