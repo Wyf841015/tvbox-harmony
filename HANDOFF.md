@@ -5,6 +5,8 @@
 >
 > 专题计划：**海阔视界（HikerView）全量规则解析接入** 见 `docs/HIKER-FULL-PORT-PLAN-2026-12-24.md`（2026-12-24 起，按 A/B/C/D 四类工作包分工；当前仅文档，未改代码）。
 >
+> 专题计划：**Cookie 持久化与夸克失效修复** 见 `docs/COOKIE-RELIABILITY-FIX-PLAN-2026-12-29.md`（2026-12-29，给编码 Agent 的工作包；当前仅方案，未改业务代码）。
+>
 > ⚠️ `HANDOFF-STATE.md` / `HANDOFF-VERIFY.md` 是 **v0.8.0 时代的旧文档**（Linux 路径 `/vol3/...`、旧 SHA、旧版本号），
 > 已归档，**不要照它执行**。以本文件为准。
 
