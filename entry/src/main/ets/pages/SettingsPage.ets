@@ -4541,11 +4541,14 @@ struct SettingsPage {
   }
 
   // 统一页面转场：淡入淡出替代系统默认滑动，消除大屏切换跳切感
+  // HarmonyOS 7 标准页面转场：新页淡入并轻微上移，返回时加速淡出
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.None, duration: 150, curve: Curve.EaseOut })
+    PageTransitionEnter({ type: RouteType.None, duration: 300, curve: Curve.FastOutSlowIn })
       .opacity(0)
-    PageTransitionExit({ type: RouteType.None, duration: 120, curve: Curve.EaseIn })
+      .translate({ y: 16 })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
       .opacity(0)
+      .translate({ y: -8 })
   }
 
   build() {

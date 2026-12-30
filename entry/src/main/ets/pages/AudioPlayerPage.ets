@@ -975,6 +975,14 @@ struct AudioPlayerPage {
     }
   }
 
+  // HarmonyOS 7 全屏媒体页转场：只做淡入淡出，避免位移触发 Surface 重排
+  pageTransition() {
+    PageTransitionEnter({ type: RouteType.None, duration: 260, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+  }
+
   build() {
     Stack() {
       Column() {

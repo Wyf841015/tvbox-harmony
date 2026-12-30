@@ -402,6 +402,16 @@ struct PythonTestPage {
     this.stage = '7/7 完成';
   }
 
+  // HarmonyOS 7 标准页面转场：新页淡入并轻微上移，返回时加速淡出
+  pageTransition() {
+    PageTransitionEnter({ type: RouteType.None, duration: 300, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: 16 })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
+      .opacity(0)
+      .translate({ y: -8 })
+  }
+
   build() {
     Column() {
       PageNav({ title: 'Python 运行时 PoC', showBack: true }) {

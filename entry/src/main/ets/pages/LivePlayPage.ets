@@ -2608,10 +2608,11 @@ struct LivePlayPage {
   // ==================== Build ====================
 
   // 统一页面转场：淡入淡出替代系统默认滑动，消除大屏切换跳切感
+  // HarmonyOS 7 全屏媒体页转场：只做淡入淡出，避免位移触发 Surface 重排
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.None, duration: 150, curve: Curve.EaseOut })
+    PageTransitionEnter({ type: RouteType.None, duration: 260, curve: Curve.FastOutSlowIn })
       .opacity(0)
-    PageTransitionExit({ type: RouteType.None, duration: 120, curve: Curve.EaseIn })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
       .opacity(0)
   }
 

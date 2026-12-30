@@ -248,13 +248,14 @@ struct ImageViewerPage {
   }
 
   // 弹窗式转场：淡入 + 轻微放大，返回时淡出缩小
+  // HarmonyOS 7 弹窗式转场：淡入 + 轻微放大，返回时淡出缩小
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.None, duration: 220, curve: Curve.EaseOut })
+    PageTransitionEnter({ type: RouteType.None, duration: 260, curve: Curve.FastOutSlowIn })
       .opacity(0)
-      .scale({ x: 0.92, y: 0.92 })
-    PageTransitionExit({ type: RouteType.None, duration: 180, curve: Curve.EaseIn })
+      .scale({ x: 0.94, y: 0.94 })
+    PageTransitionExit({ type: RouteType.None, duration: 200, curve: Curve.FastOutSlowIn })
       .opacity(0)
-      .scale({ x: 0.92, y: 0.92 })
+      .scale({ x: 0.94, y: 0.94 })
   }
 
   build() {
