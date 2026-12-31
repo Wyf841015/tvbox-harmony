@@ -462,6 +462,7 @@ struct IJKPlayerPage {
     this.applyKeepScreenOn(this.playing);
     this.castHelper.ensure(this.getUIContext().getHostContext() as common.UIAbilityContext).catch((): void => {});
     this.updateCastMetadata();
+    this.refreshIjkPiPForForeground();
   }
 
   aboutToDisappear(): void {
@@ -2027,6 +2028,18 @@ struct IJKPlayerPage {
     AppStorage.setOrCreate<boolean>('floatPipActive', false);
   }
 
+  /** 回到播放页前台时重建 PiP 控制器：部分机型还原小窗后不回调 ABOUT_TO_RESTORE/STOPPED，
+   *  旧控制器残留会让 setAutoStartEnabled 失效，表现为只能进入一次 PiP。 */
+  private refreshIjkPiPForForeground(): void {
+    if (this.disposed || !this.playing || isListenVideoEnabled()
+      || !PiPWindow.isPiPEnabled()
+      || !PreferencesUtil.getBoolSync('float_play_enabled', true)) {
+      return;
+    }
+    this.stopIjkPiP();
+    this.scheduleTimer((): void => { this.ensureIjkPiP(); }, 250);
+  }
+
   private toggleScreenLock(): void {
     this.screenLocked = !this.screenLocked;
     if (this.screenLocked) { this.showControls = false; }
@@ -2223,6 +2236,9 @@ struct IJKPlayerPage {
 
   private cycleScale(): void {
     this.scaleMode = (this.scaleMode + 1) % this.scaleNames.length;
+    hilog.info(DOMAIN, TAG, 'scale mode=%{public}s box=%{public}dx%{public}d scale=%{public}s x %{public}s',
+      this.scaleNames[this.scaleMode], this.videoBoxW(), this.videoBoxH(),
+      this.visualScaleX().toFixed(3), this.visualScaleY().toFixed(3));
     promptAction.showToast({ message: '画面比例：' + this.scaleNames[this.scaleMode] });
   }
 
@@ -2235,18 +2251,47 @@ struct IJKPlayerPage {
     return this.videoWidth / this.videoHeight;
   }
 
+  /** XComponent 基准尺寸恒为视频真实比例（等比适配），三档比例通过 ArkUI scale 变换实现：
+   *  @ohos/ijkplayer 无拉伸/裁剪选项，渲染器固定按 native window 等比适配，仅改 XComponent 宽高无效。 */
   private videoBoxW(): number {
-    if (this.scaleMode === 1 || this.scaleMode === 2) { return this.containerW; }
-    return this.containerW;
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (cw <= 0 || ch <= 0) { return 0; }
+    const ar: number = this.videoAspect();
+    const cr: number = cw / ch;
+    return ar > cr ? cw : ch * ar;
   }
 
   private videoBoxH(): number {
-    if (this.containerH <= 0 || this.containerW <= 0) { return this.containerH; }
-    const aspect: number = this.videoAspect();
-    if (this.scaleMode === 1) { return this.containerH; }
-    const fitH: number = this.containerW / aspect;
-    const h: number = this.scaleMode === 2 ? Math.max(this.containerH, fitH) : Math.min(this.containerH, fitH);
-    return h > 0 ? h : this.containerH;
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (cw <= 0 || ch <= 0) { return 0; }
+    const ar: number = this.videoAspect();
+    const cr: number = cw / ch;
+    const h: number = ar > cr ? cw / ar : ch;
+    return h > 0 ? h : ch;
+  }
+
+  private visualScaleX(): number {
+    const bw: number = this.videoBoxW();
+    const bh: number = this.videoBoxH();
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (bw <= 0 || bh <= 0 || cw <= 0 || ch <= 0) { return 1; }
+    if (this.scaleMode === 1) { return cw / bw; }
+    if (this.scaleMode === 2) { return Math.max(cw / bw, ch / bh); }
+    return 1;
+  }
+
+  private visualScaleY(): number {
+    const bw: number = this.videoBoxW();
+    const bh: number = this.videoBoxH();
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (bw <= 0 || bh <= 0 || cw <= 0 || ch <= 0) { return 1; }
+    if (this.scaleMode === 1) { return ch / bh; }
+    if (this.scaleMode === 2) { return Math.max(cw / bw, ch / bh); }
+    return 1;
   }
 
   private topBarTitle(): string {
@@ -2473,6 +2518,7 @@ struct IJKPlayerPage {
               .onDestroy((): void => { this.contextObj = null; })
               .width(this.videoBoxW() > 0 ? this.videoBoxW() : '100%')
               .height(this.videoBoxH() > 0 ? this.videoBoxH() : '100%')
+              .scale({ x: this.visualScaleX(), y: this.visualScaleY(), centerX: '50%', centerY: '50%' })
               .backgroundColor(Color.Black)
 
             if (this.danmakuEnabled && this.danmakuItems.length > 0) {
