@@ -38,11 +38,22 @@ import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 import { MpvPlayerEventHub, MpvEventSink, MpvVideoParams } from '../utils/MpvEventHub';
 import { Media, Player } from '@mpv-ohos/mpv-arkts';
 import { PiPStopWatcher } from '../utils/PiPStopWatcher';
-import { getPreferredEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { getPreferredEngine, ENGINE_AV, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
+import { PlayerEngineSwitch } from '../components/PlayerEngineSwitch';
+import { IjkMediaPlayer, OnPreparedListener, OnVideoSizeChangedListener,
+  OnBufferingUpdateListener, OnInfoListener, OnErrorListener, OnCompletionListener } from '@ohos/ijkplayer';
 import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 const PREF_KEY_LIVE_URL: string = 'live_url';
 const PREF_KEY_LIVE_GROUP_INDEX: string = 'live_group_index';
+/** 直播页支持的三内核（mpv / 系统 AVPlayer / ijk） */
+const LIVE_ENGINE_OPTIONS: string[] = [ENGINE_MPV, ENGINE_AV, ENGINE_IJK];
+const LIVE_IJK_SURFACE_ID: string = 'live_ijk_surface';
+const LIVE_IJK_CAT_FORMAT: string = IjkMediaPlayer.OPT_CATEGORY_FORMAT;
+const LIVE_IJK_CAT_PLAYER: string = IjkMediaPlayer.OPT_CATEGORY_PLAYER;
+const LIVE_IJK_INFO_VIDEO_RENDERING_START: number = 3;
+const LIVE_IJK_INFO_BUFFERING_START: number = 701;
+const LIVE_IJK_INFO_BUFFERING_END: number = 702;
 const PREF_KEY_LIVE_CHANNEL_INDEX: string = 'live_channel_index';
 // 记录上次保存频道位置对应的直播源；若换源则频道位置作废
 const PREF_KEY_LIVE_LAST_URL_FOR_INDEX: string = 'live_last_url_for_index';
@@ -157,6 +168,9 @@ struct LivePlayPage {
   @State orientationLocked: boolean = false;
   /** 实际窗口是否横屏（width > height）；布局分支以实际窗口方向为准，系统自动旋转也能正确切换 */
   @State @Watch('onWindowLandscapeChange') windowLandscape: boolean = false;
+  /** 实际窗口宽高（vp）：用于横竖屏切换时给常驻视频 Surface 计算几何位置，避免 XComponent 卸载重建 */
+  @State private windowWidthVp: number = 0;
+  @State private windowHeightVp: number = 0;
   /** 频道 EPG 缓存：key=频道名，value=当日节目表 */
   @State epgLists: Map<string, EpgInfo[]> = new Map<string, EpgInfo[]>();
   private epgToken: number = 0;
@@ -193,11 +207,21 @@ struct LivePlayPage {
   private gestureStartVolume: number = 0;
   private gestureHudTimer: number = -1;
   private surfaceTimerId: number = -1;
+  /** 直播页当前播放内核（驱动 XComponent 在 mpv/AV 与 ijk 之间重建） */
+  @State private liveEngine: string = ENGINE_MPV;
   /** 是否使用 mpv 内核（跟随系统默认播放器设置） */
-  private useMpv: boolean = false;
+  @State private useMpv: boolean = false;
+  /** 是否使用 ijk 内核（直播页内嵌 @ohos/ijkplayer） */
+  @State private useIjk: boolean = false;
   private mpvPlayer: Player = MpvPlayerHolder.ensure();
   private mpvSink: MpvEventSink | null = null;
   private mpvSurfaceAttached: boolean = false;
+  private ijkPlayer: IjkMediaPlayer = new IjkMediaPlayer();
+  private ijkContextObj: Object | null = null;
+  private ijkNativeSetupDone: boolean = false;
+  /** ijk surface 加载/销毁代次计数：避免旧的 onDestroy 晚到时误释放新实例 */
+  private ijkSurfaceLoadSeq: number = 0;
+  private ijkSurfaceDestroySeq: number = 0;
   @State private channelWindowStart: number = 0;
   @State private channelWindowEnd: number = 40;
   private groupDS: ArrayDataSource<LiveChannelGroup> =
@@ -223,8 +247,8 @@ struct LivePlayPage {
   }
 
   onWindowLandscapeChange(): void {
-    this.containerW = 0;
-    this.containerH = 0;
+    // 常驻视频 Surface 的 containerW/H 由其自身 onAreaChange 更新；
+    // 这里不再清零，避免旋转瞬间 XComponent 被缩成 0 尺寸导致画面闪烁。
     this.syncSystemBarsWithOrientation();
     if (!this.windowLandscape) {
       // 回到竖屏：清理横屏悬浮控制层的自动隐藏定时器，补加载当前分组 EPG
@@ -242,6 +266,17 @@ struct LivePlayPage {
       this.loadGroupEpg(this.browsingGroupIndex);
       this.loadCurrentChannelEpg();
     }
+  }
+
+  /** 竖屏视频区顶部偏移：与 portraitTopBar 高度（56 + topSafe）严格一致 */
+  private portraitVideoTop(): number {
+    return 56 + this.topSafe;
+  }
+
+  /** 竖屏视频区高度：与 portraitVideoArea 的 aspectRatio(16/9) 一致 */
+  private portraitVideoHeight(): number {
+    if (this.windowWidthVp > 0) { return this.windowWidthVp * 9 / 16; }
+    return this.containerH > 0 ? this.containerH : 210;
   }
 
   onHistoryChange(): void {
@@ -300,12 +335,15 @@ struct LivePlayPage {
     // 直播频道 URL 在 initLive 之后才确定，此处先按统一路由偏好初始化内核（默认 mpv）
     const livePreferred: string = getPreferredEngine();
     this.useMpv = livePreferred.length === 0 || livePreferred === ENGINE_MPV;
+    this.useIjk = livePreferred === ENGINE_IJK;
+    this.liveEngine = this.useMpv ? ENGINE_MPV : (this.useIjk ? ENGINE_IJK : ENGINE_AV);
     if (this.useMpv) {
       // mpv 内核：绑定事件 hub，不创建 AVPlayer
       this.initMpvEvents();
-    } else {
+    } else if (!this.useIjk) {
       this.initAVPlayer();
     }
+    // ijk 内核的 XComponent 在 onLoad 回调拿到 context 后自行起播
     this.castHelper.ensure(this.getUIContext().getHostContext() as common.UIAbilityContext).then((): void => { this.updateCastMetadata(); });
     this.initLive();
     this.prepareOrientationAndBars();
@@ -410,6 +448,8 @@ struct LivePlayPage {
       const win = await window.getLastWindow(ctx);
       const rect: window.Rect = win.getWindowProperties().windowRect;
       if (rect.width > 0 && rect.height > 0) {
+        this.windowWidthVp = px2vp(rect.width);
+        this.windowHeightVp = px2vp(rect.height);
         this.windowLandscape = rect.width > rect.height;
       }
     } catch (_e) {}
@@ -467,12 +507,16 @@ struct LivePlayPage {
       win.on('avoidAreaChange', this.avoidCb);
       this.winSizeCb = (size: window.Size): void => {
         if (size.width > 0 && size.height > 0) {
+          this.windowWidthVp = px2vp(size.width);
+          this.windowHeightVp = px2vp(size.height);
           this.windowLandscape = size.width > size.height;
         }
       };
       win.on('windowSizeChange', this.winSizeCb);
       const rect: window.Rect = win.getWindowProperties().windowRect;
       if (rect.width > 0 && rect.height > 0) {
+        this.windowWidthVp = px2vp(rect.width);
+        this.windowHeightVp = px2vp(rect.height);
         this.windowLandscape = rect.width > rect.height;
       }
     } catch (_e) {}
@@ -483,13 +527,7 @@ struct LivePlayPage {
     this.epgToken++;
     this.stopLivePiP();
     this.pipStopWatcher.stop();
-    const oldPip: PiPWindow.PiPController | null = this.pipController;
-    this.pipController = null;
-    this.pipInited = false;
-    if (oldPip !== null) {
-      try { oldPip.setAutoStartEnabled(false); } catch (_e) {}
-      try { oldPip.off('stateChange'); oldPip.off('controlEvent'); } catch (_e) {}
-    }
+    this.resetLivePiP();
     // 亮度必须复位：手势把窗口亮度改成了具体值，不还原的话
     // 返回首页/设置页仍是那个暗度，用户观感就是"应用永久变暗"。
     if (this.brightTouched && this.brightWin) {
@@ -524,6 +562,7 @@ struct LivePlayPage {
     if (this.pendingClickTimerId !== -1) { clearTimeout(this.pendingClickTimerId); this.pendingClickTimerId = -1; }
     if (this.useMpv && this.mpvSink) { MpvPlayerEventHub.clearSink(this.mpvSink); this.mpvSink = null; }
     this.releaseAVPlayer();
+    this.releaseIjkPlayer();
     AVPlayerAudit.logSnapshot();
     if (!this.castHelper.isCasting) {
       this.castHelper.release();
@@ -541,12 +580,13 @@ struct LivePlayPage {
       hilog.info(DOMAIN, TAG, 'onPageHide: keep player alive for PiP');
       return;
     }
-    if (this.avPlayer || this.useMpv) {
+    if (this.avPlayer || this.useMpv || this.useIjk) {
       if (this.reloadTimerId !== -1) { clearTimeout(this.reloadTimerId); this.reloadTimerId = -1; }
       if (this.netTimerId !== -1) { clearInterval(this.netTimerId); this.netTimerId = -1; }
       this.hasStartedPlaying = false;
       this.loading = false;
       this.releaseAVPlayer();
+      this.releaseIjkPlayer();
       if (!this.castHelper.isCasting) {
         this.castHelper.release();
       }
@@ -566,6 +606,8 @@ struct LivePlayPage {
       if (this.useMpv) {
         this.initMpvEvents();
         this.startMpvPlayback();
+      } else if (this.useIjk) {
+        this.startIjkPlayback();
       } else {
         this.initAVPlayer().then((): void => {
           this.startPlayback();
@@ -649,7 +691,7 @@ struct LivePlayPage {
   async initAVPlayer(): Promise<void> {
     try {
       const created: media.AVPlayer = await AVPlayerAudit.create('LivePlayPage');
-      if (this.disposed || this.useMpv) {
+      if (this.disposed || this.useMpv || this.useIjk) {
         await AVPlayerAudit.release('LivePlayPage-stale', created);
         return;
       }
@@ -675,10 +717,166 @@ struct LivePlayPage {
       if (this.mpvSink) { MpvPlayerEventHub.clearSink(this.mpvSink); }
       return;
     }
+    if (this.useIjk) {
+      this.releaseIjkPlayer();
+      return;
+    }
     if (this.avPlayer) {
       const p: media.AVPlayer = this.avPlayer;
       this.avPlayer = null;
       AVPlayerAudit.release('LivePlayPage', p).catch((_e: Object): void => {});
+    }
+  }
+
+  /** 释放 ijk native 实例；与点播 ijk 页一致，须同步 release 避免全局 SURFACE_ID 竞争 */
+  private releaseIjkPlayer(): void {
+    if (!this.ijkNativeSetupDone) { return; }
+    this.ijkNativeSetupDone = false;
+    try { this.ijkPlayer.stop(); } catch (_e) {}
+    try { this.ijkPlayer.release(); } catch (_e) {}
+    hilog.info(DOMAIN, TAG, 'live ijk native released id=%{public}s', LIVE_IJK_SURFACE_ID);
+  }
+
+  /** 确保 ijk native 实例存在；XComponent onLoad 或 reset 后需重新 setup */
+  private ensureIjkNativeSetup(): void {
+    if (this.ijkNativeSetupDone || this.ijkContextObj === null) { return; }
+    this.ijkPlayer.setContext(this.ijkContextObj, LIVE_IJK_SURFACE_ID);
+    this.ijkPlayer.native_setup();
+    this.ijkNativeSetupDone = true;
+    hilog.info(DOMAIN, TAG, 'live ijk native setup id=%{public}s', LIVE_IJK_SURFACE_ID);
+  }
+
+  /** 直播 ijk XComponent 加载完成：先同步释放旧 native 实例，再绑定新 context 并起播当前频道 */
+  private onIjkSurfaceLoad(context: Object): void {
+    // 横竖屏切换会重建 XComponent，但 SURFACE_ID 不变；@ohos/ijkplayer native 层以该 id
+    // 作为全局 map 的 key，必须先释放旧实例再 native_setup，否则新 surface 绑定失败（有声音无画面/卡缓存）
+    this.releaseIjkPlayer();
+    this.ijkSurfaceLoadSeq += 1;
+    hilog.info(DOMAIN, TAG, 'live ijk surface load id=%{public}s seq=%{public}d',
+      LIVE_IJK_SURFACE_ID, this.ijkSurfaceLoadSeq);
+    this.ijkContextObj = context;
+    this.ijkNativeSetupDone = false;
+    if (this.useIjk && this.playUrl.length > 0 && !this.disposed) {
+      this.startIjkPlayback();
+    }
+  }
+
+  /** 直播 ijk XComponent 销毁：仅在销毁代次追上加载代次时释放当前 native 实例 */
+  private onIjkSurfaceDestroy(): void {
+    this.ijkSurfaceDestroySeq += 1;
+    if (this.ijkSurfaceDestroySeq < this.ijkSurfaceLoadSeq) {
+      hilog.info(DOMAIN, TAG, 'live ijk stale surface destroy ignored load=%{public}d destroy=%{public}d',
+        this.ijkSurfaceLoadSeq, this.ijkSurfaceDestroySeq);
+      return;
+    }
+    this.releaseIjkPlayer();
+    this.ijkContextObj = null;
+  }
+
+  /** 直播 ijk 内核起播：直接播放当前频道直链，换台/换线路时重建 native 实例 */
+  private startIjkPlayback(): void {
+    if (this.disposed || !this.useIjk || this.playUrl.length === 0 || this.ijkContextObj === null) { return; }
+    this.resetVideoMetrics();
+    this.preparing = false;
+    this.hasStartedPlaying = false;
+    this.isPlaying = false;
+    this.loading = true;
+    this.clearLoadTimeout();
+    try {
+      // @ohos/ijkplayer 2.0.13 的 reset() 会从 native 全局 map 删除实例；先释放再 setup
+      if (this.ijkNativeSetupDone) {
+        this.ijkNativeSetupDone = false;
+        try { this.ijkPlayer.stop(); } catch (_e) {}
+        try { this.ijkPlayer.reset(); } catch (_e) {}
+      }
+      this.ensureIjkNativeSetup();
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_FORMAT, 'timeout', '10000000');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_FORMAT, 'connect_timeout', '10000000');
+      // 直播源常有无扩展名 m3u8 分片，放开本地/远端分片扩展名白名单
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_FORMAT, 'allowed_extensions', 'ALL');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'start-on-prepared', '0');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'framedrop', '5');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'infbuf', '1');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'mediacodec-all-videos', '1');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'auto-mediacodec', '1');
+      this.ijkPlayer.setOption(LIVE_IJK_CAT_PLAYER, 'overlay-format', '842094158');
+      const ch: LiveChannelItem | null = this.getCurrentChannel();
+      const headers: Map<string, string> = ch ? ch.channelHeader : new Map<string, string>();
+      if (headers.size > 0) {
+        this.ijkPlayer.setDataSourceHeader(headers);
+      }
+      const onPrepared: OnPreparedListener = {
+        onPrepared: (): void => {
+          if (this.disposed || !this.useIjk) { return; }
+          try { this.ijkPlayer.start(); } catch (_e) {
+            hilog.error(DOMAIN, TAG, 'live ijk start failed: %{public}s', String(_e));
+          }
+        }
+      };
+      const onSize: OnVideoSizeChangedListener = {
+        onVideoSizeChanged: (width: number, height: number, sarNum: number, sarDen: number): void => {
+          if (this.disposed || !this.useIjk || width <= 0 || height <= 0) { return; }
+          this.videoWidth = width;
+          this.videoHeight = height;
+          const sn: number = sarNum > 0 ? sarNum : 1;
+          const sd: number = sarDen > 0 ? sarDen : 1;
+          this.videoDisplayAspect = (width * sn) / (height * sd);
+          hilog.info(DOMAIN, TAG, 'live ijk videoSize %{public}dx%{public}d sar=%{public}d/%{public}d',
+            width, height, sarNum, sarDen);
+        }
+      };
+      const onBuffering: OnBufferingUpdateListener = {
+        onBufferingUpdate: (_percent: number): void => {}
+      };
+      const onInfo: OnInfoListener = {
+        onInfo: (what: number, extra: number): void => {
+          if (this.disposed || !this.useIjk) { return; }
+          if (what === LIVE_IJK_INFO_VIDEO_RENDERING_START) {
+            this.isPlaying = true;
+            this.hasStartedPlaying = true;
+            this.hasError = false;
+            this.errorSourceCount = 0;
+            this.loading = false;
+            this.clearLoadTimeout();
+          } else if (what === LIVE_IJK_INFO_BUFFERING_START) {
+            if (this.hasStartedPlaying) { this.loading = true; }
+          } else if (what === LIVE_IJK_INFO_BUFFERING_END) {
+            this.loading = false;
+          }
+          hilog.debug(DOMAIN, TAG, 'live ijk info what=%{public}d extra=%{public}d', what, extra);
+        }
+      };
+      const onCompletion: OnCompletionListener = {
+        onCompletion: (): void => {
+          if (this.disposed || !this.useIjk) { return; }
+          this.playCurrentChannel();
+        }
+      };
+      const onError: OnErrorListener = {
+        onError: (what: number, extra: number): void => {
+          if (this.disposed || !this.useIjk) { return; }
+          hilog.error(DOMAIN, TAG, 'live ijk error what=%{public}d extra=%{public}d', what, extra);
+          this.loading = false;
+          this.isPlaying = false;
+          this.onPlayError();
+        }
+      };
+      this.ijkPlayer.setOnPreparedListener(onPrepared);
+      this.ijkPlayer.setOnVideoSizeChangedListener(onSize);
+      this.ijkPlayer.setOnBufferingUpdateListener(onBuffering);
+      this.ijkPlayer.setOnInfoListener(onInfo);
+      this.ijkPlayer.setOnCompletionListener(onCompletion);
+      this.ijkPlayer.setOnErrorListener(onError);
+      this.ijkPlayer.setMessageListener();
+      this.ijkPlayer.setDataSource(this.playUrl);
+      this.ijkPlayer.prepareAsync();
+      this.startLoadTimeout();
+      this.ensureLivePiP();
+      hilog.info(DOMAIN, TAG, 'live ijk open: %{public}s', this.playUrl);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'live ijk open failed: %{public}s', String(e));
+      this.loading = false;
+      this.onPlayError();
     }
   }
 
@@ -820,6 +1018,10 @@ struct LivePlayPage {
   private bindSurfaceToPlayer(id: string): void {
     if (id.length === 0 || id === this.boundSurfaceId) { return; }
     this.boundSurfaceId = id;
+    if (this.useIjk) {
+      // ijk 通过自身 XComponent onLoad 的 context 绑定 native window，不走 AV/mpv 的 surfaceId 注入
+      return;
+    }
     if (this.useMpv) {
       try {
         this.mpvPlayer.native.attachSurface(id);
@@ -924,6 +1126,10 @@ struct LivePlayPage {
     this.resetVideoMetrics();
     if (this.useMpv) {
       this.startMpvPlayback();
+      return;
+    }
+    if (this.useIjk) {
+      this.startIjkPlayback();
       return;
     }
     const player = this.avPlayer;
@@ -1622,7 +1828,7 @@ struct LivePlayPage {
     }
   }
 
-  /** 统一暂停/恢复：同时兼容 AVPlayer 与 mpv 内核 */
+  /** 统一暂停/恢复：同时兼容 AVPlayer / mpv / ijk 内核 */
   private applyPlayToggle(): void {
     if (this.useMpv) {
       try {
@@ -1631,6 +1837,18 @@ struct LivePlayPage {
           this.isPlaying = false;
         } else {
           this.mpvPlayer.play();
+          this.isPlaying = true;
+        }
+      } catch (_e) {}
+      return;
+    }
+    if (this.useIjk) {
+      try {
+        if (this.isPlaying) {
+          this.ijkPlayer.pause();
+          this.isPlaying = false;
+        } else {
+          this.ijkPlayer.start();
           this.isPlaying = true;
         }
       } catch (_e) {}
@@ -1653,7 +1871,7 @@ struct LivePlayPage {
       this.pendingClickTimerId = -1;
     }
     this.lastDoubleTapTime = Date.now();
-    if (!this.useMpv && !this.avPlayer) return;
+    if (!this.useMpv && !this.useIjk && !this.avPlayer) return;
     this.applyPlayToggle();
     this.showGestureFeedback('', this.isPlaying ? '播放' : '暂停');
   }
@@ -1661,7 +1879,7 @@ struct LivePlayPage {
   togglePlay() {
     // 一次只能打开一个弹框：点击其他按钮时先关闭已开弹框
     this.getUIContext()?.animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.closeOtherPopups(''); });
-    if (!this.useMpv && !this.avPlayer) return;
+    if (!this.useMpv && !this.useIjk && !this.avPlayer) return;
     this.applyPlayToggle();
     this.showControlsAutoHide();
     if (!this.windowLandscape) { this.showPortraitControls(); }
@@ -2033,6 +2251,18 @@ struct LivePlayPage {
     } catch (_e) {}
   }
 
+  /** 内核切换时彻底解绑旧 PiP 控制器，使新内核 XComponent 能重新注册自动 PiP */
+  private resetLivePiP(): void {
+    this.stopLivePiP();
+    const oldPip: PiPWindow.PiPController | null = this.pipController;
+    this.pipController = null;
+    this.pipInited = false;
+    if (oldPip !== null) {
+      try { oldPip.setAutoStartEnabled(false); } catch (_e) {}
+      try { oldPip.off('stateChange'); oldPip.off('controlEvent'); } catch (_e) {}
+    }
+  }
+
   private stopLivePiP(): void {
     this.setLivePiPAutoStart(false);
     const c: PiPWindow.PiPController | null = this.pipController;
@@ -2262,12 +2492,58 @@ struct LivePlayPage {
     this.scaleModeIndex = (this.scaleModeIndex + 1) % LIVE_SCALE_MODES.length;
     this.applyAvScaleType();
     this.applyMpvScaleProps();
-    const layer: LiveSizeResult = this.getVideoLayerSize();
-    hilog.info(DOMAIN, TAG, 'live scale mode=%{public}s useMpv=%{public}s cw=%{public}d ch=%{public}d layer=%{public}sx%{public}s dispAsp=%{public}s',
-      LIVE_SCALE_MODES[this.scaleModeIndex], `${this.useMpv}`, this.containerW, this.containerH,
+    const layer: LiveSizeResult = this.useIjk
+      ? { w: this.ijkVideoBoxW(), h: this.ijkVideoBoxH() }
+      : this.getVideoLayerSize();
+    hilog.info(DOMAIN, TAG, 'live scale mode=%{public}s liveEngine=%{public}s cw=%{public}d ch=%{public}d layer=%{public}sx%{public}s dispAsp=%{public}s',
+      LIVE_SCALE_MODES[this.scaleModeIndex], this.liveEngine, this.containerW, this.containerH,
       `${layer.w}`, `${layer.h}`, `${this.displayAspect()}`);
     promptAction.showToast({ message: '画面比例：' + LIVE_SCALE_MODES[this.scaleModeIndex], duration: 1200 });
     if (this.windowLandscape) { this.showControlsAutoHide(); } else { this.showPortraitControls(); }
+  }
+
+  /** ijk 渲染器固定按 native window 等比适配，XComponent 基准尺寸取视频真实比例，三档比例由 scale 变换实现 */
+  private ijkVideoBoxW(): number {
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (cw <= 0 || ch <= 0) { return 0; }
+    const ar: number = this.displayAspect();
+    if (ar <= 0) { return cw; }
+    const cr: number = cw / ch;
+    return ar > cr ? cw : ch * ar;
+  }
+
+  private ijkVideoBoxH(): number {
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (cw <= 0 || ch <= 0) { return 0; }
+    const ar: number = this.displayAspect();
+    if (ar <= 0) { return ch; }
+    const cr: number = cw / ch;
+    const h: number = ar > cr ? cw / ar : ch;
+    return h > 0 ? h : ch;
+  }
+
+  private ijkVisualScaleX(): number {
+    const bw: number = this.ijkVideoBoxW();
+    const bh: number = this.ijkVideoBoxH();
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (bw <= 0 || bh <= 0 || cw <= 0 || ch <= 0) { return 1; }
+    if (this.scaleModeIndex === 1) { return cw / bw; }
+    if (this.scaleModeIndex === 2) { return Math.max(cw / bw, ch / bh); }
+    return 1;
+  }
+
+  private ijkVisualScaleY(): number {
+    const bw: number = this.ijkVideoBoxW();
+    const bh: number = this.ijkVideoBoxH();
+    const cw: number = this.containerW;
+    const ch: number = this.containerH;
+    if (bw <= 0 || bh <= 0 || cw <= 0 || ch <= 0) { return 1; }
+    if (this.scaleModeIndex === 1) { return ch / bh; }
+    if (this.scaleModeIndex === 2) { return Math.max(cw / bw, ch / bh); }
+    return 1;
   }
 
   private openLiveSettings(): void {
@@ -2341,7 +2617,47 @@ struct LivePlayPage {
   }
 
   getPlayEngineText(): string {
-    return this.useMpv ? 'mpv 内核' : '系统内核';
+    return this.liveEngine;
+  }
+
+  /** 直播页即时切换 mpv / 系统 / ijk 内核：释放旧内核并按当前频道重新起播 */
+  private switchLiveEngine(engine: string): void {
+    if (this.playUrl.length === 0) { return; }
+    const nextMpv: boolean = engine === ENGINE_MPV;
+    const nextIjk: boolean = engine === ENGINE_IJK;
+    if (nextMpv === this.useMpv && nextIjk === this.useIjk) { return; }
+    if (this.useMpv && this.mpvSink) {
+      MpvPlayerEventHub.clearSink(this.mpvSink);
+      this.mpvSink = null;
+    }
+    try { this.mpvPlayer.stop(); } catch (_e) {}
+    this.releaseAVPlayer();
+    this.releaseIjkPlayer();
+    this.ijkContextObj = null;
+    // XComponent 随 liveEngine 重建，PiP 控制器必须一并重建，避免小窗仍绑定旧内核 surface
+    this.resetLivePiP();
+    this.useMpv = nextMpv;
+    this.useIjk = nextIjk;
+    this.liveEngine = engine;
+    this.boundSurfaceId = '';
+    this.surfaceId = '';
+    this.mpvSurfaceAttached = false;
+    this.hasStartedPlaying = false;
+    this.isPlaying = false;
+    this.loading = true;
+    if (nextMpv) {
+      this.initMpvEvents();
+      this.startPlayback();
+    } else if (nextIjk) {
+      // 由新 XComponent.onLoad 回调启动 ijk 起播
+      this.startLoadTimeout();
+    } else {
+      this.initAVPlayer().then((): void => {
+        this.startPlayback();
+      });
+    }
+    this.updateCastMetadata();
+    hilog.info(DOMAIN, TAG, 'switch live engine -> %{public}s url=%{public}s', engine, this.playUrl);
   }
 
   getCurrentLineText(): string {
@@ -2539,11 +2855,30 @@ struct LivePlayPage {
       const path: string = `${dir}/live_${stamp}.png`;
       if (this.useMpv) {
         this.captureMpvScreenshot(path, stamp);
+      } else if (this.useIjk) {
+        this.captureIjkScreenshot(path, stamp);
       } else {
         this.captureAvScreenshot(path, stamp);
       }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'live screenshot failed: %{public}s', String(e));
+      promptAction.showToast({ message: '截图失败', duration: 1200 });
+    }
+  }
+
+  private captureIjkScreenshot(path: string, stamp: string): void {
+    try {
+      this.ijkPlayer.screenshot(path).then((ok: boolean): void => {
+        if (ok) {
+          this.saveLiveScreenshotToGallery(path, '鸿视直播_' + stamp);
+        } else {
+          promptAction.showToast({ message: '截图失败，请稍后重试', duration: 1500 });
+        }
+      }).catch((): void => {
+        promptAction.showToast({ message: '截图失败，请稍后重试', duration: 1500 });
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'ijk live screenshot failed: %{public}s', String(e));
       promptAction.showToast({ message: '截图失败', duration: 1200 });
     }
   }
@@ -2648,7 +2983,8 @@ struct LivePlayPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(Palette.bg(this.isDark))
+      // 视频 Surface 常驻于页面根层，竖屏外壳不能盖住它；顶栏与面板各自有独立底色
+      .backgroundColor(Color.Transparent)
 
       this.liveSheets()
     }
@@ -2717,6 +3053,13 @@ struct LivePlayPage {
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
 
+      PlayerEngineSwitch({
+        current: this.getPlayEngineText(),
+        options: LIVE_ENGINE_OPTIONS,
+        marginLeft: false,
+        onSelect: (engine: string): void => { this.switchLiveEngine(engine); }
+      })
+
       Row() {
         SymbolGlyph($r('sys.symbol.info_circle'))
           .fontSize(22)
@@ -2739,10 +3082,24 @@ struct LivePlayPage {
     .border({ width: { bottom: 0.5 }, color: Palette.border(this.isDark) })
   }
 
+  /** 直播视频 Surface：ijk 使用独立 XComponent（libraryname=ijkplayer_napi），切换内核时自动重建 */
   @Builder
-  portraitVideoArea() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.playUrl.length > 0) {
+  liveSurfaceXComponent() {
+    if (this.playUrl.length > 0) {
+      if (this.liveEngine === ENGINE_IJK) {
+        XComponent({
+          id: LIVE_IJK_SURFACE_ID,
+          type: XComponentType.SURFACE,
+          libraryname: 'ijkplayer_napi',
+          controller: this.xComponentController
+        })
+          .onLoad((context: Object): void => { this.onIjkSurfaceLoad(context); })
+          .onDestroy((): void => { this.onIjkSurfaceDestroy(); })
+          .width(this.ijkVideoBoxW() > 0 ? this.ijkVideoBoxW() : '100%')
+          .height(this.ijkVideoBoxH() > 0 ? this.ijkVideoBoxH() : '100%')
+          .scale({ x: this.ijkVisualScaleX(), y: this.ijkVisualScaleY(), centerX: '50%', centerY: '50%' })
+          .backgroundColor(Color.Black)
+      } else {
         XComponent({
           id: 'live_surface',
           type: XComponentType.SURFACE,
@@ -2770,7 +3127,14 @@ struct LivePlayPage {
             }
           })
       }
+    }
+  }
 
+  @Builder
+  portraitVideoArea() {
+    Stack({ alignContent: Alignment.Center }) {
+      // 视频 XComponent 常驻根层（见 build()），横竖屏切换不卸载重建；
+      // 此处仅保留竖屏视频区范围内的控制层与手势，背景必须透明以免遮住常驻 Surface
       if (this.loading) {
         Column() {
           LoadingProgress()
@@ -2947,15 +3311,10 @@ struct LivePlayPage {
       .hitTestBehavior(HitTestMode.Transparent)
       }
     }
-    .id('live_video_box')
     .width('100%')
     .aspectRatio(16 / 9)
-    .backgroundColor($r('app.color.media_background'))
+    .backgroundColor(Color.Transparent)
     .clip(true)
-    .onAreaChange((_o: Area, n: Area) => {
-      this.containerW = n.width as number;
-      this.containerH = n.height as number;
-    })
     .gesture(
       GestureGroup(GestureMode.Parallel,
         TapGesture({ count: 2 })
@@ -3579,9 +3938,15 @@ struct LivePlayPage {
           .height(44)
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
+          PlayerEngineSwitch({
+            current: this.getPlayEngineText(),
+            options: LIVE_ENGINE_OPTIONS,
+            marginLeft: true,
+            onSelect: (engine: string): void => { this.switchLiveEngine(engine); }
+          })
         }
         .height(48)
-        .padding({ left: 2, right: 2 })
+        .padding({ left: 2, right: 8 })
         .borderRadius(24)
         .backgroundColor($r('app.color.media_overlay'))
         .alignItems(VerticalAlign.Center)
@@ -4092,64 +4457,27 @@ struct LivePlayPage {
   build() {
     Stack() {
       PageNav({ hideTitleBar: true, showBack: false, isDark: this.isDark }) {
-          if (this.windowLandscape) {
         Stack({ alignContent: Alignment.Center }) {
-          // Full-screen video base layer (AVPlayer + XComponent)
+          // 常驻视频 Surface 层：不随 windowLandscape 条件分支卸载，
+          // 从根本上避免横竖屏切换导致 mpv/ijk 的 XComponent 销毁重建后暂停、卡 loading 浮层；
+          // 仅通过几何位置/尺寸切换实现竖屏 16:9 与横屏全屏。
           Stack({ alignContent: Alignment.Center }) {
-            if (this.playUrl.length > 0) {
-              // 视频层：Column 居中 + 裁剪，配合 getVideoLayerSize() 的 cover/fit
-              XComponent({
-                id: 'live_surface',
-                type: XComponentType.SURFACE,
-                controller: this.xComponentController
-              })
-                .onLoad(() => {
-                  try {
-                    const id: string = this.xComponentController.getXComponentSurfaceId();
-                    hilog.info(DOMAIN, TAG, 'XComponent surfaceId: %{public}s', id);
-                    this.surfaceId = id;
-                    this.bindSurfaceToPlayer(id);
-                  } catch (e) {
-                    hilog.error(DOMAIN, TAG, 'getXComponentSurfaceId failed: %{public}s', JSON.stringify(e));
-                  }
-                })
-                .width(this.getVideoLayerSize().w)
-                .height(this.getVideoLayerSize().h)
-                .onAreaChange((_o: Area, n: Area): void => {
-                  const wPx: number = Math.round(vp2px(n.width as number));
-                  const hPx: number = Math.round(vp2px(n.height as number));
-                  if (wPx > 0 && hPx > 0) {
-                    this.liveSurfaceW = wPx;
-                    this.liveSurfaceH = hPx;
-                    this.pushMpvSurfaceSize(wPx, hPx);
-                  }
-                })
-            }
+            this.liveSurfaceXComponent()
           }
           .id('live_video_box')
           .width('100%')
-          .height('100%')
+          .height(this.windowLandscape ? '100%' : this.portraitVideoHeight())
+          .position({ x: 0, y: this.windowLandscape ? 0 : this.portraitVideoTop() })
           .clip(true)
           .backgroundColor($r('app.color.media_background'))
           .onAreaChange((_o: Area, n: Area) => {
             this.containerW = n.width as number;
             this.containerH = n.height as number;
           })
-          .gesture(
-            GestureGroup(GestureMode.Parallel,
-              TapGesture({ count: 2 })
-                .onAction((_e: GestureEvent): void => { this.onLiveDoubleClick(); }),
-              TapGesture({ count: 1 })
-                .onAction((_e: GestureEvent): void => { this.onLiveClick(); }),
-              PanGesture({ direction: PanDirection.Vertical, distance: 8 })
-                .onActionStart((e: GestureEvent): void => { this.onVerticalPanStart(e.fingerList[0]?.localX ?? 0, e.fingerList[0]?.localY ?? -1); })
-                .onActionUpdate((e: GestureEvent): void => { this.onVerticalPanUpdate(e.offsetY); })
-                .onActionEnd((_e: GestureEvent): void => { if (this.panAxis === 'v') { this.panAxis = ''; this.lastPanEndTime = Date.now(); } })
-                .onActionCancel((): void => { if (this.panAxis === 'v') { this.panAxis = ''; this.lastPanEndTime = Date.now(); } })
-            )
-          )
-          .onKeyEvent((event: KeyEvent) => { if (event.type === KeyType.Down) { this.handleKeyDown(event.keyCode); } })
 
+          if (this.windowLandscape) {
+        Stack({ alignContent: Alignment.Center }) {
+          // Full-screen gesture / overlay layer（视频 Surface 常驻于根层，此处只叠控件与手势）
           // Loading indicator（仅居中 spinner，无文字，与首页/搜索保持一致）
           if (this.loading) {
             Column() {
@@ -4250,11 +4578,26 @@ struct LivePlayPage {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor($r('app.color.media_background'))
+        .backgroundColor(Color.Transparent)
+        .gesture(
+          GestureGroup(GestureMode.Parallel,
+            TapGesture({ count: 2 })
+              .onAction((_e: GestureEvent): void => { this.onLiveDoubleClick(); }),
+            TapGesture({ count: 1 })
+              .onAction((_e: GestureEvent): void => { this.onLiveClick(); }),
+            PanGesture({ direction: PanDirection.Vertical, distance: 8 })
+              .onActionStart((e: GestureEvent): void => { this.onVerticalPanStart(e.fingerList[0]?.localX ?? 0, e.fingerList[0]?.localY ?? -1); })
+              .onActionUpdate((e: GestureEvent): void => { this.onVerticalPanUpdate(e.offsetY); })
+              .onActionEnd((_e: GestureEvent): void => { if (this.panAxis === 'v') { this.panAxis = ''; this.lastPanEndTime = Date.now(); } })
+              .onActionCancel((): void => { if (this.panAxis === 'v') { this.panAxis = ''; this.lastPanEndTime = Date.now(); } })
+          )
+        )
+        .onKeyEvent((event: KeyEvent) => { if (event.type === KeyType.Down) { this.handleKeyDown(event.keyCode); } })
           } else {
             this.portraitRoot()
           }
       }
+    }
     }
     .width('100%')
     .height('100%')  }

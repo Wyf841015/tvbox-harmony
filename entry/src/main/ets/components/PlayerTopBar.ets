@@ -3,15 +3,16 @@
  *
  * 综合两页信息并在窄屏按优先级避让：
  * - 第一行：片名（始终保留，单行省略）
- * - 第二行：分集名 > 分辨率 [W X H] > 内核标识（AVPlayer / mpv）；
+ * - 第二行：分集名 > 分辨率 [W X H]；
  *   窄屏分集名过长时自动让位分辨率，网速仅在副标题空闲时兜底显示
- * - 右侧：宽屏显示网速与系统时间，弹幕/横竖屏/投屏两页同款同距
+ * - 右侧：宽屏显示网速与系统时间，弹幕 / 播放内核切换 / 横竖屏 / 投屏同款同距
  */
 import { AVCastPicker } from '@kit.AVSessionKit';
 import { AVCastPickerState } from '@ohos.multimedia.avCastPickerParam';
 import { Palette } from '../utils/ThemeManager';
 import { ColorHex } from '../utils/ColorHex';
 import { DanmakuToggle } from './DanmakuToggle';
+import { PlayerEngineSwitch } from './PlayerEngineSwitch';
 import { OrientationToggle } from './OrientationToggle';
 
 @Component
@@ -34,12 +35,13 @@ export struct PlayerTopBar {
 
   onBack: () => void = (): void => {};
   onToggleDanmaku: () => void = (): void => {};
+  onSwitchEngine: (engine: string) => void = (): void => {};
   onToggleOrientation: () => void = (): void => {};
   onCastAppear: () => void = (): void => {};
   onCastDisappear: () => void = (): void => {};
   onCastTouch: () => void = (): void => {};
 
-  /** 窄屏且分集名过长时让位给分辨率与内核标识，避免三行挤压或截断 */
+  /** 窄屏且分集名过长时让位给分辨率，避免三行挤压或截断 */
   private showResolution(): boolean {
     if (this.videoWidth <= 0 || this.videoHeight <= 0) return false;
     return this.wide || this.subtitle.length <= 12;
@@ -100,24 +102,14 @@ export struct PlayerTopBar {
               .flexShrink(0)
               .maxLines(1)
           }
-          if (this.fallbackNetSpeed().length > 0) {
-            Text(this.fallbackNetSpeed())
-              .fontSize(12)
-              .fontColor($r('app.color.media_text_secondary'))
-              .flexShrink(0)
-              .maxLines(1)
-          }
-          if (this.engineTag.length > 0) {
-            Text(this.engineTag)
-              .fontSize(11)
-              .fontColor(Palette.accent())
-              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-              .borderRadius(8)
-              .backgroundColor($r('app.color.media_overlay'))
-              .flexShrink(0)
-              .maxLines(1)
-          }
+        if (this.fallbackNetSpeed().length > 0) {
+          Text(this.fallbackNetSpeed())
+            .fontSize(12)
+            .fontColor($r('app.color.media_text_secondary'))
+            .flexShrink(0)
+            .maxLines(1)
         }
+      }
         .width('100%')
         .margin({ top: 2 })
       }
@@ -143,6 +135,13 @@ export struct PlayerTopBar {
           marginLeft: true,
           onToggle: (): void => { this.onToggleDanmaku(); }
         })
+        if (this.engineTag.length > 0) {
+          PlayerEngineSwitch({
+            current: this.engineTag,
+            marginLeft: true,
+            onSelect: (engine: string): void => { this.onSwitchEngine(engine); }
+          })
+        }
         OrientationToggle({
           mode: this.orientationMode,
           marginLeft: true,

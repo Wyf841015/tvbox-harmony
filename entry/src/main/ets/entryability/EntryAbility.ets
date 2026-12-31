@@ -3,7 +3,7 @@ import { AbilityConstant, UIAbility, Want, ConfigurationConstant, Configuration 
 import { ThemeManager } from '../utils/ThemeManager';
 import { PreferencesUtil, setPreferencesContext } from '../utils/PreferencesUtil';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window, KeyboardAvoidMode, uiObserver } from '@kit.ArkUI';
+import { window, KeyboardAvoidMode, uiObserver, Router } from '@kit.ArkUI';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent } from '@kit.AbilityKit';
 import { bootJvmAsync, isJvmBootDone } from '../api/JvmBoot';
@@ -23,6 +23,8 @@ import { OrientationManager } from '../utils/OrientationManager';
 import { PlayerSystemBars } from '../utils/PlayerSystemBars';
 import { MagnetTaskManager } from '../service/MagnetTaskManager';
 import qjs from 'libqjs_napi.so';
+import { openIjkPlayer, IjkEpisodeParam } from '../playback/IjkLaunchHelper';
+import { ENGINE_IJK } from '../playback/PlayerEngineRouter';
 
 interface PipFullParams {
   vodId: string;
@@ -50,6 +52,8 @@ const DOMAIN: number = 0x0001;
 /** mpv 播放失败页点击「用系统内核播放」时带回主进程的 PlayerPage 参数 */
 interface SystemPlayerRouteParams {
   forceSystemEngine: boolean;
+  /** 由播放内核切换按钮指定目标内核（仅 :mpv 独立进程回主进程时使用） */
+  targetEngine?: string;
   vodId: string;
   sourceKey: string;
   name: string;
@@ -62,6 +66,8 @@ interface SystemPlayerRouteParams {
   directUrl: string;
   directTitle: string;
   directHeaders: Record<string, string>;
+  /** 播放内核切换时携带的选集列表，切到 ijk 内核时恢复 */
+  episodes?: IjkEpisodeParam[];
   speed: number;
 }
 
@@ -193,7 +199,27 @@ export default class EntryAbility extends UIAbility {
         this.pendingPlayerParams = params;
         return;
       }
-      win.getUIContext().getRouter().pushUrl({ url: 'pages/PlayerPage', params: params as Object })
+      const uiRouter: Router = win.getUIContext().getRouter();
+      if (params.targetEngine === ENGINE_IJK) {
+        const eps: IjkEpisodeParam[] = params.episodes ?? [];
+        openIjkPlayer(uiRouter, {
+          url: params.directUrl.length > 0 ? params.directUrl : params.epUrl,
+          title: params.directTitle.length > 0 ? params.directTitle : params.name,
+          headers: params.directHeaders,
+          resolved: params.directUrl.length > 0,
+          resumeMs: params.resumeMs,
+          episodes: eps,
+          epIndex: params.epIndex,
+          sourceKey: params.sourceKey,
+          flag: params.flag,
+          vodId: params.vodId,
+          name: params.name,
+          pic: params.pic,
+          speed: params.speed
+        }, true).catch((): void => {});
+        return;
+      }
+      uiRouter.pushUrl({ url: 'pages/PlayerPage', params: params as Object })
         .catch((e: Object): void => {
           hilog.warn(DOMAIN, 'EntryAbility', 'openPlayerPage failed: %{public}s', JSON.stringify(e) ?? '');
         });

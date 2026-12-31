@@ -59,6 +59,8 @@ import { decideSkipSeek, SkipSeekDecision } from '../utils/VideoSkipDecision';
 import { SubtitleSession } from '../utils/SubtitleSession';
 import { CastSessionHelper } from '../utils/CastSessionHelper';
 import { resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
+import { switchPlaybackEngine, SwitchEpisode } from '../playback/EngineSwitchLauncher';
+import { ENGINE_IJK } from '../playback/PlayerEngineRouter';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
@@ -2631,6 +2633,34 @@ struct IJKPlayerPage {
     } catch (_e) {}
   }
 
+  /** 顶部「播放内核切换」：保留当前直链/请求头/进度/倍速切到其他内核 */
+  private onSwitchPlayEngine(engine: string): void {
+    if (engine === ENGINE_IJK || this.url.length === 0 || !this.sourceReady) { return; }
+    const headersRecord: Record<string, string> = {};
+    this.headers.forEach((v: string, k: string): void => { headersRecord[k] = v; });
+    const episodes: SwitchEpisode[] = this.episodes.map((e: IjkEpisode): SwitchEpisode => ({ name: e.name, url: e.url }));
+    const posSec: number = this.currentPositionSec > 0 ? this.currentPositionSec : this.resumeSec;
+    const displayName: string = this.videoName.length > 0 ? this.videoName : this.baseTitle;
+    switchPlaybackEngine(this.getUIContext().getRouter(), getContext(this) as common.UIAbilityContext, engine, {
+      url: this.url,
+      resolved: true,
+      title: displayName,
+      headers: headersRecord,
+      resumeMs: posSec > 0 ? Math.round(posSec * 1000) : 0,
+      episodes: episodes,
+      epIndex: this.epIndex,
+      sourceKey: this.sourceKey,
+      flag: this.flag,
+      vodId: this.vodId,
+      name: displayName,
+      pic: this.pic,
+      speed: this.speed,
+      inAppRouter: true
+    }).catch((): void => {
+      promptAction.showToast({ message: '切换播放内核失败' });
+    });
+  }
+
   private fallbackToSystemPlayer(): void {
     if (this.disposed) { return; }
     const hasEp: boolean = this.episodes.length > 0 && this.epIndex >= 0 && this.epIndex < this.episodes.length;
@@ -2827,6 +2857,7 @@ struct IJKPlayerPage {
                 topInset: this.topInset,
                 onBack: (): void => { this.closePage(); },
                 onToggleDanmaku: (): void => { this.toggleDanmaku(); },
+                onSwitchEngine: (engine: string): void => { this.onSwitchPlayEngine(engine); },
                 onToggleOrientation: (): void => { this.toggleOrientation(); },
                 onCastAppear: (): void => {
                   this.castPickerOpen = true;

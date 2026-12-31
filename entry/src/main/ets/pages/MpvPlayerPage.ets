@@ -56,6 +56,8 @@ import { SubtitleSession } from '../utils/SubtitleSession';
 import { CastSessionHelper } from '../utils/CastSessionHelper';
 import { MpvAudioEffect, MPV_EQ_FREQS, MPV_PRESETS } from '../utils/MpvAudioEffect';
 import { resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
+import { switchPlaybackEngine, SwitchEpisode } from '../playback/EngineSwitchLauncher';
+import { ENGINE_MPV } from '../playback/PlayerEngineRouter';
 import { MagnetTaskManager } from '../service/MagnetTaskManager';
 import { getPanBoostProxy, isBoostablePanUrl } from '../util/PanBoostProxy';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
@@ -1789,6 +1791,34 @@ struct MpvPlayerPage {
       } catch (_eStart) {}
     }
     finish();
+  }
+
+  /** 顶部「播放内核切换」：保留当前直链/请求头/进度/倍速切到其他内核 */
+  private onSwitchPlayEngine(engine: string): void {
+    if (engine === ENGINE_MPV || this.url.length === 0) { return; }
+    const headersRecord: Record<string, string> = {};
+    this.headers.forEach((v: string, k: string): void => { headersRecord[k] = v; });
+    const episodes: SwitchEpisode[] = this.episodes.map((e: MpvEpisode): SwitchEpisode => ({ name: e.name, url: e.url }));
+    const posSec: number = this.currentPositionSec > 0 ? this.currentPositionSec : this.resumeSec;
+    const displayName: string = this.videoName.length > 0 ? this.videoName : this.baseTitle;
+    switchPlaybackEngine(this.getUIContext().getRouter(), getContext(this) as common.UIAbilityContext, engine, {
+      url: this.url,
+      resolved: true,
+      title: displayName,
+      headers: headersRecord,
+      resumeMs: posSec > 0 ? Math.round(posSec * 1000) : 0,
+      episodes: episodes,
+      epIndex: this.epIndex,
+      sourceKey: this.sourceKey,
+      flag: this.flag,
+      vodId: this.vodId,
+      name: displayName,
+      pic: this.pic,
+      speed: this.speed,
+      inAppRouter: this.inAppRouter
+    }).catch((): void => {
+      promptAction.showToast({ message: '切换播放内核失败' });
+    });
   }
 
   /**
@@ -3713,6 +3743,7 @@ struct MpvPlayerPage {
                 topInset: this.topInset,
                 onBack: (): void => { this.exitWithFloat(); },
                 onToggleDanmaku: (): void => { this.toggleDanmaku(); },
+                onSwitchEngine: (engine: string): void => { this.onSwitchPlayEngine(engine); },
                 onToggleOrientation: (): void => { this.toggleOrientation(); },
                 onCastAppear: (): void => {
                   this.castPickerOpen = true;

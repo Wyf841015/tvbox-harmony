@@ -67,9 +67,10 @@ import { PlayerTrackOption, buildTrackLabel } from '../model/PlayerTrack';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
-import { resolvePlayerEngine, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
+import { resolvePlayerEngine, ENGINE_AV, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
 import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 import { openIjkPlayer, IjkEpisodeParam } from '../playback/IjkLaunchHelper';
+import { switchPlaybackEngine, SwitchEpisode } from '../playback/EngineSwitchLauncher';
 
 interface PlayerParams {
   vodId: string;
@@ -3692,6 +3693,39 @@ struct PlayerPage {
     return record;
   }
 
+  /** 顶部「播放内核切换」：保留直链/选集/进度/倍速替换到目标内核页 */
+  private onSwitchPlayEngine(engine: string): void {
+    if (engine === ENGINE_AV) { return; }
+    const hasDirect: boolean = this.playUrl.length > 0;
+    const targetUrl: string = hasDirect ? this.playUrl : this.epUrl;
+    if (targetUrl.length === 0) {
+      promptAction.showToast({ message: '当前没有可切换的播放地址' });
+      return;
+    }
+    const series: VodSeries[] = this.getCurrentSeries();
+    const episodes: SwitchEpisode[] = series.map((s: VodSeries): SwitchEpisode => ({ name: s.name, url: s.url }));
+    const posMs: number = Math.round(this.progress.currentMs);
+    const resumeMs: number = posMs > 0 ? posMs : this.savedResumeMs;
+    switchPlaybackEngine(this.getUIContext().getRouter(), getContext(this) as common.UIAbilityContext, engine, {
+      url: targetUrl,
+      resolved: hasDirect,
+      title: this.name + (this.epName.length > 0 ? ' · ' + this.epName : ''),
+      headers: this.headersToRecord(),
+      resumeMs: resumeMs,
+      episodes: episodes,
+      epIndex: this.epIndex,
+      sourceKey: this.sourceKey,
+      flag: this.flag,
+      vodId: this.vodId,
+      name: this.name,
+      pic: this.vodInfo !== null ? this.vodInfo.pic : '',
+      speed: this.playbackSpeed,
+      inAppRouter: true
+    }).catch((): void => {
+      promptAction.showToast({ message: '切换播放内核失败' });
+    });
+  }
+
   private openMpvPage(force: boolean = false): void {
     // 自动回退时已解析出直链；解析阶段失败时仍把原始 epUrl 交给 mpv 再试一次（由 mpv 侧解析）
     const hasDirect: boolean = this.playUrl.length > 0;
@@ -4090,6 +4124,7 @@ struct PlayerPage {
                 topInset: this.topSafe,
                 onBack: (): void => { this.goBack(); },
                 onToggleDanmaku: (): void => { this.toggleDanmaku(); },
+                onSwitchEngine: (engine: string): void => { this.onSwitchPlayEngine(engine); },
                 onToggleOrientation: (): void => { this.toggleOrientation(); },
                 onCastAppear: (): void => {
                   this.getUIContext()?.animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.closeOtherPopups(''); });
