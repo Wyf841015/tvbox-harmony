@@ -7,6 +7,11 @@ import { PreferencesUtil, getInjectedContext } from './PreferencesUtil';
 
 const CONF_VERSION: string = 'tvbox-mpv-conf: 2';
 
+/** 硬解按「编码 + 分辨率档位」黑名单，避免单个片源异常导致全局永久关闭硬解 */
+const HWDEC_BLACKLIST_KEY: string = 'mpv_hwdec_blacklist_v1';
+const HWDEC_BLACKLIST_MAX: number = 32;
+const HWDEC_BLACKLIST_TTL_MS: number = 30 * 24 * 3600 * 1000;
+
 /**
  * 起播/缓存调优参数（v2：兼顾首帧与持续播放流畅度）。
  *
@@ -99,6 +104,64 @@ export class MpvPlayerHolder {
   /** 当前生效的 hwdec 模式，供日志与诊断使用 */
   static hwdecMode(): string {
     return MpvPlayerHolder.hwdecEnabled() ? MpvPlayerHolder.HWDEC_OHOS : 'no';
+  }
+
+  /** 按「编码 + 分辨率档位」生成黑名单 key，例如 hevc|4k / h264|1080p */
+  static hwdecProfileKey(codec: string, width: number, height: number): string {
+    const raw: string = codec.toLowerCase().trim();
+    const name: string = raw.length > 0 ? (raw.split(/[\s,/]+/)[0] || 'unknown') : 'unknown';
+    const tier: string = (width >= 3840 || height >= 2160) ? '4k' : ((width >= 1920 || height >= 1080) ? '1080p' : 'sd');
+    return `${name}|${tier}`;
+  }
+
+  /** 读取未过期的硬解黑名单 */
+  private static readHwdecBlacklist(): Record<string, number> {
+    try {
+      const raw: string = PreferencesUtil.getSync(HWDEC_BLACKLIST_KEY, '{}');
+      const obj: Object = JSON.parse(raw) as Object;
+      const out: Record<string, number> = {};
+      const now: number = Date.now();
+      for (const k of Object.keys(obj)) {
+        const ts: number = Number((obj as Record<string, number>)[k]);
+        if (Number.isFinite(ts) && now - ts < HWDEC_BLACKLIST_TTL_MS) { out[k] = ts; }
+      }
+      return out;
+    } catch (_e) {
+      return {};
+    }
+  }
+
+  /** 针对当前片源画像判断是否允许硬解；用户手动关闭硬解始终优先 */
+  static hwdecEnabledFor(codec: string, width: number, height: number): boolean {
+    if (!MpvPlayerHolder.hwdecEnabled()) { return false; }
+    const key: string = MpvPlayerHolder.hwdecProfileKey(codec, width, height);
+    return MpvPlayerHolder.readHwdecBlacklist()[key] === undefined;
+  }
+
+  /** 记录一次硬解异常（仅影响相同编码+档位，30 天后自动失效） */
+  static markHwdecBlocked(codec: string, width: number, height: number): void {
+    const key: string = MpvPlayerHolder.hwdecProfileKey(codec, width, height);
+    const list: Record<string, number> = MpvPlayerHolder.readHwdecBlacklist();
+    list[key] = Date.now();
+    const keys: string[] = Object.keys(list);
+    if (keys.length > HWDEC_BLACKLIST_MAX) {
+      keys.sort((a: string, b: string): number => list[a] - list[b]);
+      const keep: number = HWDEC_BLACKLIST_MAX;
+      const trimmed: Record<string, number> = {};
+      for (let i: number = keys.length - keep; i < keys.length; i++) {
+        trimmed[keys[i]] = list[keys[i]];
+      }
+      PreferencesUtil.put(HWDEC_BLACKLIST_KEY, JSON.stringify(trimmed)).catch((): void => {});
+      return;
+    }
+    PreferencesUtil.put(HWDEC_BLACKLIST_KEY, JSON.stringify(list)).catch((): void => {});
+  }
+
+  /** 起播前按片源画像同步运行期 hwdec 属性，避免上一条片源的软解降级污染后续播放 */
+  static syncHwdecFor(codec: string, width: number, height: number): boolean {
+    const enable: boolean = MpvPlayerHolder.hwdecEnabledFor(codec, width, height);
+    MpvPlayerHolder.setHwdec(enable);
+    return enable;
   }
 
   /** 确保沙箱内 mpv.conf 存在且为当前版本，返回 configDir（失败返回空串，不阻断播放） */

@@ -20,6 +20,7 @@ import { TrackerSubscriptionSheet } from '../components/TrackerSubscriptionSheet
 import { MagnetTaskCard, MagnetTaskCardModel } from '../components/MagnetTaskCard';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { openMpvPlayer } from '../utils/MpvLaunchHelper';
+import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
 
 const MAX_COLLAPSED_FILES: number = 6;
 const EMPTY_HEADERS: Record<string, string> = {};
@@ -562,9 +563,8 @@ struct MagnetTasksPage {
 
   /** 按播放设置把本地磁力流交给 mpv 或系统播放器（PlayerPage 强制 AVPlayer 直链播放）；返回是否有播放器被拉起 */
   private async launchExternalPlayer(streamUrl: string, title: string): Promise<boolean> {
-    let engine: string = 'mpv 内核';
-    try { engine = PreferencesUtil.getSync('player_engine', 'mpv 内核'); } catch (_ePref) {}
-    if (engine === 'mpv 内核') {
+    const decision = resolvePlayerEngine(streamUrl);
+    if (decision.engine === ENGINE_MPV) {
       try {
         const ctx: common.UIAbilityContext = getContext() as common.UIAbilityContext;
         const launched: boolean = await openMpvPlayer(this.getUIContext().getRouter(), ctx, {

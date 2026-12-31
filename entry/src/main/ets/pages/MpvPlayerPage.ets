@@ -123,6 +123,14 @@ interface SystemPlayerFallbackParams {
 /** 锁屏状态下解锁按钮的自动隐藏时长（与系统播放器控制栏 AUTO_HIDE_MS 一致） */
 const LOCK_BUTTON_AUTO_HIDE_MS: number = 5000;
 
+/** 按 URL 记录最近一次识别到的编码/分辨率画像，用于硬解黑名单分级降级与起播前同步 */
+interface HwdecProfile {
+  codec: string;
+  width: number;
+  height: number;
+}
+const HWDEC_PROFILE_BY_URL: Map<string, HwdecProfile> = new Map();
+
 @Entry
 @ComponentV2
 struct MpvPlayerPage {
@@ -627,10 +635,14 @@ struct MpvPlayerPage {
           || lowerPending.indexOf('hardware frames') >= 0
           || lowerPending.indexOf('mediacodec') >= 0
           || lowerPending.indexOf('vaapi') >= 0;
-        if (hwdecFail && MpvPlayerHolder.hwdecEnabled() && this.autoRetryKey !== 'hwdec|' + retryKey) {
+        if (hwdecFail && MpvPlayerHolder.hwdecEnabledFor(
+          this.mpvPropString('video-codec'), this.pipVideoWidth, this.pipVideoHeight)
+          && this.autoRetryKey !== 'hwdec|' + retryKey) {
           this.autoRetryKey = 'hwdec|' + retryKey;
+          // 仅把当前「编码 + 分辨率档位」加入黑名单，不再全局永久关闭硬解
+          MpvPlayerHolder.markHwdecBlocked(
+            this.mpvPropString('video-codec'), this.pipVideoWidth, this.pipVideoHeight);
           MpvPlayerHolder.setHwdec(false);
-          PreferencesUtil.putBool('mpv_hwdec', false).catch((): void => {});
           hilog.warn(0x0001, 'MpvPlayerPage', 'hwdec error, fall back to software decode: %{public}s', this.pendingError);
           promptAction.showToast({ message: '硬解异常，已切换软解重试' });
           this.retryMpvPlayback().catch((): void => {});
@@ -669,6 +681,11 @@ struct MpvPlayerPage {
       const decodeLogKey: string = this.url + '|' + String(this.epIndex);
       if (this.lastHwdecLogKey !== decodeLogKey && vp.dw > 0) {
         this.lastHwdecLogKey = decodeLogKey;
+        HWDEC_PROFILE_BY_URL.set(this.url, {
+          codec: this.mpvPropString('video-codec'),
+          width: vp.w,
+          height: vp.h
+        });
         hilog.info(0x0001, 'MpvPlayerPage',
           'mpv decode profile: hwdec=%{public}s current=%{public}s format=%{public}s vcodec=%{public}s',
           MpvPlayerHolder.hwdecMode(), this.mpvPropString('hwdec-current'),
@@ -1097,6 +1114,13 @@ struct MpvPlayerPage {
       if (deepProbe) {
         hilog.info(0x0001, 'MpvPlayerPage', 'open with deep lavf probe');
       }
+      const profile: HwdecProfile | undefined = HWDEC_PROFILE_BY_URL.get(mediaUrl);
+      const hwdecOn: boolean = MpvPlayerHolder.syncHwdecFor(
+        profile === undefined ? '' : profile.codec,
+        profile === undefined ? 0 : profile.width,
+        profile === undefined ? 0 : profile.height);
+      hilog.info(0x0001, 'MpvPlayerPage', 'open url hwdecEnabled=%{public}d profile=%{public}s',
+        hwdecOn ? 1 : 0, profile === undefined ? 'none' : `${profile.codec}|${profile.width}x${profile.height}`);
       this.player.open(new Media(mediaUrl));
       if (this.listenBgActive) {
         try { this.player.native.command(['set', 'vid', 'no']); } catch (_eVid) {}

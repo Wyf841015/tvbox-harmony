@@ -67,6 +67,7 @@ import { PlayerTrackOption, buildTrackLabel } from '../model/PlayerTrack';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
+import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
 
 interface PlayerParams {
   vodId: string;
@@ -403,10 +404,10 @@ struct PlayerPage {
         this.epName = this.epName.length > 0 ? this.epName : (params.directTitle === undefined ? '预告片' : '');
       }
     }
-    const engine: string = this.forceSystemEngine
-      ? '系统内核'
-      : await PreferencesUtil.get('player_engine', 'mpv 内核');
-    this.mpvBridge = engine === 'mpv 内核';
+    const decision = resolvePlayerEngine(
+      this.playUrl.length > 0 ? this.playUrl : this.epUrl, this.forceSystemEngine);
+    this.mpvBridge = decision.engine === ENGINE_MPV;
+    hilog.info(0x0001, 'YSC', 'engine resolved: %{public}s (%{public}s)', decision.engine, decision.reason);
     this.engineResolved = true;
     if (this.mpvBridge) {
       // 不创建 AVPlayer、不渲染播放器 UI：只解析播放地址后直接切到 mpv
@@ -1868,11 +1869,10 @@ struct PlayerPage {
           return;
         }
       }
-      const engine: string = this.forceSystemEngine
-        ? '系统内核'
-        : await PreferencesUtil.get('player_engine', 'mpv 内核');
+      const decision = resolvePlayerEngine(this.playUrl, this.forceSystemEngine);
       if (seq !== this.playRequestSeq || this.disposed) { return; }
-      if (engine === 'mpv 内核') {
+      // TODO(P2): decision.engine === 'ijk 内核' 时拉起独立 IJKPlayerPage
+      if (decision.engine === ENGINE_MPV) {
         this.loading = false;
         this.openMpvPage(true);
         return;

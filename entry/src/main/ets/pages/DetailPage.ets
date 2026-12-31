@@ -39,6 +39,7 @@ import { RichMediaMeta, RichCast, RichCompany, RichSimilar, RichParental, Person
 import { isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
 import { isHikerApi, hikerRuleTypeForKey } from '../utils/HikerRuleStore';
 import { extractCoverQuery, extractCoverYear } from '../utils/SearchCoverEnricher';
+import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
 
 const AGG_ALL_SOURCES: string = '__ALL__';
 /** 剧集分页：每页行数（列数按屏幕断点自动变化） */
@@ -1420,8 +1421,8 @@ struct DetailPage {
     epIndex: number, resumeMs: number): void {
     const info = this.vodInfo;
     if (!info) return;
-    const magnetEngine: string = PreferencesUtil.getSync('player_engine', 'mpv 内核');
-    if (magnetEngine === 'mpv 内核') {
+    const magnetDecision = resolvePlayerEngine(streamUrl);
+    if (magnetDecision.engine === ENGINE_MPV) {
       const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
       openMpvPlayer(this.getUIContext().getRouter(), ctx, {
         bundleName: 'com.wyf.tvbox',
@@ -1592,7 +1593,7 @@ struct DetailPage {
       return;
     }
 
-    const engine: string = PreferencesUtil.getSync('player_engine', 'mpv 内核');
+    const decision = resolvePlayerEngine(ep.url);
     const episodes: MpvEpisodeParam[] = series.map((s: VodSeries): MpvEpisodeParam => ({ name: s.name, url: s.url }));
     // 登记票根失效自动刷新上下文（仅标量，不持有页面实例），供播放器解析失败时重拉详情换新鲜选集
     SourceViewModel.setTicketRefreshContext(
@@ -1623,7 +1624,7 @@ struct DetailPage {
       return;
     }
 
-    if (engine === 'mpv 内核') {
+    if (decision.engine === ENGINE_MPV) {
       if (this.mpvLaunching) return;
       this.mpvLaunching = true;
       promptAction.showToast({ message: '正在启动 mpv…', duration: 1000 });

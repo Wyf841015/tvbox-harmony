@@ -38,6 +38,7 @@ import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 import { MpvPlayerEventHub, MpvEventSink, MpvVideoParams } from '../utils/MpvEventHub';
 import { Media, Player } from '@mpv-ohos/mpv-arkts';
 import { PiPStopWatcher } from '../utils/PiPStopWatcher';
+import { getPreferredEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
 
 const PREF_KEY_LIVE_URL: string = 'live_url';
 const PREF_KEY_LIVE_GROUP_INDEX: string = 'live_group_index';
@@ -295,7 +296,9 @@ struct LivePlayPage {
     this.loadTimeoutPref();
     this.showNetSpeed = PreferencesUtil.getBoolSync('show_net_speed', true);
     this.loadLiveHistory();
-    this.useMpv = PreferencesUtil.getSync('player_engine', 'mpv 内核') === 'mpv 内核';
+    // 直播频道 URL 在 initLive 之后才确定，此处先按统一路由偏好初始化内核（默认 mpv）
+    const livePreferred: string = getPreferredEngine();
+    this.useMpv = livePreferred.length === 0 || livePreferred === ENGINE_MPV;
     if (this.useMpv) {
       // mpv 内核：绑定事件 hub，不创建 AVPlayer
       this.initMpvEvents();

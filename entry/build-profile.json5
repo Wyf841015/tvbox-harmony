@@ -12,6 +12,10 @@
         "excludes": [
           "**/libqjs.a",
           "**/jre/lib/ct.sym"
+        ],
+        "pickFirsts": [
+          "**/libcrypto.so.3",
+          "**/libssl.so.3"
         ]
       }
     },

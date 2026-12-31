@@ -18,6 +18,7 @@ import { window } from '@kit.ArkUI';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
+import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
 
 interface ToastOptions {
   message: string;
@@ -176,8 +177,8 @@ struct HistoryPage {
   }
 
   private async openDetail(rec: HistoryRecord): Promise<void> {
-    const engine: string = await PreferencesUtil.get('player_engine', 'mpv 内核');
     const epUrl: string = rec.epUrl ?? '';
+    const decision = resolvePlayerEngine(epUrl);
     // 听书记录（AudioSession 落盘 playerEngine='音频播放'，或选集是听书页/音频直链）续播走独立 AVPlayer
     if (epUrl.length > 0 && this.isAudioHistory(rec, epUrl)) {
       let episodes: MpHistoryEpisode[] = [];
@@ -204,7 +205,7 @@ struct HistoryPage {
       });
       return;
     }
-    if (engine === 'mpv 内核' && epUrl.length > 0) {
+    if (decision.engine === ENGINE_MPV && epUrl.length > 0) {
       let episodes: MpHistoryEpisode[] = [];
       try { episodes = JSON.parse(rec.episodes ?? '[]') as MpHistoryEpisode[]; } catch (_e) { episodes = []; }
       try {
