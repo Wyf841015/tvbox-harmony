@@ -506,6 +506,30 @@ static void JNICALL VmAbort() {
  * useInterpreter: 1=加 -Xint 纯解释，0=默认 JIT
  * filesDir: 可写目录，用于 JVM hs_err 崩溃日志
  */
+/** 检测当前进程是否有 RWX mmap 权限（JIT 必需）。必须在 dlopen(libjvm.so) 之前调用。 */
+static bool ProbeJitRwx(std::string &detail) {
+    const size_t sz = 4096;
+    errno = 0;
+    void *p = mmap(nullptr, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) {
+        const int e = errno;
+        detail = "mmap RWX failed errno=" + std::to_string(e) + " (" + strerror(e) + ")";
+        return false;
+    }
+    unsigned char *b = static_cast<unsigned char *>(p);
+    b[0] = 0x1a;
+    errno = 0;
+    const int protOk = mprotect(p, sz, PROT_READ | PROT_WRITE | PROT_EXEC);
+    const int e = errno;
+    munmap(p, sz);
+    if (protOk != 0) {
+        detail = "mprotect RWX failed errno=" + std::to_string(e) + " (" + strerror(e) + ")";
+        return false;
+    }
+    return true;
+}
+
 napi_value JreStart(napi_env env, napi_callback_info info) {
     size_t argc = 7;
     napi_value args[7];
@@ -539,6 +563,11 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
     } else if (runtimeState == JVM_LOCKED) {
         ret = err("JVM 启动失败后需要重新打开应用 (jvm_restart_required)");
     } else {
+        std::string rwxDetail;
+        if (useInterpreter == 0 && !ProbeJitRwx(rwxDetail)) {
+            // 必须早于 dlopen(libjvm.so)：无 RWX 权限时 libjvm 的 .init_array 可能直接崩溃
+            ret = err("JIT 不可用（无 RWX 权限），请选择解释模式: " + rwxDetail);
+        } else {
         // libjvm_napi.so 已直接链接 libjvm.so（见 CMakeLists），JVM 及依赖随本 so 加载，
         // DT_NEEDED:libjvm.so 按 SONAME 解析（修 musl shortname 坑）。
         // 这里只需 dlsym 从全局符号表取 JNI_CreateJavaVM。
@@ -774,6 +803,7 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     ret = "{\"ok\":true,\"msg\":\"JVM started\",\"preloadedSo\":" +
                           std::to_string(preloaded) + ",\"preloadFail\":\"" + preloadFail + "\"}";
                 }
+            }
             }
         }
     napi_value out;
@@ -1213,23 +1243,11 @@ napi_value Version(napi_env env, napi_callback_info info) {
  * 返回 {"ok":true,...} = 权限真生效；{"ok":false,...} = 没授予（签名 ACL 问题）。
  */
 napi_value ProbeExecMem(napi_env env, napi_callback_info info) {
-    size_t sz = 4096;
-    void *p = mmap(nullptr, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
-                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    std::string ret;
-    if (p == MAP_FAILED) {
-        ret = std::string("{\"ok\":false,\"error\":\"mmap RWX failed errno=") +
-              std::to_string(errno) + " (" + strerror(errno) +
-              ")\"}";
-    } else {
-        // 真写一字节，确认页可写（不在页面执行机器码，避免架构相关崩溃）
-        unsigned char *b = static_cast<unsigned char *>(p);
-        b[0] = 0x1a; // 任意字节，不真执行（避免架构相关机器码）
-        int protOk = mprotect(p, sz, PROT_READ | PROT_WRITE | PROT_EXEC);
-        ret = std::string("{\"ok\":true,\"msg\":\"mmap RWX OK, mprotect=") +
-              std::to_string(protOk) + "\"}";
-        munmap(p, sz);
-    }
+    std::string detail;
+    const bool ok = ProbeJitRwx(detail);
+    const std::string ret = ok
+        ? std::string("{\"ok\":true,\"msg\":\"mmap RWX OK\"}")
+        : std::string("{\"ok\":false,\"error\":\"") + detail + "\"}";
     return napiRet(env, ret);
 }
 
