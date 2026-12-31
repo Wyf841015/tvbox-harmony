@@ -360,6 +360,7 @@ struct IJKPlayerPage {
   private lastEofHandledAt: number = 0;
   private hwdecTried: boolean = false;
   private hwdecUserEnabled: boolean = true;
+  private streamOpened: boolean = false;
   private disposed: boolean = false;
   private timerBag: PlaybackTimerBag = new PlaybackTimerBag();
   private uiTimerId: number = -1;
@@ -613,6 +614,7 @@ struct IJKPlayerPage {
     this.error = '';
     this.hasStarted = false;
     this.firstFrameLogged = false;
+    this.streamOpened = false;
     this.buffering = false;
     this.showBufferOverlay = false;
     this.clearSeekBuffering();
@@ -665,6 +667,7 @@ struct IJKPlayerPage {
     this.showBufferOverlay = false;
     this.bufferingSince = -1;
     this.hwdecTried = false;
+    this.streamOpened = false;
     try {
       if (!this.nativeSetupDone) {
         this.player.setContext(this.contextObj, SURFACE_ID);
@@ -716,6 +719,7 @@ struct IJKPlayerPage {
       const onSize: OnVideoSizeChangedListener = {
         onVideoSizeChanged: (width: number, height: number, sarNum: number, _sarDen: number): void => {
           if (this.disposed || width <= 0 || height <= 0) { return; }
+          this.streamOpened = true;
           const sar: number = sarNum > 0 ? sarNum : 1;
           this.videoWidth = width;
           this.videoHeight = height;
@@ -731,6 +735,10 @@ struct IJKPlayerPage {
       const onInfo: OnInfoListener = {
         onInfo: (what: number, extra: number): void => {
           if (this.disposed) { return; }
+          if (what === INFO_VIDEO_RENDERING_START || what === INFO_BUFFERING_START
+            || what === INFO_BUFFERING_END || what === 10005 || what === 10006 || what === 10007) {
+            this.streamOpened = true;
+          }
           if (what === INFO_VIDEO_RENDERING_START) {
             this.hasStarted = true;
             if (!this.firstFrameLogged && this.openStartedAt > 0) {
@@ -761,15 +769,17 @@ struct IJKPlayerPage {
       const onError: OnErrorListener = {
         onError: (what: number, extra: number): void => {
           if (this.disposed) { return; }
-          hilog.warn(DOMAIN, TAG, 'ijk error what=%{public}d extra=%{public}d hwdecTried=%{public}d',
-            what, extra, this.hwdecTried ? 1 : 0);
+          hilog.warn(DOMAIN, TAG, 'ijk error what=%{public}d extra=%{public}d hwdecTried=%{public}d streamOpened=%{public}d',
+            what, extra, this.hwdecTried ? 1 : 0, this.streamOpened ? 1 : 0);
           this.playing = false;
           this.danmakuPlaying = false;
           this.buffering = false;
           this.showBufferOverlay = false;
           this.clearSeekBuffering();
-          // 硬解首次异常：关闭 mediacodec 后重建一次，避免单个片源直接失败
-          if (!this.hwdecTried && !this.softDecodeFallback) {
+          // 仅当码流已成功打开（拿到流信息/首帧缓冲）后才可能是硬解异常；
+          // -10000 在打开输入失败（源站无效数据、地址未解析、网络不可达）时同样会上报，
+          // 此时切软解无意义，直接展示失败原因，避免误导用户与无谓重试。
+          if (this.streamOpened && !this.hwdecTried && !this.softDecodeFallback) {
             this.hwdecTried = true;
             this.softDecodeFallback = true;
             promptAction.showToast({ message: '硬解异常，已切换软解重试' });
@@ -850,6 +860,9 @@ struct IJKPlayerPage {
     try { this.player.stop(); } catch (_e) {}
     try { this.player.reset(); } catch (_e) {}
     this.error = '';
+    this.streamOpened = false;
+    // reset() 会清空 format/player 选项，重试必须重新下发请求头、超时与协议白名单
+    this.configureHeaders();
     this.configureDecodeAndBuffer();
     try {
       this.player.setMessageListener();
@@ -2362,6 +2375,9 @@ struct IJKPlayerPage {
     this.epIndex = index;
     this.resetAbLoopSilent();
     this.resetSkipFlags();
+    this.hwdecTried = false;
+    this.softDecodeFallback = !this.hwdecUserEnabled;
+    this.streamOpened = false;
     this.resumeApplied = false;
     this.resumeSec = 0;
     this.hasResume = false;
@@ -2402,6 +2418,9 @@ struct IJKPlayerPage {
     this.baseTitle = 'ijk 播放';
     this.error = '';
     this.playing = true;
+    this.hwdecTried = false;
+    this.softDecodeFallback = !this.hwdecUserEnabled;
+    this.streamOpened = false;
     if (/^file:\/\//i.test(raw)) {
       this.openSource();
       return;
