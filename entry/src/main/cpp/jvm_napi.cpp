@@ -729,9 +729,10 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     JavaVMOption o{}; o.optionString = const_cast<char *>(s.c_str());
                     o.extraInfo = nullptr; vmOpts.push_back(o);
                 };
+                std::string errorFileOpt = "-XX:ErrorFile=" + tmpDir + "/hs_err_pid%p.log";
                 addOpt(homeOpt); addOpt(cpOpt); addOpt(tmpOpt); addOpt(userHomeOpt);
                 addOpt(libPathOpt); addOpt(headlessOpt); addOpt(nativeLibOpt);
-                addOpt(xint); addOpt(noVerify);
+                addOpt(errorFileOpt); addOpt(xint); addOpt(noVerify);
                 // 【jadx 对齐】resfile/jvm-options.txt：每行一个 JVM option，
                 // 空行/# 注释跳过。免重编译即可在真机试 -Xint、-XX:+PrintFlagsFinal 等。
                 std::vector<std::string> extraOpts;

@@ -129,6 +129,12 @@ function readProbeSync(): string {
   return probeRaw;
 }
 
+/** native 判定 JVM fatal / 进程内禁止重建：同进程不要继续重试。 */
+function isJvmFatalError(r: string): boolean {
+  return r.indexOf('fatal=') >= 0 || r.indexOf(' sig=') >= 0 ||
+    r.indexOf('jvm_restart_required') >= 0;
+}
+
 async function saveMode(mode: string, probeRaw: string): Promise<boolean> {
   AppStorage.setOrCreate<string>('jvmProbe', probeRaw);
   try {
@@ -247,9 +253,8 @@ async function startJvmCore(ctx: common.UIAbilityContext, mode: string, persist:
       console.info('[JvmBoot] 启动解释模式');
       r = env.tryStart('zero');
       ok = r.indexOf('"ok":true') >= 0;
-      if (!ok) {
-        console.error('[JvmBoot] 解释模式首次失败，清缓存后重试: ' + r);
-        env.clearJvmLogs();
+      if (!ok && !isJvmFatalError(r)) {
+        console.error('[JvmBoot] 解释模式首次失败，重试一次: ' + r);
         r = env.tryStart('zero');
         ok = r.indexOf('"ok":true') >= 0;
       }
@@ -262,7 +267,7 @@ async function startJvmCore(ctx: common.UIAbilityContext, mode: string, persist:
       }
     }
     // native fatal（钩子/signal 被守卫回收）后同进程不可重试：HotSpot 处于半初始化状态
-    if (!ok && (r.indexOf('fatal=') >= 0 || r.indexOf(' sig=') >= 0)) {
+    if (!ok && isJvmFatalError(r)) {
       jvmFatalNoRetry = true;
       AppStorage.setOrCreate<string>('jvmStartError', 'JVM 启动发生致命错误，请重新打开应用后选择解释模式');
       console.error('[JvmBoot] JVM fatal，已禁止本进程内再次启动 JVM');
@@ -484,7 +489,7 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
       // fatal 后同进程状态不可信，只能改记录、提示用户重新打开应用（P1-1/P1-2）
       await saveMode('interp', probeRaw);
       const errTxt: string = getLastJvmError();
-      const fatal: boolean = errTxt.indexOf('fatal=') >= 0 || errTxt.indexOf(' sig=') >= 0;
+      const fatal: boolean = isJvmFatalError(errTxt);
       if (!fatal) {
         console.error('[JvmBoot] 已记录 JIT 启动失败，回落解释模式');
         const okInterp: boolean = await startJvmCore(ctx, 'interp', false);
