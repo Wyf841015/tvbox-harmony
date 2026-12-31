@@ -3,7 +3,7 @@
  *
  * 职责：
  *   - 首次使用磁力时才创建 libtorrent 会话（不影响冷启动）；
- *   - 500ms 轮询 NAPI 状态，仅在状态变化时广播给任务页；
+ *   - 活跃时 500ms / 空闲时 2000ms 轮询 NAPI 状态，仅在状态变化时广播给任务页；
  *   - 自动挑选视频文件、维护 streamId、fastresume 与诊断导出；
  *   - 元数据解析失败（超时/取消）的磁力任务自动从下载列表移除，只保留可用任务。
  */
@@ -16,6 +16,8 @@ import { MagnetMetaCacheService } from './MagnetMetaCacheService';
 import { MagnetDhtBootstrapService } from './MagnetDhtBootstrapService';
 
 const POLL_INTERVAL_MS: number = 500;
+/** 无活跃任务时的空闲轮询间隔，降低电量与 NAPI 调用；新增任务/状态变化时立即恢复 500ms */
+const POLL_IDLE_INTERVAL_MS: number = 2000;
 const APP_STORAGE_KEY: string = 'magnetTasksTick';
 const DROPPED_STORAGE_KEY: string = 'magnetDroppedRev';
 /**
@@ -155,9 +157,22 @@ export class MagnetTaskManager {
   private startPolling(): void {
     if (this.pollTimer !== -1) return;
     this.tick();
-    this.pollTimer = setInterval((): void => {
+    this.scheduleNextPoll();
+  }
+
+  /** 按是否有活跃任务自调度下一次轮询；每次 tick 后幂等重排 */
+  private scheduleNextPoll(): void {
+    if (this.pollTimer !== -1) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = -1;
+    }
+    const busy: boolean = this.states.length > 0 || this.preparingTasks.size > 0
+      || this.streamByTask.size > 0 || this.noMetaSince.size > 0;
+    this.pollTimer = setTimeout((): void => {
+      this.pollTimer = -1;
       this.tick();
-    }, POLL_INTERVAL_MS);
+      this.scheduleNextPoll();
+    }, busy ? POLL_INTERVAL_MS : POLL_IDLE_INTERVAL_MS);
   }
 
   /**
@@ -212,6 +227,8 @@ export class MagnetTaskManager {
       // 忽略单次轮询异常，下一轮重试
     } finally {
       this.ticking = false;
+      // 轮询已启动时按最新状态重排间隔（新任务/移除任务后立即切回 500ms）
+      if (this.pollTimer !== -1) this.scheduleNextPoll();
     }
   }
 

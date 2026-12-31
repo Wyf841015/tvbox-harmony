@@ -14,7 +14,8 @@ export class KeyedMutex {
   /** 获取 key 的锁，返回幂等的释放函数 */
   static async acquire(key: string): Promise<() => void> {
     const prev: Promise<void> = KeyedMutex.tails.get(key) ?? Promise.resolve();
-    let releaseMe!: () => void;
+    // ArkTS 不支持确定赋值断言（!），executor 同步执行必然覆盖，这里给安全的初始空实现
+    let releaseMe: () => void = (): void => {};
     const myGate: Promise<void> = new Promise<void>((resolve: () => void): void => {
       releaseMe = resolve;
     });

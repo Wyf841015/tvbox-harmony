@@ -7,7 +7,13 @@
       "cppFlags": ""
     },
     "nativeLib": {
-      "collectAllLibs": true
+      "collectAllLibs": true,
+      "filter": {
+        "excludes": [
+          "**/libqjs.a",
+          "**/jre/lib/ct.sym"
+        ]
+      }
     },
     "arkOptions": {
       "runtimeOnly": {
