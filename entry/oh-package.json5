@@ -9,7 +9,9 @@
   "dependencies": {
     "libqjs_napi.so": "file:./src/main/cpp/types/libqjs_napi",
     "libcatvod_node_napi.so": "file:./src/main/cpp/types/libcatvod_node_napi",
-    "@mpv-ohos/mpv-arkts": "1.0.0"
+    "@mpv-ohos/mpv-arkts": "1.0.0",
+    "@ohos/ijkplayer": "2.0.13"
   },
-  "devDependencies": {}
+  "devDependencies": {},
+  "dynamicDependencies": {}
 }
