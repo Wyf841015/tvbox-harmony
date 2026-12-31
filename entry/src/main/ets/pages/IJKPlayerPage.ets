@@ -62,6 +62,7 @@ import { resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
+import { PiPStopWatcher } from '../utils/PiPStopWatcher';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'IJKPlayerPage';
@@ -367,6 +368,13 @@ struct IJKPlayerPage {
   private winPromise: Promise<window.Window> | null = null;
   private abLoopRemaining: number = -1;
 
+  private pipXcController: XComponentController = new XComponentController();
+  private pipController: PiPWindow.PiPController | null = null;
+  private pipInited: boolean = false;
+  private pipActive: boolean = false;
+  private pipStopRequestedByApp: boolean = false;
+  private pipStopWatcher: PiPStopWatcher = new PiPStopWatcher();
+
   private listenBgActive: boolean = false;
   private listenPrevVid: string = 'auto';
   private listenLastSyncAt: number = 0;
@@ -458,6 +466,8 @@ struct IJKPlayerPage {
 
   aboutToDisappear(): void {
     this.disposed = true;
+    this.pipStopWatcher.stop();
+    this.stopIjkPiP();
     this.timerBag.dispose();
     this.safeArea.close();
     try { this.responsiveObserver.detach(); } catch (_e) {}
@@ -670,6 +680,8 @@ struct IJKPlayerPage {
           this.applyKeepScreenOn(true);
           this.castHelper.setPlaying(true).catch((): void => {});
           this.startInfoAutoRefresh();
+          this.startIjkPipStopWatcher();
+          this.ensureIjkPiP();
         }
       };
       const onCompletion: OnCompletionListener = {
@@ -678,6 +690,7 @@ struct IJKPlayerPage {
           this.playing = false;
           this.danmakuPlaying = false;
           this.applyKeepScreenOn(false);
+          this.syncIjkPiPStatus();
           this.handleEof();
         }
       };
@@ -1006,6 +1019,8 @@ struct IJKPlayerPage {
     this.castHelper.setPlaying(this.playing).catch((): void => {});
     if (this.listenBgActive) { this.syncListenVideoState(true); }
     if (this.playing) { this.scheduleHideControls(); }
+    this.syncIjkPiPStatus();
+    this.setIjkPiPAutoStart(this.playing);
   }
 
   private toggleResume(): void {
@@ -1884,6 +1899,126 @@ struct IJKPlayerPage {
     this.scheduleHideControls();
   }
 
+  /**
+   * 退桌面自动进入系统画中画（与 LivePlayPage / MpvPlayerPage 一致）。
+   * 只启用 setAutoStartEnabled(true)，不手动 startPiP()（手动拉起会夺走 XComponent surface 导致不播放）。
+   */
+  private async ensureIjkPiP(): Promise<void> {
+    if (this.disposed || this.pipController !== null || this.pipInited) { return; }
+    if (isListenVideoEnabled() || !PiPWindow.isPiPEnabled()) { return; }
+    if (!PreferencesUtil.getBoolSync('float_play_enabled', true)) { return; }
+    this.pipInited = true;
+    try {
+      const w: number = this.videoWidth > 0 ? this.videoWidth : 1920;
+      const h: number = this.videoHeight > 0 ? this.videoHeight : 1080;
+      const config: PiPWindow.PiPConfiguration = {
+        context: this.getUIContext().getHostContext() as common.UIAbilityContext,
+        componentController: this.pipXcController,
+        templateType: PiPWindow.PiPTemplateType.VIDEO_PLAY,
+        contentWidth: w,
+        contentHeight: h
+      };
+      const c: PiPWindow.PiPController = await PiPWindow.create(config);
+      if (this.disposed) {
+        try { c.setAutoStartEnabled(false); } catch (_e) {}
+        this.pipInited = false;
+        return;
+      }
+      this.pipController = c;
+      c.setAutoStartEnabled(true);
+      c.on('controlEvent', (event: PiPWindow.ControlEventParam): void => {
+        if (event.controlType === PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE) {
+          this.togglePlay();
+        }
+      });
+      c.on('stateChange', (state: PiPWindow.PiPState, reason: string): void => {
+        hilog.info(DOMAIN, TAG, 'pip state=%{public}d reason=%{public}s', state, reason);
+        if (state === PiPWindow.PiPState.STARTED) {
+          this.pipActive = true;
+          AppStorage.setOrCreate<boolean>('pipActiveGlobal', true);
+          AppStorage.setOrCreate<boolean>('floatPipActive', false);
+          AppStorage.setOrCreate<string>('pipRestorePage', 'pages/IJKPlayerPage');
+          this.syncIjkPiPStatus();
+        } else if (state === PiPWindow.PiPState.ABOUT_TO_RESTORE) {
+          AppStorage.setOrCreate<boolean>('floatPipActive', false);
+          try {
+            PlayerSystemBars.hideStatusAfterRestore(getContext(this) as common.UIAbilityContext);
+          } catch (_eBars) {}
+        } else if (state === PiPWindow.PiPState.STOPPED) {
+          this.pipActive = false;
+          AppStorage.setOrCreate<boolean>('pipActiveGlobal', false);
+          AppStorage.setOrCreate<boolean>('floatPipActive', false);
+          const oldController: PiPWindow.PiPController | null = this.pipController;
+          this.pipController = null;
+          this.pipInited = false;
+          if (oldController !== null) {
+            try { oldController.setAutoStartEnabled(false); } catch (_e) {}
+            try { oldController.off('stateChange'); oldController.off('controlEvent'); } catch (_e) {}
+          }
+          // 用户点小窗关闭/拖入垃圾桶：暂停播放，避免后台继续出声
+          const userClosed: boolean = reason === 'panelActionDelete' || reason === 'dragDelete'
+            || ((reason === '0' || reason.length === 0) && !this.pipStopRequestedByApp);
+          this.pipStopRequestedByApp = false;
+          if (userClosed) {
+            if (this.playing) { this.togglePlay(); }
+            this.saveHistory(true);
+            return;
+          }
+          // 从画中画还原全屏时系统会以 requestDelete 销毁旧控制器，需重建并重新武装 autoStart
+          if (!this.disposed && this.playing) {
+            this.scheduleTimer((): void => { this.ensureIjkPiP(); }, 300);
+          }
+        }
+      });
+      this.syncIjkPiPStatus();
+    } catch (e) {
+      this.pipInited = false;
+      this.pipController = null;
+      hilog.warn(DOMAIN, TAG, 'pip init failed: %{public}s', String(e));
+    }
+  }
+
+  private startIjkPipStopWatcher(): void {
+    this.pipStopWatcher.start((): void => {
+      if (!this.pipActive) { return; }
+      this.pipStopRequestedByApp = true;
+      this.stopIjkPiP();
+    });
+  }
+
+  private syncIjkPiPStatus(): void {
+    const c: PiPWindow.PiPController | null = this.pipController;
+    if (c === null) { return; }
+    try {
+      c.updatePiPControlStatus(PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE,
+        this.playing ? PiPWindow.PiPControlStatus.PLAY : PiPWindow.PiPControlStatus.PAUSE);
+    } catch (_e) {}
+  }
+
+  private setIjkPiPAutoStart(enabled: boolean): void {
+    const c: PiPWindow.PiPController | null = this.pipController;
+    if (c === null) { return; }
+    try { c.setAutoStartEnabled(enabled && !isListenVideoEnabled()); } catch (_e) {}
+  }
+
+  private stopIjkPiP(): void {
+    const c: PiPWindow.PiPController | null = this.pipController;
+    const wasActive: boolean = this.pipActive;
+    this.pipActive = false;
+    this.pipInited = false;
+    this.pipController = null;
+    if (c !== null) {
+      try { c.setAutoStartEnabled(false); } catch (_e) {}
+      try { c.off('stateChange'); c.off('controlEvent'); } catch (_e) {}
+      if (wasActive || AppStorage.get<boolean>('pipActiveGlobal') === true) {
+        this.pipStopRequestedByApp = true;
+        try { c.stopPiP().catch((_e: Object): void => {}); } catch (_e) {}
+      }
+    }
+    AppStorage.setOrCreate<boolean>('pipActiveGlobal', false);
+    AppStorage.setOrCreate<boolean>('floatPipActive', false);
+  }
+
   private toggleScreenLock(): void {
     this.screenLocked = !this.screenLocked;
     if (this.screenLocked) { this.showControls = false; }
@@ -2323,22 +2458,14 @@ struct IJKPlayerPage {
             XComponent({
               id: SURFACE_ID,
               type: XComponentType.SURFACE,
-              libraryname: 'ijkplayer_napi'
+              libraryname: 'ijkplayer_napi',
+              controller: this.pipXcController
             })
               .onLoad((context: Object): void => { this.onSurfaceLoad(context); })
               .onDestroy((): void => { this.contextObj = null; })
               .width(this.videoBoxW() > 0 ? this.videoBoxW() : '100%')
               .height(this.videoBoxH() > 0 ? this.videoBoxH() : '100%')
               .backgroundColor(Color.Black)
-              .onAreaChange((_o: Area, n: Area): void => {
-                const w: number = n.width as number;
-                const h: number = n.height as number;
-                if (w > 0 && h > 0) {
-                  this.containerW = w;
-                  this.containerH = h;
-                  this.isLand = w > h;
-                }
-              })
 
             if (this.danmakuEnabled && this.danmakuItems.length > 0) {
               DanmakuView({
