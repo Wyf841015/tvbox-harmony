@@ -6,14 +6,29 @@
 # 显式指定可消除 jvm_boot.log 里的这条警告（纯日志整洁，与稳定性无关）。
 -XX:UseSVE=0
 
+# 解锁 diagnostic 参数（ImplicitNullChecks / DisablePrimordialThreadGuardPages 需要）
+-XX:+UnlockDiagnosticVMOptions
+
+# 性能：JDK17 默认 G1 对 384MB 小堆元数据开销偏大；ParallelGC 分代堆停顿更短、更省内存。
+-XX:+UseParallelGC
+# 关闭 perfdata / attach，减少后台线程与共享内存开销
+-XX:-UsePerfData
+-XX:+DisableAttachMechanism
+# OHOS 线程栈 guard page 可能分配失败导致随机崩溃
+-XX:+DisablePrimordialThreadGuardPages
+# OHOS 沙箱 /dev/random 可能阻塞，走 getrandom 路径
+-Djava.security.egd=file:/dev/./urandom
+# 沙箱 locale 可能是 ASCII，固定中文路径/classpath 使用的编码为 UTF-8
+-Dfile.encoding=UTF-8
+-Dsun.jnu.encoding=UTF-8
+
 # 堆上限：dex2jar 转换 7MB dex 实测下限 192MB（128m 必 OOM），
 # 不设时默认 = 物理内存 1/4（2GB 设备 512MB，4GB 设备 1GB，偏大易被系统杀）
 -Xmx384m
 
 # 【崩溃修复】关闭隐式空检查：鸿蒙 DFX 抢占 SIGSEGV，导致 JIT 隐式空检查无法转成 NPE 而崩溃。
 # 关闭后 JIT 生成显式判空，空引用直接抛 Java NPE（可被 SpiderRunner.callJar 捕获返回错误），不再 SIGSEGV。
-# 注意：ImplicitNullChecks 是 diagnostic flag，必须先 UnlockDiagnosticVMOptions。
--XX:+UnlockDiagnosticVMOptions
+# 注意：ImplicitNullChecks 是 diagnostic flag，上面已先 UnlockDiagnosticVMOptions。
 -XX:-ImplicitNullChecks
 
 # 纯解释模式，绕开 JIT 的权限/RWX 限制（若 ALLOW_WRITABLE_CODE_MEMORY 没授予）
