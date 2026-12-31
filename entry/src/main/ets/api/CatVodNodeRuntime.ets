@@ -44,12 +44,15 @@ class CatVodNodeRuntime {
     return this.started;
   }
 
-  /** 切回 TVBox/JVM 前停止 Node（不 dlclose，先 uv_stop 让 libuv 线程退出） */
+  /** 切回 TVBox/JVM 前停止 Node（uv_async 触发 uv_stop 并 join 线程） */
   async stop(): Promise<void> {
     if (!this.started) { return; }
+    const t0: number = Date.now();
     try {
-      const ok: boolean = await catvodNode.stopNode();
-      hilog.info(DOMAIN, 'CatVodNode', 'stopNode ok=%{public}s', String(ok));
+      const pending: Promise<boolean> = catvodNode.stopNode();
+      hilog.info(DOMAIN, 'CatVodNode', 'stopNode dispatched ms=%{public}d', Date.now() - t0);
+      const ok: boolean = await pending;
+      hilog.info(DOMAIN, 'CatVodNode', 'stopNode ok=%{public}s ms=%{public}d', String(ok), Date.now() - t0);
     } catch (e) {
       hilog.warn(DOMAIN, 'CatVodNode', 'stopNode exception: %{public}s', formatError(e));
     }
