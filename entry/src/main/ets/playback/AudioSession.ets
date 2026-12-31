@@ -22,6 +22,7 @@ import {
   AudioMediaSessionHooks,
   AudioMediaPlaybackState
 } from './AudioMediaSessionBridge';
+import { AVPlayerAudit } from './AVPlayerAudit';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'AudioSession';
@@ -652,10 +653,9 @@ export class AudioSession {
     this.requestHeaders.forEach((value: string, key: string): void => {
       headers[key] = value;
     });
-    media.createAVPlayer().then((created: media.AVPlayer): Promise<void> => {
+    AVPlayerAudit.create('AudioSession').then((created: media.AVPlayer): Promise<void> => {
       if (gen !== this.generation || this.released) {
-        created.release().catch((): void => {});
-        return Promise.reject(new Error('stale player'));
+        return AVPlayerAudit.release('AudioSession-stale', created);
       }
       this.releasePlayerQuiet();
       this.player = created;
@@ -972,7 +972,7 @@ export class AudioSession {
       p.off('durationUpdate');
       p.off('error');
     } catch (_e) {}
-    p.release().catch((): void => {});
+    AVPlayerAudit.release('AudioSession', p).catch((_e: Object): void => {});
   }
 
   /** 用户点停止/关闭：彻底释放会话并撤掉顶部控制窗 */

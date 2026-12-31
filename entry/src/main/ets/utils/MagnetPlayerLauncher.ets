@@ -5,6 +5,7 @@
  * 支持 timeUpdate/seekDone → setSeekWindow、bufferingUpdate 提示与错误回调。
  */
 import { media } from '@kit.MediaKit';
+import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 export interface MagnetPlayerCallbacks {
   onState?: (state: string) => void;
@@ -61,9 +62,9 @@ export class MagnetPlayerLauncher {
     this.preparing = false;
     this.started = false;
     try {
-      const p: media.AVPlayer = await media.createAVPlayer();
+      const p: media.AVPlayer = await AVPlayerAudit.create('MagnetPlayerLauncher');
       if (this.released) {
-        await p.release();
+        await AVPlayerAudit.release('MagnetPlayerLauncher-stale', p);
         return false;
       }
       this.player = p;
@@ -142,7 +143,7 @@ export class MagnetPlayerLauncher {
     const p: media.AVPlayer | null = this.player;
     this.player = null;
     if (p !== null) {
-      try { await p.release(); } catch (_e) {}
+      await AVPlayerAudit.release('MagnetPlayerLauncher', p);
     }
   }
 }

@@ -68,6 +68,7 @@ import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackStat
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
 import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 interface PlayerParams {
   vodId: string;
@@ -764,7 +765,7 @@ struct PlayerPage {
     try {
       OrientationManager.resetToSystem(this.getUIContext().getHostContext() as common.UIAbilityContext).catch((): void => {});
     } catch (_eOrient) {}
-    this.releaseAVPlayer().catch((): void => {});
+    this.releaseAVPlayer().then((): void => { AVPlayerAudit.logSnapshot(); }).catch((): void => {});
     if (!this.castHelper.isCasting) {
       this.castHelper.release();
     }
@@ -1101,9 +1102,9 @@ struct PlayerPage {
   private async createAVPlayerInternal(): Promise<void> {
     try {
       await this.releaseAVPlayer();
-      const player: media.AVPlayer = await media.createAVPlayer();
+      const player: media.AVPlayer = await AVPlayerAudit.create('PlayerPage');
       if (this.disposed) {
-        try { await player.release(); } catch (_eRelease) {}
+        await AVPlayerAudit.release('PlayerPage-stale', player);
         return;
       }
       this.avPlayer = player;
@@ -1130,7 +1131,7 @@ struct PlayerPage {
     const player: media.AVPlayer | null = this.avPlayer;
     this.avPlayer = null;
     if (player !== null) {
-      try { await player.release(); } catch (_eRelease) {}
+      await AVPlayerAudit.release('PlayerPage', player);
     }
   }
 

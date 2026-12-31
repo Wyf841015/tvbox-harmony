@@ -4,6 +4,7 @@
  * 解决 Video 组件无法设置 Referer/User-Agent 导致播放2秒停止的问题
  */
 import { media } from '@kit.MediaKit';
+import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 /** 播放器回调接口 */
 export interface AVPlayerCallback {
@@ -46,12 +47,14 @@ export struct AVPlayerView {
   @State private hasError: boolean = false;
   private currentSpeed: number = 1.0;
   private pendingSeek: number = -1;
+  private disposed: boolean = false;
 
   aboutToAppear() {
     this.initPlayer();
   }
 
   aboutToDisappear() {
+    this.disposed = true;
     this.releasePlayer();
   }
 
@@ -63,7 +66,12 @@ export struct AVPlayerView {
   /** 初始化 AVPlayer */
   private async initPlayer(): Promise<void> {
     try {
-      this.avPlayer = await media.createAVPlayer();
+      const player: media.AVPlayer = await AVPlayerAudit.create('AVPlayerView');
+      if (this.disposed) {
+        await AVPlayerAudit.release('AVPlayerView-stale', player);
+        return;
+      }
+      this.avPlayer = player;
       this.setupEventListeners();
     } catch (e) {
       console.error('[AVPlayerView] createAVPlayer failed: ' + (e as Error).message);
@@ -290,10 +298,9 @@ export struct AVPlayerView {
   /** 释放播放器 */
   releasePlayer(): void {
     if (this.avPlayer) {
-      try {
-        this.avPlayer.release();
-      } catch (_e) {}
+      const p: media.AVPlayer = this.avPlayer;
       this.avPlayer = null;
+      AVPlayerAudit.release('AVPlayerView', p).catch((): void => {});
     }
   }
 

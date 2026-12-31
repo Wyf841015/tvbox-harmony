@@ -17,6 +17,7 @@ import {
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { PageNav } from '../components/PageNav';
 import { PlayerSystemBars } from '../utils/PlayerSystemBars';
+import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 interface FullPlayerParams {
   vodId: string;
@@ -53,6 +54,7 @@ struct FloatPlayerPage {
   private rootDownY: number = 0;
   private rectListenerRegistered: boolean = false;
   private avPlayer: media.AVPlayer | null = null;
+  private disposed: boolean = false;
   private xComponentController: XComponentController = new XComponentController();
   private surfaceId: string = '';
   private headers: Map<string, string> = new Map<string, string>();
@@ -90,6 +92,7 @@ struct FloatPlayerPage {
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
     if (this.rootDragTimer !== 0) {
       clearTimeout(this.rootDragTimer);
       this.rootDragTimer = 0;
@@ -202,7 +205,11 @@ struct FloatPlayerPage {
 
   private async initPlayer(): Promise<void> {
     try {
-      const player: media.AVPlayer = await media.createAVPlayer();
+      const player: media.AVPlayer = await AVPlayerAudit.create('FloatPlayerPage');
+      if (this.disposed) {
+        await AVPlayerAudit.release('FloatPlayerPage-stale', player);
+        return;
+      }
       this.avPlayer = player;
       player.on('stateChange', (state: string): void => {
         if (state === 'initialized') {
@@ -621,7 +628,7 @@ struct FloatPlayerPage {
     const player: media.AVPlayer | null = this.avPlayer;
     this.avPlayer = null;
     if (player !== null) {
-      try { player.release(); } catch (_e) {}
+      AVPlayerAudit.release('FloatPlayerPage', player).catch((_e: Object): void => {});
     }
   }
 

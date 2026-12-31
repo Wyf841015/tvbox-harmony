@@ -39,6 +39,7 @@ import { MpvPlayerEventHub, MpvEventSink, MpvVideoParams } from '../utils/MpvEve
 import { Media, Player } from '@mpv-ohos/mpv-arkts';
 import { PiPStopWatcher } from '../utils/PiPStopWatcher';
 import { getPreferredEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { AVPlayerAudit } from '../playback/AVPlayerAudit';
 
 const PREF_KEY_LIVE_URL: string = 'live_url';
 const PREF_KEY_LIVE_GROUP_INDEX: string = 'live_group_index';
@@ -523,6 +524,7 @@ struct LivePlayPage {
     if (this.pendingClickTimerId !== -1) { clearTimeout(this.pendingClickTimerId); this.pendingClickTimerId = -1; }
     if (this.useMpv && this.mpvSink) { MpvPlayerEventHub.clearSink(this.mpvSink); this.mpvSink = null; }
     this.releaseAVPlayer();
+    AVPlayerAudit.logSnapshot();
     if (!this.castHelper.isCasting) {
       this.castHelper.release();
     }
@@ -645,7 +647,12 @@ struct LivePlayPage {
 
   async initAVPlayer(): Promise<void> {
     try {
-      this.avPlayer = await media.createAVPlayer();
+      const created: media.AVPlayer = await AVPlayerAudit.create('LivePlayPage');
+      if (this.disposed || this.useMpv) {
+        await AVPlayerAudit.release('LivePlayPage-stale', created);
+        return;
+      }
+      this.avPlayer = created;
       this.setupAVPlayerEvents();
       hilog.info(DOMAIN, TAG, 'AVPlayer created');
     } catch (e) {
@@ -668,8 +675,9 @@ struct LivePlayPage {
       return;
     }
     if (this.avPlayer) {
-      try { this.avPlayer.release(); } catch (_e) {}
+      const p: media.AVPlayer = this.avPlayer;
       this.avPlayer = null;
+      AVPlayerAudit.release('LivePlayPage', p).catch((_e: Object): void => {});
     }
   }
 
