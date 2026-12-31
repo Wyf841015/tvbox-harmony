@@ -1701,6 +1701,7 @@ struct DetailPage {
         url: resolvedEntry.resolved ? resolvedEntry.url : ep.url,
         title: info.name + ' · ' + ep.name,
         headers: resolvedEntry.resolved ? resolvedEntry.headers : EMPTY_HEADERS,
+        resolved: resolvedEntry.resolved,
         resumeMs: resumeMs,
         episodes: ijkEpisodes,
         epIndex: epIndex,

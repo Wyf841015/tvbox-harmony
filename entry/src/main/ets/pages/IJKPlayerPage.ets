@@ -90,6 +90,7 @@ interface IjkPlayerParams {
   url: string;
   title?: string;
   headers?: Record<string, string>;
+  resolved?: boolean;
   resumeMs?: number;
   episodes?: IjkEpisode[];
   epIndex?: number;
@@ -184,6 +185,13 @@ function parseSubtitleText(text: string): SubtitleCue[] {
     i++;
   }
   return out;
+}
+
+interface IjkResolvedSource {
+  url: string;
+  headers: Map<string, string>;
+  /** 磁力/规则复制载荷：ijk 无法直接播放，转交剪贴板 */
+  copyPayload: boolean;
 }
 
 @Entry
@@ -336,6 +344,8 @@ struct IJKPlayerPage {
   private player: IjkMediaPlayer = new IjkMediaPlayer();
   private contextObj: Object | null = null;
   private nativeSetupDone: boolean = false;
+  private playRequestSeq: number = 0;
+  private sourceReady: boolean = false;
   private headers: Map<string, string> = new Map<string, string>();
   private sourceKey: string = '';
   private flag: string = '';
@@ -635,11 +645,109 @@ struct IJKPlayerPage {
     this.speed = params.speed !== undefined ? params.speed : fallbackSpeed;
     this.playing = true;
     if (this.url.length === 0) { return; }
+    this.prepareAndOpen(this.url, this.headers, params.resolved !== true)
+      .catch((e: Error): void => { this.showError(e.message); });
+  }
+
+  /** 解析播放地址加硬超时：卡住的解析不能让页面永久停在加载/黑屏状态 */
+  private async withParseTimeout<T>(task: Promise<T>): Promise<T> {
+    let timerId: number = -1;
+    try {
+      return await Promise.race<T>([
+        task,
+        new Promise<T>((_resolve, reject): void => {
+          timerId = setTimeout((): void => { reject(new Error('解析播放地址超时')); }, 25000);
+        })
+      ]);
+    } finally {
+      if (timerId >= 0) { clearTimeout(timerId); }
+    }
+  }
+
+  /** 统一源地址解析门：所有播放入口（首播、历史续播、切集、手输 URL）均经此门后再交给 ijk */
+  private async prepareAndOpen(
+    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean
+  ): Promise<void> {
+    const seq: number = ++this.playRequestSeq;
+    this.sourceReady = false;
+    this.buffering = true;
+    this.showBufferOverlay = true;
+    const parseStartAt: number = Date.now();
+    let resolved: IjkResolvedSource;
+    try {
+      resolved = await this.resolveIjkSourceUrl(rawUrl, rawHeaders, needSourceParse);
+    } catch (e) {
+      if (seq !== this.playRequestSeq || this.disposed) { return; }
+      this.buffering = false;
+      this.showBufferOverlay = false;
+      this.showError((e as Error).message);
+      return;
+    }
+    if (seq !== this.playRequestSeq || this.disposed) { return; }
+    this.buffering = false;
+    this.showBufferOverlay = false;
+    if (resolved.copyPayload) {
+      this.showCopyPayloadDialog(resolved.url);
+      return;
+    }
+    if (/^(@lazyRule=|@rule=|hiker:|\.js:|js:)/i.test(resolved.url.trim())) {
+      this.showError('播放地址未解析成功，请重试或切换线路');
+      return;
+    }
+    this.url = resolved.url;
+    this.headers = resolved.headers;
+    this.sourceReady = true;
+    hilog.info(DOMAIN, TAG, 'ijk parse gate: %{public}dms urlLen=%{public}d',
+      Date.now() - parseStartAt, this.url.length);
     this.loadVideoSkipConfig().catch((): void => {});
     this.loadDanmaku().catch((): void => {});
     this.autoLoadLocalSubtitle();
     this.updateCastMetadata();
     this.openSource();
+  }
+
+  /**
+   * 非直链优先走 SourceViewModel（历史续播可能保存的是 1892410|||... 这类未解析采集 ID），
+   * 再经统一 resolvePlaybackUrl 规范化网盘令牌与过长伪直链。
+   */
+  private async resolveIjkSourceUrl(
+    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean
+  ): Promise<IjkResolvedSource> {
+    let targetUrl: string = rawUrl;
+    let targetHeaders: Map<string, string> = new Map<string, string>();
+    rawHeaders.forEach((v: string, k: string): void => { targetHeaders.set(k, v); });
+    const isDirect: boolean = /^https?:\/\//i.test(targetUrl.trim());
+    if (needSourceParse && !isDirect && this.sourceKey.length > 0 && this.flag.length > 0) {
+      if (this.vodId.length > 0) {
+        const epName: string = (this.epIndex >= 0 && this.epIndex < this.episodes.length)
+          ? this.episodes[this.epIndex].name : '';
+        SourceViewModel.setTicketRefreshContext(
+          this.sourceKey, this.vodId, this.flag, this.epIndex, epName);
+      }
+      try {
+        const info = await this.withParseTimeout(
+          SourceViewModel.getPlayContentWithPrefetch(this.sourceKey, this.flag, targetUrl));
+        if (info !== null && info.url.length > 0) {
+          targetUrl = info.url;
+          targetHeaders = new Map<string, string>();
+          info.header.forEach((v: string, k: string): void => { targetHeaders.set(k, v); });
+          if (info.copy === true || /^(magnet:|thunder:|ed2k:)/i.test(targetUrl.trim())) {
+            return { url: targetUrl, headers: targetHeaders, copyPayload: true };
+          }
+        }
+      } catch (e) {
+        throw new Error('解析播放地址失败：' + (e as Error).message);
+      }
+    }
+    if (/^(magnet:|thunder:|ed2k:)/i.test(targetUrl.trim())) {
+      return { url: targetUrl, headers: targetHeaders, copyPayload: true };
+    }
+    const normalized = await this.withParseTimeout(resolvePlaybackUrl(targetUrl, targetHeaders));
+    return {
+      url: normalized.url,
+      headers: normalized.converted ? normalized.headers : targetHeaders,
+      copyPayload: false
+    };
   }
 
   /** XComponent 加载完成后初始化 ijk 内核 */
@@ -656,7 +764,7 @@ struct IJKPlayerPage {
   }
 
   private openSource(): void {
-    if (this.contextObj === null || this.url.length === 0 || this.error.length > 0) { return; }
+    if (!this.sourceReady || this.contextObj === null || this.url.length === 0 || this.error.length > 0) { return; }
     if (/^(magnet:|thunder:|ed2k:|@lazyRule=|@rule=|hiker:|\.js:|js:)/i.test(this.url.trim())) {
       this.showCopyPayloadDialog(this.url.trim());
       return;
@@ -2391,16 +2499,12 @@ struct IJKPlayerPage {
     this.title = this.baseTitle + (this.episodes[index].name.length > 0 ? ' · ' + this.episodes[index].name : '');
     this.url = this.episodes[index].url;
     this.updateCastMetadata();
-    try {
-      await resolvePlaybackUrl(this.url, this.headers);
-    } catch (_e) {}
     this.saveHistory(true);
-    this.loadVideoSkipConfig().catch((): void => {});
-    this.loadDanmaku().catch((): void => {});
-    this.autoLoadLocalSubtitle();
     try { this.player.stop(); } catch (_e) {}
     try { this.player.reset(); } catch (_e) {}
-    this.openSource();
+    // 切集同样经统一解析门：海阔规则选集 URL 可能是未解析的采集 ID 或网盘令牌
+    this.prepareAndOpen(this.url, this.headers, true)
+      .catch((e: Error): void => { this.showError(e.message); });
   }
 
   private openInputUrl(): void {
@@ -2416,25 +2520,16 @@ struct IJKPlayerPage {
     this.epIndex = 0;
     this.title = 'ijk 播放';
     this.baseTitle = 'ijk 播放';
+    this.sourceKey = '';
+    this.flag = '';
+    this.vodId = '';
     this.error = '';
     this.playing = true;
     this.hwdecTried = false;
     this.softDecodeFallback = !this.hwdecUserEnabled;
     this.streamOpened = false;
-    if (/^file:\/\//i.test(raw)) {
-      this.openSource();
-      return;
-    }
-    resolvePlaybackUrl(raw, new Map<string, string>()).then((r): void => {
-      if (this.disposed) { return; }
-      this.url = r.url;
-      this.headers = r.headers;
-      this.openSource();
-    }).catch((e: Error): void => {
-      this.url = raw;
-      this.openSource();
-      hilog.warn(DOMAIN, TAG, 'input url resolve failed: %{public}s', e.message);
-    });
+    this.prepareAndOpen(raw, new Map<string, string>(), false)
+      .catch((e: Error): void => { this.showError(e.message); });
   }
 
   private async browseLocalVideo(): Promise<void> {
@@ -2485,7 +2580,8 @@ struct IJKPlayerPage {
       this.epIndex = 0;
       this.error = '';
       this.playing = true;
-      this.openSource();
+      this.prepareAndOpen(dest, new Map<string, string>(), false)
+        .catch((e: Error): void => { this.showError(e.message); });
     } catch (_e) {
       promptAction.showToast({ message: '选择本地视频失败' });
     }
