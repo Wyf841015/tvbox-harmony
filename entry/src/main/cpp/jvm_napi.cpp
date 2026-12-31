@@ -549,7 +549,7 @@ static void JNICALL VmExit(jint code) {
     }
     char marker[64];
     snprintf(marker, sizeof(marker), "exit code=%d", static_cast<int>(code));
-    WriteRuntimeFatalMarker(marker);
+    if (code != 0) WriteRuntimeFatalMarker(marker);
     _exit(code == 0 ? 1 : code);
 }
 static void JNICALL VmAbort() {

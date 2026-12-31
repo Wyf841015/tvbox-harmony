@@ -72,13 +72,16 @@ class ConvertSemaphore {
     await new Promise<void>((resolve): void => {
       this.waiters.push((): void => { resolve(); });
     });
-    this.active++;
+    // release() 直接把名额转交给等待者，active 保持不变，避免微任务间隙被新调用插队超限
   }
 
   release(): void {
-    if (this.active > 0) this.active--;
     const next: (() => void) | undefined = this.waiters.shift();
-    if (next !== undefined) next();
+    if (next !== undefined) {
+      next();
+    } else if (this.active > 0) {
+      this.active--;
+    }
   }
 }
 const convertSemaphore: ConvertSemaphore = new ConvertSemaphore(1);
