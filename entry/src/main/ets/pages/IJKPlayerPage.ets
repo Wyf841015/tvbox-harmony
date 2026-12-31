@@ -335,6 +335,7 @@ struct IJKPlayerPage {
 
   private player: IjkMediaPlayer = new IjkMediaPlayer();
   private contextObj: Object | null = null;
+  private nativeSetupDone: boolean = false;
   private headers: Map<string, string> = new Map<string, string>();
   private sourceKey: string = '';
   private flag: string = '';
@@ -500,8 +501,21 @@ struct IJKPlayerPage {
       this.listenBgActive = false;
       AudioMediaSessionBridge.shared().destroy(AudioMediaSessionBridge.TAG_VIDEO_LISTEN).catch((): void => {});
     }
+    this.releaseNative();
+  }
+
+  /**
+   * 同步释放 native 播放器。
+   * @ohos/ijkplayer 的 native 层以 SURFACE_ID 作为全局 key 保存 IjkMediaPlayer 实例，
+   * releaseAsync() 走 libuv 异步队列，退出后立即重进会与下一次 native_setup() 竞争，
+   * 导致新页面绑定到已销毁的旧 surface（有声音无图像）。同步 release() 可立即摘除旧实例。
+   */
+  private releaseNative(): void {
+    if (!this.nativeSetupDone) { return; }
+    this.nativeSetupDone = false;
     try { this.player.stop(); } catch (_e) {}
-    try { this.player.releaseAsync().catch((): void => {}); } catch (_e) {}
+    try { this.player.release(); } catch (_e) {}
+    hilog.info(DOMAIN, TAG, 'ijk native released id=%{public}s', SURFACE_ID);
   }
 
   private getIjkWindow(): Promise<window.Window> {
@@ -652,8 +666,12 @@ struct IJKPlayerPage {
     this.bufferingSince = -1;
     this.hwdecTried = false;
     try {
-      this.player.setContext(this.contextObj, SURFACE_ID);
-      this.player.native_setup();
+      if (!this.nativeSetupDone) {
+        this.player.setContext(this.contextObj, SURFACE_ID);
+        this.player.native_setup();
+        this.nativeSetupDone = true;
+        hilog.info(DOMAIN, TAG, 'ijk native setup id=%{public}s', SURFACE_ID);
+      }
       this.player.setOption(IJK_CAT_FORMAT, 'timeout', '10000000');
       this.player.setOption(IJK_CAT_FORMAT, 'connect_timeout', '10000000');
       if (this.url.toLowerCase().startsWith('rtsp')) {
@@ -2499,7 +2517,7 @@ struct IJKPlayerPage {
   private closePage(): void {
     this.saveHistory(true);
     this.applyKeepScreenOn(false);
-    try { this.player.stop(); } catch (_e) {}
+    this.releaseNative();
     try { router.back(); } catch (_e) {}
   }
 
@@ -2515,7 +2533,7 @@ struct IJKPlayerPage {
               controller: this.pipXcController
             })
               .onLoad((context: Object): void => { this.onSurfaceLoad(context); })
-              .onDestroy((): void => { this.contextObj = null; })
+              .onDestroy((): void => { this.releaseNative(); this.contextObj = null; })
               .width(this.videoBoxW() > 0 ? this.videoBoxW() : '100%')
               .height(this.videoBoxH() > 0 ? this.videoBoxH() : '100%')
               .scale({ x: this.visualScaleX(), y: this.visualScaleY(), centerX: '50%', centerY: '50%' })
