@@ -8,6 +8,7 @@
     "pages/PlayerPage",
     "pages/AudioPlayerPage",
     "pages/MpvPlayerPage",
+    "pages/IJKPlayerPage",
     "pages/FloatPlayerPage",
     "pages/SettingsPage",
     "pages/BackupRestorePage",
