@@ -51,11 +51,25 @@ public class SpiderRunner {
         }
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, ClassLoader> JAR_LOADERS =
-        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MAX_JAR_LOADERS = 48;
+    private static final int MAX_SPIDERS = 96;
+    private static final int MAX_METHOD_CACHE = 512;
+    private static final int MAX_GUARD_WARMED = 64;
+
+    /** 有界 LRU：防止长时间运行/多源扫描时 spider、ClassLoader、反射缓存无限增长。 */
+    private static final java.util.Map<String, ClassLoader> JAR_LOADERS =
+        new java.util.LinkedHashMap<String, ClassLoader>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, ClassLoader> eldest) {
+                return size() > MAX_JAR_LOADERS;
+            }
+        };
 
     private static ClassLoader jarLoader(String jarPath) throws Exception {
-        ClassLoader existing = JAR_LOADERS.get(jarPath);
+        ClassLoader existing;
+        synchronized (JAR_LOADERS) {
+            existing = JAR_LOADERS.get(jarPath);
+        }
         if (existing != null) return existing;
         synchronized (JAR_LOADERS) {
             existing = JAR_LOADERS.get(jarPath);
@@ -68,6 +82,18 @@ public class SpiderRunner {
             ClassLoader loader = new ChildFirstLoader(new java.net.URL[]{url}, ClassLoader.getSystemClassLoader());
             JAR_LOADERS.put(jarPath, loader);
             return loader;
+        }
+    }
+
+    private static java.util.List<ClassLoader> snapshotJarLoaders() {
+        synchronized (JAR_LOADERS) {
+            return new ArrayList<ClassLoader>(JAR_LOADERS.values());
+        }
+    }
+
+    private static void closeJarLoader(ClassLoader cl) {
+        if (cl instanceof java.io.Closeable) {
+            try { ((java.io.Closeable) cl).close(); } catch (Throwable ignore) {}
         }
     }
 
@@ -111,8 +137,21 @@ public class SpiderRunner {
         }
     }
 
-    private static final java.util.Set<String> GUARD_WARMED =
-        java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+    private static final java.util.Map<String, Boolean> GUARD_WARMED =
+        new java.util.LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> eldest) {
+                return size() > MAX_GUARD_WARMED;
+            }
+        };
+
+    private static boolean guardWarmedContains(String key) {
+        synchronized (GUARD_WARMED) { return GUARD_WARMED.containsKey(key); }
+    }
+
+    private static void guardWarmedPut(String key) {
+        synchronized (GUARD_WARMED) { GUARD_WARMED.put(key, Boolean.TRUE); }
+    }
 
     /** 每个 ClassLoader 的 Init.context 注入记录（避免热路径每次调用都反射注入）。 */
     private static final java.util.Map<ClassLoader, Boolean> INIT_CONTEXT_DONE =
@@ -124,24 +163,90 @@ public class SpiderRunner {
      */
     public static String resetRuntimeCaches() {
         try {
-            final int spiders = SPIDERS.size();
-            final int loaders = JAR_LOADERS.size();
-            final int methods = METHOD_CACHE.size();
-            final int warmed = GUARD_WARMED.size();
-            SPIDERS.clear();
-            METHOD_CACHE.clear();
-            GUARD_WARMED.clear();
+            int spiders;
+            synchronized (SPIDERS) { spiders = SPIDERS.size(); }
+            final int loaders;
+            synchronized (JAR_LOADERS) { loaders = JAR_LOADERS.size(); }
+            int methods;
+            synchronized (METHOD_CACHE) { methods = METHOD_CACHE.size(); }
+            final int warmed;
+            synchronized (GUARD_WARMED) { warmed = GUARD_WARMED.size(); }
+            synchronized (SPIDERS) { SPIDERS.clear(); }
+            synchronized (METHOD_CACHE) { METHOD_CACHE.clear(); }
+            synchronized (GUARD_WARMED) { GUARD_WARMED.clear(); }
+            synchronized (PROXY_ORIGIN_CACHE) { PROXY_ORIGIN_CACHE.clear(); }
+            synchronized (PROXY_CLASS_CACHE) { PROXY_CLASS_CACHE.clear(); }
             INIT_CONTEXT_DONE.clear();
             synchronized (JAR_LOADERS) {
-                for (ClassLoader cl : JAR_LOADERS.values()) {
-                    if (cl instanceof java.io.Closeable) {
-                        try { ((java.io.Closeable) cl).close(); } catch (Throwable ignore) {}
-                    }
-                }
+                for (ClassLoader cl : JAR_LOADERS.values()) closeJarLoader(cl);
                 JAR_LOADERS.clear();
             }
             return "{\"ok\":true,\"spiders\":" + spiders + ",\"loaders\":" + loaders
                 + ",\"methods\":" + methods + ",\"warmed\":" + warmed + "}";
+        } catch (Throwable t) {
+            Throwable u = t;
+            while (u.getCause() != null) u = u.getCause();
+            return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + "}";
+        }
+    }
+
+    /** 运行时统计：堆、线程、已加载类、各缓存大小，供诊断页/日志观察内存与泄漏趋势。 */
+    public static String stats() {
+        try {
+            Runtime rt = Runtime.getRuntime();
+            final long total = rt.totalMemory();
+            final long free = rt.freeMemory();
+            final long max = rt.maxMemory();
+            int spiders;
+            synchronized (SPIDERS) { spiders = SPIDERS.size(); }
+            int loaders;
+            synchronized (JAR_LOADERS) { loaders = JAR_LOADERS.size(); }
+            int methods;
+            synchronized (METHOD_CACHE) { methods = METHOD_CACHE.size(); }
+            int warmed;
+            synchronized (GUARD_WARMED) { warmed = GUARD_WARMED.size(); }
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("ok", true);
+            o.put("heapUsedMb", (total - free) / (1024 * 1024));
+            o.put("heapTotalMb", total / (1024 * 1024));
+            o.put("heapMaxMb", max / (1024 * 1024));
+            o.put("threads", Thread.activeCount());
+            try {
+                o.put("loadedClasses", java.lang.management.ManagementFactory.getClassLoadingMXBean()
+                    .getLoadedClassCount());
+            } catch (Throwable ignore) {}
+            o.put("spiders", spiders);
+            o.put("loaders", loaders);
+            o.put("methods", methods);
+            o.put("warmed", warmed);
+            return o.toString();
+        } catch (Throwable t) {
+            Throwable u = t;
+            while (u.getCause() != null) u = u.getCause();
+            return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + "}";
+        }
+    }
+
+    /** 运行期内存压力时释放部分缓存：只丢弃可重建的 spider/method 引用，不关闭在途 ClassLoader。 */
+    public static String trimRuntimeCaches() {
+        try {
+            int removedSpiders = 0;
+            int removedMethods;
+            synchronized (SPIDERS) {
+                int target = Math.max(8, MAX_SPIDERS / 2);
+                java.util.Iterator<java.util.Map.Entry<String, Object>> it = SPIDERS.entrySet().iterator();
+                while (SPIDERS.size() > target && it.hasNext()) {
+                    it.next();
+                    it.remove();
+                    removedSpiders++;
+                }
+            }
+            synchronized (METHOD_CACHE) {
+                removedMethods = METHOD_CACHE.size();
+                METHOD_CACHE.clear();
+            }
+            return "{\"ok\":true,\"spidersRemoved\":" + removedSpiders
+                + ",\"methodsRemoved\":" + removedMethods + "}";
         } catch (Throwable t) {
             Throwable u = t;
             while (u.getCause() != null) u = u.getCause();
@@ -157,8 +262,8 @@ public class SpiderRunner {
      */
     public static String guardWarmup(String jarPath, long waitMs) {
         try {
-            if (GUARD_WARMED.contains(jarPath)) return "cached";
-            GUARD_WARMED.add(jarPath);
+            if (guardWarmedContains(jarPath)) return "cached";
+            guardWarmedPut(jarPath);
             ClassLoader cl = jarLoader(jarPath);
             injectInitContext(cl);
             Class<?> cf;
@@ -214,6 +319,16 @@ public class SpiderRunner {
      * 返回 JSON：{"ok":true,"status":200|302,"contentType":"...","location":"...","bodyBase64":"..."}
      * body 用 base64 承载二进制（mpd/ts/m3u8 都可能），避免 JSON 转义损坏。
      */
+    /** 代理响应上限：防止异常源返回超大流导致 byte[]/Base64/JSON 多份拷贝把 384MB 堆打满。 */
+    private static final int MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024;
+
+    private static final java.util.Map<ClassLoader, java.lang.ref.WeakReference<java.lang.reflect.Method>> PROXY_ORIGIN_CACHE =
+        java.util.Collections.synchronizedMap(
+            new java.util.WeakHashMap<ClassLoader, java.lang.ref.WeakReference<java.lang.reflect.Method>>());
+    private static final java.util.Map<ClassLoader, java.lang.ref.WeakReference<java.lang.reflect.Method>> PROXY_CLASS_CACHE =
+        java.util.Collections.synchronizedMap(
+            new java.util.WeakHashMap<ClassLoader, java.lang.ref.WeakReference<java.lang.reflect.Method>>());
+
     public static String callProxy(String jarPath, String paramsJson) {
         try {
             org.json.JSONObject p = new org.json.JSONObject(paramsJson == null ? "{}" : paramsJson);
@@ -228,27 +343,27 @@ public class SpiderRunner {
             // 1) 指定 jar：优先 ProxyOrigin.proxy，其次任意 spider 的 proxy(Map)
             if (jarPath != null && jarPath.length() > 0) {
                 ClassLoader cl = jarLoader(jarPath);
-                proxyMethod = findProxyMethod(cl, "com.github.catvod.spider.ProxyOrigin");
-                if (proxyMethod == null) proxyMethod = findProxyMethod(cl, "com.github.catvod.spider.Proxy");
+                proxyMethod = findProxyMethodCached(cl, "com.github.catvod.spider.ProxyOrigin");
+                if (proxyMethod == null) proxyMethod = findProxyMethodCached(cl, "com.github.catvod.spider.Proxy");
             }
             // 2) 遍历所有已加载 jar：新版 spider.jar 的代理入口类叫 Proxy（旧版叫 ProxyOrigin）
             if (proxyMethod == null) {
-                for (ClassLoader cl : JAR_LOADERS.values()) {
-                    proxyMethod = findProxyMethod(cl, "com.github.catvod.spider.ProxyOrigin");
-                    if (proxyMethod == null) proxyMethod = findProxyMethod(cl, "com.github.catvod.spider.Proxy");
+                for (ClassLoader cl : snapshotJarLoaders()) {
+                    proxyMethod = findProxyMethodCached(cl, "com.github.catvod.spider.ProxyOrigin");
+                    if (proxyMethod == null) proxyMethod = findProxyMethodCached(cl, "com.github.catvod.spider.Proxy");
                     if (proxyMethod != null) break;
                 }
             }
             // 3) 系统 classpath 兜底
-            if (proxyMethod == null) proxyMethod = findProxyMethod(ClassLoader.getSystemClassLoader(), "com.github.catvod.spider.ProxyOrigin");
-            if (proxyMethod == null) proxyMethod = findProxyMethod(ClassLoader.getSystemClassLoader(), "com.github.catvod.spider.Proxy");
+            if (proxyMethod == null) proxyMethod = findProxyMethodCached(ClassLoader.getSystemClassLoader(), "com.github.catvod.spider.ProxyOrigin");
+            if (proxyMethod == null) proxyMethod = findProxyMethodCached(ClassLoader.getSystemClassLoader(), "com.github.catvod.spider.Proxy");
             if (proxyMethod == null) return "{\"ok\":false,\"error\":\"no proxy method in any jar\"}";
             Object[] rs = (Object[]) proxyMethod.invoke(null, (Object) map);
             if (rs == null || rs.length < 3) return "{\"ok\":false,\"error\":\"empty proxy result\"}";
             int status = rs[0] instanceof Number ? ((Number) rs[0]).intValue() : 200;
             String contentType = rs[1] == null ? "application/octet-stream" : String.valueOf(rs[1]);
             java.io.InputStream is = (java.io.InputStream) rs[2];
-            byte[] body = is == null ? new byte[0] : readAll(is);
+            byte[] body = readAll(is, MAX_PROXY_BODY_BYTES);
             String loc = "";
             // rs[3] 可能是 header map，里面含 Location（302 重定向）
             if (rs.length > 3 && rs[3] instanceof java.util.Map) {
@@ -279,12 +394,43 @@ public class SpiderRunner {
         return null;
     }
 
-    private static byte[] readAll(java.io.InputStream is) throws java.io.IOException {
-        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        return bos.toByteArray();
+    private static java.lang.reflect.Method findProxyMethodCached(ClassLoader cl, String className) {
+        java.util.Map<ClassLoader, java.lang.ref.WeakReference<java.lang.reflect.Method>> cache =
+            "com.github.catvod.spider.ProxyOrigin".equals(className) ? PROXY_ORIGIN_CACHE : PROXY_CLASS_CACHE;
+        synchronized (cache) {
+            java.lang.ref.WeakReference<java.lang.reflect.Method> ref = cache.get(cl);
+            if (ref != null) {
+                java.lang.reflect.Method cached = ref.get();
+                if (cached != null) return cached;
+            }
+        }
+        java.lang.reflect.Method m = findProxyMethod(cl, className);
+        if (m != null) {
+            synchronized (cache) {
+                cache.put(cl, new java.lang.ref.WeakReference<java.lang.reflect.Method>(m));
+            }
+        }
+        return m;
+    }
+
+    private static byte[] readAll(java.io.InputStream is, int maxBytes) throws java.io.IOException {
+        if (is == null) return new byte[0];
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new java.io.IOException("proxy response too large > " + maxBytes + " bytes");
+                }
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } finally {
+            try { is.close(); } catch (Throwable ignore) {}
+        }
     }
 
     public static String setPanCredentials(String json) {
@@ -360,7 +506,7 @@ public class SpiderRunner {
             // 对齐 TVBox JarLoader：同一 jar+spider+ext 复用实例，避免每次
             // newInstance + init（guard spider 的 init 会解析远程配置，很贵）。
         final String spKey = cacheKey + "|" + spiderClass + "|" + (ext == null ? "" : ext);
-            Object spider = SPIDERS.get(spKey);
+            Object spider = getSpider(spKey);
             if (spider == null) {
                 injectInitContext(cl, true);
                 Class<?> c = cl.loadClass(spiderClass);
@@ -371,7 +517,7 @@ public class SpiderRunner {
                     init.invoke(spider, android.app.Application.getInstance(), ext == null ? "" : ext);
                 }
                 injectInitContext(cl, true);
-                Object prev = SPIDERS.putIfAbsent(spKey, spider);
+                Object prev = putSpiderIfAbsent(spKey, spider);
                 if (prev != null) spider = prev;
             } else {
                 injectInitContext(cl);
@@ -726,17 +872,45 @@ public class SpiderRunner {
     }
 
     /** 按参数个数找方法（子类可能用不同签名，比如 categoryContent 有 3 参和 4 参版本） */
-    private static final java.util.concurrent.ConcurrentHashMap<String, Method> METHOD_CACHE =
-        new java.util.concurrent.ConcurrentHashMap<String, Method>();
-    private static final java.util.concurrent.ConcurrentHashMap<String, Object> SPIDERS =
-        new java.util.concurrent.ConcurrentHashMap<String, Object>();
+    private static final java.util.Map<String, Method> METHOD_CACHE =
+        new java.util.LinkedHashMap<String, Method>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Method> eldest) {
+                return size() > MAX_METHOD_CACHE;
+            }
+        };
+    private static final java.util.Map<String, Object> SPIDERS =
+        new java.util.LinkedHashMap<String, Object>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> eldest) {
+                return size() > MAX_SPIDERS;
+            }
+        };
+
+    private static Object getSpider(String key) {
+        synchronized (SPIDERS) { return SPIDERS.get(key); }
+    }
+
+    private static Object putSpiderIfAbsent(String key, Object value) {
+        synchronized (SPIDERS) {
+            Object prev = SPIDERS.get(key);
+            if (prev != null) return prev;
+            SPIDERS.put(key, value);
+            return value;
+        }
+    }
 
     private static Method cachedMethod(Class<?> c, String name, int paramCount) {
-        String key = c.getName() + "#" + name + "#" + paramCount;
-        Method m = METHOD_CACHE.get(key);
+        // 类名相同但来自不同 ChildFirstLoader 的 spider 不能共用 Method，否则会报
+        // "object is not an instance of declaring class"；key 加入 class identity。
+        String key = System.identityHashCode(c) + "#" + c.getName() + "#" + name + "#" + paramCount;
+        Method m;
+        synchronized (METHOD_CACHE) { m = METHOD_CACHE.get(key); }
         if (m != null) return m;
         m = findMethod(c, name, paramCount);
-        if (m != null) METHOD_CACHE.putIfAbsent(key, m);
+        if (m != null) {
+            synchronized (METHOD_CACHE) { METHOD_CACHE.putIfAbsent(key, m); }
+        }
         return m;
     }
 

@@ -333,6 +333,15 @@ struct JvmTestPage {
             .width('100%').height(44).margin({ bottom: 12 })
             .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.testGoDex2Jar())
 
+          Button('⑧ JVM 运行时状态（堆/线程/缓存）')
+            .accessibilityDescription('⑧ JVM 运行时状态（堆/线程/缓存）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .width('100%').height(44).margin({ bottom: 12 })
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
+              try { this.result = 'JVM 运行时状态:\n' + String(jvm.jvmStats()); }
+              catch (e) { this.result = 'JVM 状态读取异常: ' + JSON.stringify(e); }
+            })
+
           Scroll() {
             Text(this.result)
               .fontSize(12).fontFamily('monospace')

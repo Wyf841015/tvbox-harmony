@@ -21,7 +21,7 @@ import { syncPanCredentialsToJvm } from '../utils/PanCredentialBridge';
 import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 import { getLocalProxyServer } from '../util/LocalProxyServer';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
-import { waitMemoryGate } from '../utils/MemoryGuard';
+import { waitMemoryGate, checkMemoryPressure, MemoryPressureInfo } from '../utils/MemoryGuard';
 
 /** 自动检测开关：保留自动探测代码供后续调试，默认不执行（改为用户弹窗选择模式） */
 const AUTO_DETECT_ENABLED: boolean = false;
@@ -155,9 +155,55 @@ async function setJitPending(val: string): Promise<void> {
   try { await PreferencesUtil.put('jvm_jit_pending', val); } catch (_e) {}
 }
 
+/** 运行期 JVM fatal 标记：native 在 VmExit/VmAbort 里写入，读后删除。 */
+function readAndClearRuntimeFatalMarker(ctx: common.UIAbilityContext): string {
+  const path: string = ctx.filesDir + '/jvm_runtime_fatal.marker';
+  let raw: string = '';
+  try {
+    if (fileIo.accessSync(path)) raw = fileIo.readTextSync(path).trim();
+  } catch (_eRead) {
+    raw = '';
+  }
+  try {
+    if (fileIo.accessSync(path)) fileIo.unlinkSync(path);
+  } catch (_eClear) {}
+  if (raw.length > 240) raw = raw.substring(0, 240);
+  return raw;
+}
+
 async function checkSave(saved: boolean): Promise<void> {
   if (!saved) {
     AppStorage.setOrCreate<string>('jvmStartError', '运行模式保存失败，下次启动可能仍会弹出选择框');
+  }
+}
+
+let lastJvmCacheTrimAt: number = 0;
+let jvmPressureTimer: number = -1;
+
+/** 运行期内存压力巡检：高压力时释放部分 Java 缓存，降低同进程 OOM/系统杀进程概率。 */
+function startJvmPressureWatch(): void {
+  if (jvmPressureTimer !== -1) return;
+  jvmPressureTimer = setInterval((): void => {
+    if (!started) return;
+    checkMemoryPressure().then((info: MemoryPressureInfo): void => {
+      if (!started || info.level !== 'high') return;
+      const now: number = Date.now();
+      if (now - lastJvmCacheTrimAt < 300000) return;
+      lastJvmCacheTrimAt = now;
+      try {
+        const r: string = String(jvm.trimJvmCaches());
+        console.info('[JvmBoot] high memory pressure trim: ' + r);
+      } catch (e) {
+        console.warn('[JvmBoot] trimJvmCaches failed: ' + String(e));
+      }
+    }).catch((): void => {});
+  }, 60000);
+}
+
+function stopJvmPressureWatch(): void {
+  if (jvmPressureTimer !== -1) {
+    clearInterval(jvmPressureTimer);
+    jvmPressureTimer = -1;
   }
 }
 
@@ -166,6 +212,7 @@ function afterJvmStarted(): void {
   syncPanCredentialsToJvm().catch((_e: Error): void => {});
   getLocalProxyServer().start().then((ok: boolean): void => {
   }).catch((_e: Error): void => {});
+  startJvmPressureWatch();
   // JIT 试用标记：本次 JVM 稳定运行 30 秒后清除；若期间进程退出，下次启动自动回落解释模式
   setTimeout((): void => {
     PreferencesUtil.put('jvm_jit_trial', '').catch((_e: Error): void => {});
@@ -296,6 +343,7 @@ async function startJvmCore(ctx: common.UIAbilityContext, mode: string, persist:
 export async function startJvmWithChoice(ctx: common.UIAbilityContext, choice: string): Promise<boolean> {
   savedCtx = ctx;
   if (started) return true;
+  readAndClearRuntimeFatalMarker(ctx);
   const mode: string = choice === 'jit' ? 'jit' : 'interp';
   console.info('[JvmBoot] 用户选择运行模式: ' + mode);
   if (mode === 'jit') {
@@ -379,6 +427,18 @@ export async function ensureJvmForTvbox(ctx?: common.UIAbilityContext): Promise<
   }
 }
 
+/** 重置 JVM 已停止后的本地启动状态（正常销毁或超时后延迟销毁成功后共用） */
+function finalizeJvmStopped(): void {
+  stopJvmPressureWatch();
+  started = false;
+  bootDone = false;
+  bootOk = false;
+  bootInFlight = null;
+  if (bootTimer !== -1) { clearTimeout(bootTimer); bootTimer = -1; }
+  bootPending = false;
+  notifyBootDone(false);
+}
+
 /** 切到 Node 猫源时销毁 JVM；主线程已 Detach，DestroyJavaVM 在线程池执行 */
 export async function stopJvmForNode(): Promise<boolean> {
   if (!started) { return true; }
@@ -388,25 +448,44 @@ export async function stopJvmForNode(): Promise<boolean> {
     catch (e) { console.warn('[JvmBoot] stopDrainHook failed: ' + String(e)); }
   }
   let ok: boolean = false;
+  let stopPromise: Promise<boolean> = Promise.resolve(false);
+  let timedOut: boolean = false;
+  let stopTimer: number = -1;
   try {
-    ok = await jvm.jreStopAsync();
+    stopPromise = jvm.jreStopAsync();
+    const timeoutP: Promise<boolean> = new Promise<boolean>((resolve): void => {
+      stopTimer = setTimeout((): void => {
+        timedOut = true;
+        resolve(false);
+      }, 15000);
+    });
+    ok = await Promise.race<boolean>([stopPromise, timeoutP]);
   } catch (e) {
     console.error('[JvmBoot] jreStopAsync exception: ' + String(e));
     return false;
+  } finally {
+    if (stopTimer !== -1) clearTimeout(stopTimer);
   }
   // 【P0-1】native 层可能因仍有在途 JNI 调用而拒绝销毁（返回 false），
   // 此时 JVM 仍存活，绝不能把本地状态置为已停止，否则后续调用会拿到失效环境。
   if (!ok) {
-    console.warn('[JvmBoot] jreStopAsync refused (in-flight JNI ops), JVM kept running');
+    if (timedOut) {
+      console.warn('[JvmBoot] jreStopAsync timeout 15s, JVM kept running; wait for late result');
+      // DestroyJavaVM 可能稍后才完成：晚到成功时同步本地状态，避免后续再用已停止的 JVM。
+      stopPromise.then((lateOk: boolean): void => {
+        if (lateOk && started) {
+          console.warn('[JvmBoot] jreStopAsync late success, finalize stopped state');
+          finalizeJvmStopped();
+        }
+      }).catch((e: Error): void => {
+        console.warn('[JvmBoot] jreStopAsync late error: ' + String(e));
+      });
+    } else {
+      console.warn('[JvmBoot] jreStopAsync refused (in-flight JNI ops), JVM kept running');
+    }
     return false;
   }
-  started = false;
-  bootDone = false;
-  bootOk = false;
-  bootInFlight = null;
-  if (bootTimer !== -1) { clearTimeout(bootTimer); bootTimer = -1; }
-  bootPending = false;
-  notifyBootDone(false);
+  finalizeJvmStopped();
   console.info('[JvmBoot] JVM stopped for Node switch, ok=' + ok);
   return true;
 }
@@ -435,12 +514,24 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
     }
     let recorded: string = '';
     try { recorded = await PreferencesUtil.get('jvm_run_mode', ''); } catch (_eRec) { recorded = ''; }
+    const probeRaw: string = readProbeSync();
+    // 运行期 native fatal 标记：优先于 30s 试用逻辑，避免超过 30s 后运行期崩溃形成 JIT 闪退循环
+    const runtimeFatal: string = readAndClearRuntimeFatalMarker(ctx);
+    if (runtimeFatal.length > 0) {
+      console.error('[JvmBoot] 上次 JVM 运行期 fatal: ' + runtimeFatal);
+      if (recorded === 'jit') {
+        recorded = 'interp';
+        await saveMode('interp', probeRaw);
+        await setJitPending('');
+        try { await PreferencesUtil.put('jvm_jit_retry_v2', '1'); } catch (_eRetryFatal) {}
+        AppStorage.setOrCreate<string>('jvmStartError', '上次 JVM 运行异常退出，已自动切换为解释模式');
+      }
+    }
     if (recorded !== 'jit' && recorded !== 'interp') {
       // 运行模式尚未落盘：不自动启动，由首页启动对话框让用户选择
       console.info('[JvmBoot] 无已记录运行模式，等待用户选择');
       return false;
     }
-    const probeRaw: string = readProbeSync();
     // 设置页/启动弹窗选择 JIT 后的试用标记仍在：说明上次 JIT 试用未稳定运行（进程中途退出），
     // 自动改记解释模式，避免每次重启都进 JIT 形成闪退死循环。
     let jitTrial: string = '';

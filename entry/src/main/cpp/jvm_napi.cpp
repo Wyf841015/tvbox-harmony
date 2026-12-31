@@ -517,7 +517,26 @@ static void uninstallCreateGuards(bool restoreOld) {
     }
 }
 
-// jadx 源码：exit/abort 钩子必须记录；启动期改为 siglongjmp 回收，运行期仍 _exit。
+// 运行期 JVM fatal(exit/abort 钩子) 在进程被 _exit 前写一个标记文件。
+// 下次冷启动若看到该标记，JvmBoot 会把 JIT 自动降级为解释模式，避免 30s 后运行期崩溃形成循环闪退。
+static void WriteRuntimeFatalMarker(const char *reason) {
+    if (g_inCreate || g_filesDir.empty()) return;
+    std::string path = g_filesDir + "/jvm_runtime_fatal.marker";
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    char buf[256];
+    const time_t now = time(nullptr);
+    int n = snprintf(buf, sizeof(buf), "time=%ld reason=%s\n", static_cast<long>(now),
+                     reason != nullptr ? reason : "unknown");
+    if (n > 0) {
+        const ssize_t ignored = write(fd, buf, static_cast<size_t>(n > static_cast<int>(sizeof(buf)) ? sizeof(buf) : n));
+        (void)ignored;
+        fsync(fd);
+    }
+    close(fd);
+}
+
+// jadx 源码：exit/abort 钩子必须记录；启动期改为 siglongjmp 回收，运行期写致命标记后仍 _exit。
 static void JNICALL VmExit(jint code) {
     char b[64]; snprintf(b, sizeof(b), "[jvm] exit(%d)", code);
     vmLogWrite(b);
@@ -528,6 +547,9 @@ static void JNICALL VmExit(jint code) {
         }
         forwardFatalToBootThread("JVM exit hook on non-boot thread");
     }
+    char marker[64];
+    snprintf(marker, sizeof(marker), "exit code=%d", static_cast<int>(code));
+    WriteRuntimeFatalMarker(marker);
     _exit(code == 0 ? 1 : code);
 }
 static void JNICALL VmAbort() {
@@ -539,6 +561,7 @@ static void JNICALL VmAbort() {
         }
         forwardFatalToBootThread("JVM abort hook on non-boot thread");
     }
+    WriteRuntimeFatalMarker("abort()");
     _exit(134);
 }
 
@@ -1667,6 +1690,60 @@ static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     return promise;
 }
 
+/** 采集 JVM 运行时统计（堆/线程/加载类/缓存大小）。 */
+static napi_value JvmStats(napi_env env, napi_callback_info info) {
+    (void)info;
+    InvocationGate::Use gateUse(g_jvmGate);
+    if (!gateUse || g_jvm.load(std::memory_order_acquire) == nullptr) {
+        return napiRet(env, "{\"ok\":false,\"error\":\"JVM not started\"}");
+    }
+    JNIEnv *je = getJniEnv();
+    if (je == nullptr) return napiRet(env, err("AttachCurrentThread failed"));
+    jmethodID mid = cachedMethod("stats", "()Ljava/lang/String;");
+    if (mid == nullptr) {
+        je->ExceptionClear();
+        return napiRet(env, err("GetStaticMethodID stats failed"));
+    }
+    jstring res = static_cast<jstring>(je->CallStaticObjectMethod(g_runnerClass, mid));
+    std::string ret;
+    if (je->ExceptionCheck()) {
+        ret = err(withJniDetail("SpiderRunner.stats threw exception", je));
+    } else if (res != nullptr) {
+        ret = jstringToStd(je, res);
+    } else {
+        ret = err("SpiderRunner.stats returned null");
+    }
+    if (res != nullptr) je->DeleteLocalRef(res);
+    return napiRet(env, ret);
+}
+
+/** 运行期内存压力时释放部分 Java 缓存（spider/method）；不关闭在途 ClassLoader。 */
+static napi_value TrimJvmCaches(napi_env env, napi_callback_info info) {
+    (void)info;
+    InvocationGate::Use gateUse(g_jvmGate);
+    if (!gateUse || g_jvm.load(std::memory_order_acquire) == nullptr) {
+        return napiRet(env, "{\"ok\":true,\"skipped\":true}");
+    }
+    JNIEnv *je = getJniEnv();
+    if (je == nullptr) return napiRet(env, err("AttachCurrentThread failed"));
+    jmethodID mid = cachedMethod("trimRuntimeCaches", "()Ljava/lang/String;");
+    if (mid == nullptr) {
+        je->ExceptionClear();
+        return napiRet(env, err("GetStaticMethodID trimRuntimeCaches failed"));
+    }
+    jstring res = static_cast<jstring>(je->CallStaticObjectMethod(g_runnerClass, mid));
+    std::string ret;
+    if (je->ExceptionCheck()) {
+        ret = err(withJniDetail("SpiderRunner.trimRuntimeCaches threw exception", je));
+    } else if (res != nullptr) {
+        ret = jstringToStd(je, res);
+    } else {
+        ret = err("SpiderRunner.trimRuntimeCaches returned null");
+    }
+    if (res != nullptr) je->DeleteLocalRef(res);
+    return napiRet(env, ret);
+}
+
 /** 配置切换后释放 Java 侧 SpiderRunner 缓存（spider/loader/method/warmed）。 */
 static napi_value ResetSpiderCaches(napi_env env, napi_callback_info info) {
     (void)info;
@@ -1700,6 +1777,8 @@ napi_value Init(napi_env env, napi_value exports) {
         {"jreStart", nullptr, JreStart, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"jreStopAsync", nullptr, JreStopAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"resetSpiderCaches", nullptr, ResetSpiderCaches, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"jvmStats", nullptr, JvmStats, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"trimJvmCaches", nullptr, TrimJvmCaches, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"call", nullptr, Call, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"convert", nullptr, Convert, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callJar", nullptr, CallJar, nullptr, nullptr, nullptr, napi_default, nullptr},

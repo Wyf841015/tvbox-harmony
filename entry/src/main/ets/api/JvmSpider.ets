@@ -54,6 +54,35 @@ export function isHikerRulePlayId(s: string): boolean {
  */
 const jarTasks: Map<string, Promise<string>> = new Map();
 
+/** 全局限流：dex2jar/Java 转换很吃 384MB 堆，多个不同 jar 同时转换容易 OOM。 */
+class ConvertSemaphore {
+  private limit: number = 1;
+  private active: number = 0;
+  private waiters: Array<() => void> = [];
+
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+
+  async acquire(): Promise<void> {
+    if (this.active < this.limit) {
+      this.active++;
+      return;
+    }
+    await new Promise<void>((resolve): void => {
+      this.waiters.push((): void => { resolve(); });
+    });
+    this.active++;
+  }
+
+  release(): void {
+    if (this.active > 0) this.active--;
+    const next: (() => void) | undefined = this.waiters.shift();
+    if (next !== undefined) next();
+  }
+}
+const convertSemaphore: ConvertSemaphore = new ConvertSemaphore(1);
+
 /**
  * 【P1-2】guardWarmup single-flight：同一 jarPath 的并发预热共享一个 Promise。
  * 12 并发扫描时多个 Guard 源共享顶层 spider jar，若各自独立 warmup，
@@ -63,18 +92,20 @@ const warmTasks: Map<string, Promise<string>> = new Map();
 
 /** dex2jar 包装：记录耗时 + 180s 硬超时，避免 Zero VM 首次转换时界面永久卡住 */
 async function convertWithWatchdog(key: string, input: string, output: string): Promise<string> {
-  const t0: number = Date.now();
+  await convertSemaphore.acquire();
   let timer: number = -1;
-  const timeout: Promise<string> = new Promise<string>((resolve): void => {
-    timer = setTimeout((): void => {
-      // 超时后 native 转换仍可能在后台写 output；延迟清理残留 .tmp，避免被后续误判为已转换
-      setTimeout((): void => {
-        try { fileIo.unlinkSync(output); } catch (_e) {}
-      }, 5000);
-      resolve('{"ok":false,"error":"dex2jar timeout 180s"}');
-    }, 180000);
-  });
+  const t0: number = Date.now();
   try {
+    let timedOut: boolean = false;
+    const cleanupOutput = (): void => {
+      try { fileIo.unlinkSync(output); } catch (_e) {}
+    };
+    const timeout: Promise<string> = new Promise<string>((resolve): void => {
+      timer = setTimeout((): void => {
+        timedOut = true;
+        resolve('{"ok":false,"error":"dex2jar timeout 180s"}');
+      }, 180000);
+    });
     // classes.dex 优先走纯 Go 原生转换（毫秒级）；失败则回退 Java dex2jar 保证可用性
     let nativeConv: Promise<string>;
     if (input.endsWith('classes.dex')) {
@@ -88,6 +119,13 @@ async function convertWithWatchdog(key: string, input: string, output: string): 
     } else {
       nativeConv = jvm.convertAsync(input, output);
     }
+    // 超时后 native 转换可能仍在后台写 output：等它真正结束后再清掉残留 .tmp，
+    // 避免旧实现 5 秒后删除时正好撞上 native 写入，留下半成品被误判为已转换。
+    nativeConv.then((): void => {
+      if (timedOut) cleanupOutput();
+    }, (): void => {
+      if (timedOut) cleanupOutput();
+    });
     const r: string = await Promise.race<string>([nativeConv, timeout]);
     console.info('[JvmSpider] dex2jar key=' + key + ' ms=' + (Date.now() - t0) +
       ' r=' + r.substring(0, 120));
@@ -103,6 +141,7 @@ async function convertWithWatchdog(key: string, input: string, output: string): 
     return r;
   } finally {
     if (timer >= 0) clearTimeout(timer);
+    convertSemaphore.release();
   }
 }
 
@@ -113,6 +152,19 @@ function interpMode(): boolean {
 
 /** 连续 JVM 超时计数，达到阈值清缓存自恢复 */
 let jvmTimeoutStreak: number = 0;
+
+/** 仍在 native 中执行的 JVM Promise 数（Promise.race 超时不会取消 native 调用）。 */
+let pendingNativeJvmCalls: number = 0;
+let pendingJvmCacheReset: boolean = false;
+
+function onNativeJvmCallSettled(): void {
+  if (pendingNativeJvmCalls > 0) pendingNativeJvmCalls--;
+  if (pendingNativeJvmCalls === 0 && pendingJvmCacheReset) {
+    pendingJvmCacheReset = false;
+    clearJvmCaches();
+    hilog.warn(0x0001, 'YSC', 'JVM 连续超时后已等待在途调用结束，清理缓存');
+  }
+}
 
 /**
  * JVM 调用成功后的凭证回读：300ms 防抖 + 单飞，
@@ -498,6 +550,8 @@ export class JvmSpider extends Spider {
     const scale: number = interp ? 2 : 1;
     const ms: number = (method === 'play' ? 25000 : (method === 'search' ? 16000 : 22000)) * scale;
     let timer: number = -1;
+    pendingNativeJvmCalls++;
+    p.then((): void => { onNativeJvmCallSettled(); }, (): void => { onNativeJvmCallSettled(); });
     const timeoutP: Promise<string> = new Promise<string>((_resolve, reject): void => {
       timer = setTimeout((): void => { reject(new Error('JVM 调用超时(' + ms / 1000 + 's)')); }, ms);
     });
@@ -512,8 +566,15 @@ export class JvmSpider extends Spider {
       jvmTimeoutStreak++;
       if (jvmTimeoutStreak >= 12) {
         jvmTimeoutStreak = 0;
-        clearJvmCaches();
-        hilog.warn(0x0001, 'YSC', 'JVM 连续超时过多，已清理 jar 转换缓存以便自恢复');
+        pendingJvmCacheReset = true;
+        if (pendingNativeJvmCalls === 0) {
+          pendingJvmCacheReset = false;
+          clearJvmCaches();
+          hilog.warn(0x0001, 'YSC', 'JVM 连续超时过多，已清理 jar 转换缓存以便自恢复');
+        } else {
+          hilog.warn(0x0001, 'YSC', 'JVM 连续超时过多，等待 %{public}d 个在途调用结束后再清缓存',
+            pendingNativeJvmCalls);
+        }
       }
       throw new Error('JVM 调用失败: ' + String(e));
     } finally {
