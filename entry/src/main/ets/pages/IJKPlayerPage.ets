@@ -815,6 +815,7 @@ struct IJKPlayerPage {
       if (this.url.toLowerCase().startsWith('rtsp')) {
         this.player.setOption(IJK_CAT_FORMAT, 'rtsp_transport', 'tcp');
       }
+      this.configureLocalProxyFormat();
       this.configureHeaders();
       this.configureDecodeAndBuffer();
 
@@ -957,6 +958,14 @@ struct IJKPlayerPage {
     }
   }
 
+  /** 本机猫源 spider 代理的 m3u8 分片可能无扩展名，仅对本地代理放开 HLS 分片扩展名白名单 */
+  private configureLocalProxyFormat(): void {
+    if (this.url.startsWith('http://127.0.0.1:18988/') || this.url.startsWith('http://localhost:18988/')) {
+      this.player.setOption(IJK_CAT_FORMAT, 'allowed_extensions', 'ALL');
+      hilog.info(DOMAIN, TAG, 'ijk local proxy allowed_extensions=ALL');
+    }
+  }
+
   private configureHeaders(): void {
     if (this.headers.size > 0) {
       const map: Map<string, string> = new Map<string, string>();
@@ -996,6 +1005,7 @@ struct IJKPlayerPage {
     this.error = '';
     this.streamOpened = false;
     // reset() 会清空 format/player 选项，重试必须重新下发请求头、超时与协议白名单
+    this.configureLocalProxyFormat();
     this.configureHeaders();
     this.configureDecodeAndBuffer();
     try {

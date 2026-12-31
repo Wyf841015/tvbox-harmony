@@ -599,4 +599,184 @@ process.on('unhandledRejection', (e) => {
   };
 })();
 
+// ============ 全源通用：本地 spider 代理 m3u8 分片 URL 扩展名兜底 ============
+// 背景：FFmpeg HLS demuxer 的 allowed_segment_extensions 只按 URL path 的扩展名校验。
+// 部分 spider 代理把分片/变体写成 /proxy/xxx/0?...&type=ts（path 无扩展名，类型只在 query），
+// 导致 "URL ... is not in allowed_segment_extensions"、avformat_open_input failed err=-1094995529。
+// 这里在猫源 Node 本地 HTTP 响应层对【所有】spider 代理输出的 m3u8 播放列表统一规整：
+// 仅当 URL 指向本机代理（或相对路径）且 path 缺少媒体扩展名时，
+// 按 query type= / query path= / EXT-X-STREAM-INF / EXTINF 推断扩展名并补到 path 上；
+// 不改动 query、路由参数、签名、远程 URL 与分片二进制内容。
+(() => {
+  const origWriteHead = http.ServerResponse.prototype.writeHead;
+  const origSetHeader = http.ServerResponse.prototype.setHeader;
+  const origWrite = http.ServerResponse.prototype.write;
+  const origEnd = http.ServerResponse.prototype.end;
+
+  const EXTS = new Set([
+    'm3u8', 'ts', 'm4s', 'mp4', 'm4v', 'mov', 'aac', 'mp3', 'flv',
+    'mkv', 'avi', 'webvtt', 'vtt', 'ogg', 'ogv', 'wav', 'mpd'
+  ]);
+  const M3U8_CT_RE = /mpegurl|x-mpegurl/i;
+  const M3U8_URL_RE = /\.m3u8(?:[?#]|$)|(?:[?&]type=[^&]*m3u8(?:&|$))/i;
+  const LOCAL_HOST_RE = /^(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?$/i;
+
+  function toBuf(chunk, enc) {
+    if (Buffer.isBuffer(chunk)) return chunk;
+    if (typeof chunk === 'string') return Buffer.from(chunk, enc || 'utf8');
+    if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+    return Buffer.from(String(chunk));
+  }
+
+  function extFromPathname(pathname) {
+    const idx = pathname.lastIndexOf('.');
+    if (idx < 0) return null;
+    const slash = pathname.lastIndexOf('/');
+    if (idx < slash) return null;
+    const ext = pathname.slice(idx + 1).toLowerCase();
+    return EXTS.has(ext) ? ext : null;
+  }
+
+  function inferExt(rawUrl, isVariant) {
+    let u;
+    try { u = new URL(rawUrl, 'http://127.0.0.1/'); } catch (_e) { return null; }
+    if (extFromPathname(u.pathname)) return null;
+    // 1) 代理把真实类型放在 query type=，如 type=ts / type=wexfnw.m3u8
+    const type = u.searchParams.get('type');
+    if (type) {
+      const t = String(type).trim().toLowerCase();
+      const dot = t.lastIndexOf('.');
+      const cand = dot >= 0 ? t.slice(dot + 1) : t;
+      if (EXTS.has(cand)) return cand;
+      if (t.indexOf('m3u8') >= 0) return 'm3u8';
+      if (t.indexOf('ts') >= 0) return 'ts';
+    }
+    // 2) 代理把原始远端路径放在 query path=
+    const origPath = u.searchParams.get('path');
+    if (origPath) {
+      const m = /\.([A-Za-z0-9]{1,6})(?:[?#]|$)/.exec(origPath);
+      if (m && EXTS.has(m[1].toLowerCase())) return m[1].toLowerCase();
+    }
+    // 3) 变体播放列表 / 普通分片
+    return isVariant ? 'm3u8' : 'ts';
+  }
+
+  function rewriteOne(raw, isVariant, localHost) {
+    const s = String(raw || '').trim();
+    if (!s) return raw;
+    if (/^https?:\/\//i.test(s)) {
+      let u;
+      try { u = new URL(s); } catch (_e) { return raw; }
+      if (!LOCAL_HOST_RE.test(u.host) && u.host !== localHost) return raw;
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(s)) {
+      return raw;
+    }
+    const ext = inferExt(s, isVariant);
+    if (ext === null) return raw;
+    // 仅在 path 尾部补扩展名，完整保留协议、主机、query 与 fragment
+    let cut = s.length;
+    const q = s.indexOf('?');
+    const h = s.indexOf('#');
+    if (q >= 0) cut = Math.min(cut, q);
+    if (h >= 0) cut = Math.min(cut, h);
+    const head = s.slice(0, cut).replace(/\/+$/, '');
+    return head + '.' + ext + s.slice(cut);
+  }
+
+  function rewritePlaylist(text, localHost) {
+    const lines = text.split('\n');
+    let variant = false;
+    let changed = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const t = line.trim();
+      if (!t) continue;
+      if (t.charAt(0) === '#') {
+        if (/^#EXT-X-STREAM-INF:/i.test(t)) variant = true;
+        if (/^#EXT-X-MAP:/i.test(t)) {
+          const next = line.replace(/URI="([^"]+)"/, (_m, uri) => 'URI="' + rewriteOne(uri, false, localHost) + '"');
+          if (next !== line) { lines[i] = next; changed++; }
+        } else if (/^#EXT-X-MEDIA:/i.test(t)) {
+          const next = line.replace(/URI="([^"]+)"/, (_m, uri) => 'URI="' + rewriteOne(uri, true, localHost) + '"');
+          if (next !== line) { lines[i] = next; changed++; }
+        }
+        continue;
+      }
+      const next = rewriteOne(line, variant, localHost);
+      variant = false;
+      if (next !== line) { lines[i] = next; changed++; }
+    }
+    if (changed > 0) console.log('[catvod_m3u8_fix] rewritten ' + changed + ' local proxy urls');
+    return changed > 0 ? lines.join('\n') : text;
+  }
+
+  function captureArgs(res, statusCode, statusMessage, headers) {
+    let h = headers;
+    let msg = statusMessage;
+    if (typeof statusMessage === 'string') msg = statusMessage;
+    else { h = statusMessage; msg = undefined; }
+    const merged = Object.assign({}, res.getHeaders ? res.getHeaders() : {}, h || {});
+    const ct = String(merged['content-type'] || '');
+    const ce = String(merged['content-encoding'] || '').toLowerCase();
+    const req = res.req;
+    const reqUrl = req && req.url ? String(req.url) : '';
+    const accept = req && req.headers && req.headers.accept ? String(req.headers.accept) : '';
+    const disp = String(merged['content-disposition'] || '').toLowerCase();
+    const skip = statusCode < 200 || statusCode >= 300 ||
+      (ce.length > 0 && ce !== 'identity') ||
+      disp.indexOf('attachment') >= 0;
+    if (!skip && (M3U8_CT_RE.test(ct) || M3U8_URL_RE.test(reqUrl) || M3U8_CT_RE.test(accept))) {
+      return { capture: true, headers: merged, msg: msg };
+    }
+    return { capture: false, headers: merged, msg: msg };
+  }
+
+  http.ServerResponse.prototype.writeHead = function (statusCode, statusMessage, headers) {
+    const info = captureArgs(this, statusCode, statusMessage, headers);
+    if (!info.capture) return origWriteHead.apply(this, arguments);
+    this._m3u8Capture = true;
+    this._m3u8Chunks = [];
+    // 正文长度可能因补扩展名变化，移除 Content-Length 让 Node 使用 chunked 编码
+    if (typeof this.removeHeader === 'function') this.removeHeader('Content-Length');
+    const clean = {};
+    for (const k of Object.keys(info.headers)) {
+      if (k.toLowerCase() !== 'content-length') clean[k] = info.headers[k];
+    }
+    if (info.msg !== undefined) return origWriteHead.call(this, statusCode, info.msg, clean);
+    return origWriteHead.call(this, statusCode, clean);
+  };
+
+  http.ServerResponse.prototype.setHeader = function (name, value) {
+    if (this._m3u8Capture && String(name).toLowerCase() === 'content-length') return this;
+    return origSetHeader.apply(this, arguments);
+  };
+
+  http.ServerResponse.prototype.write = function (chunk, encoding, cb) {
+    if (!this._m3u8Capture) return origWrite.apply(this, arguments);
+    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
+    this._m3u8Chunks.push(toBuf(chunk, encoding));
+    if (typeof cb === 'function') process.nextTick(cb);
+    return true;
+  };
+
+  http.ServerResponse.prototype.end = function (chunk, encoding, cb) {
+    if (!this._m3u8Capture) return origEnd.apply(this, arguments);
+    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; encoding = undefined; }
+    else if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
+    if (chunk !== undefined && chunk !== null) this._m3u8Chunks.push(toBuf(chunk, encoding));
+    const body = Buffer.concat(this._m3u8Chunks).toString('utf8');
+    this._m3u8Capture = false;
+    this._m3u8Chunks = null;
+    let out = body;
+    if (body.indexOf('#EXTM3U') >= 0) {
+      const req = this.req;
+      const localHost = (req && req.headers && req.headers.host) ? String(req.headers.host) : '127.0.0.1:' + (process.env.PORT || '18988');
+      out = rewritePlaylist(body, localHost);
+    }
+    const buf = Buffer.from(out, 'utf8');
+    if (typeof cb === 'function') return origEnd.call(this, buf, cb);
+    return origEnd.call(this, buf);
+  };
+})();
+
 console.log('[catvod_fetch_polyfill] loaded');
