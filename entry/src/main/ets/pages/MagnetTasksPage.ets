@@ -20,7 +20,8 @@ import { TrackerSubscriptionSheet } from '../components/TrackerSubscriptionSheet
 import { MagnetTaskCard, MagnetTaskCardModel } from '../components/MagnetTaskCard';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { openMpvPlayer } from '../utils/MpvLaunchHelper';
-import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { resolvePlayerEngine, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
+import { openIjkPlayer } from '../playback/IjkLaunchHelper';
 
 const MAX_COLLAPSED_FILES: number = 6;
 const EMPTY_HEADERS: Record<string, string> = {};
@@ -586,6 +587,18 @@ struct MagnetTasksPage {
         promptAction.showToast({ message: '启动 mpv 失败，已改用系统播放器' });
       } catch (_eMpv) {
         promptAction.showToast({ message: '启动 mpv 失败，已改用系统播放器' });
+      }
+    } else if (decision.engine === ENGINE_IJK) {
+      try {
+        const launched: boolean = await openIjkPlayer(this.getUIContext().getRouter(), {
+          url: streamUrl,
+          title: title,
+          speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
+        });
+        if (launched) return true;
+        promptAction.showToast({ message: '启动 ijk 失败，已改用系统播放器' });
+      } catch (_eIjk) {
+        promptAction.showToast({ message: '启动 ijk 失败，已改用系统播放器' });
       }
     }
     try {

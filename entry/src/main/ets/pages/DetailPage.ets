@@ -39,7 +39,8 @@ import { RichMediaMeta, RichCast, RichCompany, RichSimilar, RichParental, Person
 import { isUnsafePlaybackUrl, resolvePlaybackUrl } from '../utils/PlaybackUrlResolver';
 import { isHikerApi, hikerRuleTypeForKey } from '../utils/HikerRuleStore';
 import { extractCoverQuery, extractCoverYear } from '../utils/SearchCoverEnricher';
-import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { resolvePlayerEngine, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
+import { openIjkPlayer, IjkEpisodeParam } from '../playback/IjkLaunchHelper';
 
 const AGG_ALL_SOURCES: string = '__ALL__';
 /** 剧集分页：每页行数（列数按屏幕断点自动变化） */
@@ -1449,6 +1450,27 @@ struct DetailPage {
       });
       return;
     }
+    if (magnetDecision.engine === ENGINE_IJK) {
+      openIjkPlayer(this.getUIContext().getRouter(), {
+        url: streamUrl,
+        title: info.name + ' · ' + epName,
+        headers: EMPTY_HEADERS,
+        resumeMs: resumeMs,
+        epIndex: 0,
+        episodes: [],
+        name: info.name,
+        pic: info.pic,
+        speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
+      }).then((launched: boolean): void => {
+        if (launched) return;
+        promptAction.showToast({ message: '启动 ijk 失败，已改用系统播放器' });
+        this.pushSystemPlayerWithMagnet(streamUrl, taskId, epName, flagName, epIndex, resumeMs);
+      }).catch((_eIjk: Object): void => {
+        promptAction.showToast({ message: '启动 ijk 失败，已改用系统播放器' });
+        this.pushSystemPlayerWithMagnet(streamUrl, taskId, epName, flagName, epIndex, resumeMs);
+      });
+      return;
+    }
     this.pushSystemPlayerWithMagnet(streamUrl, taskId, epName, flagName, epIndex, resumeMs);
   }
 
@@ -1668,6 +1690,31 @@ struct DetailPage {
         this.mpvLaunching = false;
         promptAction.showToast({ message: '启动 mpv 失败，请重试' });
       }
+      return;
+    }
+    if (decision.engine === ENGINE_IJK) {
+      const ijkEpisodes: IjkEpisodeParam[] = episodes.map((s: MpvEpisodeParam): IjkEpisodeParam => ({ name: s.name, url: s.url }));
+      if (!resolvedEntry.resolved) {
+        SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, ep.url);
+      }
+      openIjkPlayer(this.getUIContext().getRouter(), {
+        url: resolvedEntry.resolved ? resolvedEntry.url : ep.url,
+        title: info.name + ' · ' + ep.name,
+        headers: resolvedEntry.resolved ? resolvedEntry.headers : EMPTY_HEADERS,
+        resumeMs: resumeMs,
+        episodes: ijkEpisodes,
+        epIndex: epIndex,
+        sourceKey: this.sourceKey,
+        flag: flag.name,
+        vodId: this.vodId,
+        name: info.name,
+        pic: info.pic,
+        speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
+      }).then((ok: boolean): void => {
+        if (!ok) { promptAction.showToast({ message: '启动 ijk 失败，请重试' }); }
+      }).catch((): void => {
+        promptAction.showToast({ message: '启动 ijk 失败，请重试' });
+      });
       return;
     }
 

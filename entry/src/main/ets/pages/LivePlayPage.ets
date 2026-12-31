@@ -632,6 +632,7 @@ struct LivePlayPage {
     const headers: Map<string, string> = ch ? ch.channelHeader : new Map<string, string>();
     try {
       try { this.mpvPlayer.stop(); } catch (_e) {}
+      MpvPlayerHolder.applyLiveBufferTier();
       MpvPlayerHolder.setHttpHeaders(headers);
       this.mpvPlayer.open(new Media(this.playUrl));
       this.startLoadTimeout();
@@ -692,6 +693,14 @@ struct LivePlayPage {
           try {
             player.audioRendererInfo = { usage: audio.StreamUsage.STREAM_USAGE_MOVIE, rendererFlags: 0 };
           } catch (_eAri) {}
+          // 直播链路缓冲上限调优：起播水线 2s，自动追帧阈值 4s（高于起播水线 2s）
+          try {
+            const strategy: media.PlaybackStrategy = {
+              preferredBufferDurationForPlaying: 2,
+              thresholdForAutoQuickPlay: 4
+            };
+            player.setPlaybackStrategy(strategy).catch((_eStrategy: Object): void => {});
+          } catch (_eStrategy) {}
           if (this.surfaceId.length === 0) {
             let waited: number = 0;
             if (this.surfaceTimerId !== -1) clearInterval(this.surfaceTimerId);

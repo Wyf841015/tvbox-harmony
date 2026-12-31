@@ -2,6 +2,7 @@
  * 设置页 * 单列可滚动设置项列表，每行：左侧标签 + 右侧 ">" 箭头，点击弹出对话框或切换设置 */
 import { openMpvPlayer } from '../utils/MpvLaunchHelper';
 import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
+import { ENGINE_OPTIONS } from '../playback/PlayerEngineRouter';
 import { router, promptAction } from '@kit.ArkUI';
 import { ObjectDataSource } from '../components/ListDataSource';
 import { getApiConfig, isPyApi } from '../api/ApiConfig';
@@ -4641,7 +4642,7 @@ struct SettingsPage {
                 } else if (this.settingsTab === 1) {
                   this.GroupTitle('播放器')
                 Column() {
-                  this.SettingSelectRow({ label: '默认播放器', subtitle: '默认 mpv 内核，格式与轨道能力更强；系统内核兼容性更好，可随时切换', value: this.playerEngine, options: ['系统内核', 'mpv 内核'], onSelect: (index: number): void => { const v: string = index === 0 ? '系统内核' : 'mpv 内核'; this.playerEngine = v; PreferencesUtil.put('player_engine', v).catch((): void => {}); } })
+                  this.SettingSelectRow({ label: '默认播放器', subtitle: '默认自动按片源协议选内核；RTMP/RTSP/FLV 走 ijk，HLS 走系统内核，通用点播走 mpv', value: this.playerEngine, options: ENGINE_OPTIONS, onSelect: (index: number): void => { const v: string = ENGINE_OPTIONS[index]; this.playerEngine = v; PreferencesUtil.put('player_engine', v).catch((): void => {}); } })
                   this.RowDivider()
                   this.SettingSelectRow({ label: '默认播放速度', subtitle: '两个播放器打开视频时自动应用', value: 'x' + this.defaultSpeed.toFixed(1), options: ['x0.5', 'x0.75', 'x1.0', 'x1.25', 'x1.5', 'x2.0', 'x3.0'], onSelect: (index: number): void => { const speeds: number[] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]; this.defaultSpeed = speeds[index]; PreferencesUtil.put('default_play_speed', this.defaultSpeed.toString()).catch((): void => {}); } })
                   this.RowDivider()

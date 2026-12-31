@@ -67,8 +67,9 @@ import { PlayerTrackOption, buildTrackLabel } from '../model/PlayerTrack';
 import { AudioMediaSessionBridge, AudioMediaSessionHooks, AudioMediaPlaybackState } from '../playback/AudioMediaSessionBridge';
 import { AudioSessionHolder } from '../playback/AudioSession';
 import { isListenVideoEnabled } from '../utils/ListenVideoMode';
-import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { resolvePlayerEngine, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
 import { AVPlayerAudit } from '../playback/AVPlayerAudit';
+import { openIjkPlayer, IjkEpisodeParam } from '../playback/IjkLaunchHelper';
 
 interface PlayerParams {
   vodId: string;
@@ -125,6 +126,7 @@ struct PlayerPage {
   @State hasError: boolean = false;
   @State engineResolved: boolean = false;
   @State mpvBridge: boolean = false;
+  private ijkBridge: boolean = false;
   @State errorMsg: string = '';
   @State vodInfo: VodInfo | null = null;
   @State currentFlagIndex: number = 0;
@@ -408,12 +410,13 @@ struct PlayerPage {
     const decision = resolvePlayerEngine(
       this.playUrl.length > 0 ? this.playUrl : this.epUrl, this.forceSystemEngine);
     this.mpvBridge = decision.engine === ENGINE_MPV;
+    this.ijkBridge = decision.engine === ENGINE_IJK;
     hilog.info(0x0001, 'YSC', 'engine resolved: %{public}s (%{public}s)', decision.engine, decision.reason);
     this.engineResolved = true;
-    if (this.mpvBridge) {
-      // 不创建 AVPlayer、不渲染播放器 UI：只解析播放地址后直接切到 mpv
+    if (this.mpvBridge || this.ijkBridge) {
+      // 不创建 AVPlayer、不渲染播放器 UI：解析播放地址后直接切到对应独立内核页
       this.castHelper.ensure(this.getUIContext().getHostContext() as common.UIAbilityContext).catch((): void => {});
-      // 走 mpv 桥接前也必须隐藏主窗口状态栏：从画中画/悬浮窗返回全屏时会重建本页
+      // 走独立内核桥接前也必须隐藏主窗口状态栏：从画中画/悬浮窗返回全屏时会重建本页
       this.hideSystemBars();
       this.loadDetail();
       this.loadPlayUrl();
@@ -1698,7 +1701,13 @@ struct PlayerPage {
           }
           return;
         }
-        if (this.mpvBridge && !this.forceSystemEngine) { this.openMpvPage(true); } else { this.startPlayback(); }
+        if (this.ijkBridge && !this.forceSystemEngine) {
+          this.openIjkPage(true);
+        } else if (this.mpvBridge && !this.forceSystemEngine) {
+          this.openMpvPage(true);
+        } else {
+          this.startPlayback();
+        }
         return;
       }
       if (this.vodId.length > 0) {
@@ -1872,10 +1881,14 @@ struct PlayerPage {
       }
       const decision = resolvePlayerEngine(this.playUrl, this.forceSystemEngine);
       if (seq !== this.playRequestSeq || this.disposed) { return; }
-      // TODO(P2): decision.engine === 'ijk 内核' 时拉起独立 IJKPlayerPage
       if (decision.engine === ENGINE_MPV) {
         this.loading = false;
         this.openMpvPage(true);
+        return;
+      }
+      if (decision.engine === ENGINE_IJK) {
+        this.loading = false;
+        this.openIjkPage(true);
         return;
       }
       if (!this.avPlayer) {
@@ -3713,6 +3726,35 @@ struct PlayerPage {
       });
     } catch (e) {
       hilog.error(0x0001, 'Player', 'start mpv ability failed: %{public}s', (e as Error).message);
+    }
+  }
+
+  private openIjkPage(force: boolean = false): void {
+    const hasDirect: boolean = this.playUrl.length > 0;
+    const targetUrl: string = hasDirect ? this.playUrl : this.epUrl;
+    if (targetUrl.length === 0 || (this.mpvFallbackTried && !force)) { return; }
+    this.mpvFallbackTried = true;
+    const series = this.getCurrentSeries();
+    const episodes: IjkEpisodeParam[] = series.map((s: VodSeries): IjkEpisodeParam => ({ name: s.name, url: s.url }));
+    try {
+      openIjkPlayer(this.getUIContext().getRouter(), {
+        url: targetUrl,
+        title: this.name + (this.epName.length > 0 ? ' · ' + this.epName : ''),
+        headers: this.headersToRecord(),
+        resumeMs: this.savedResumeMs,
+        episodes: episodes,
+        epIndex: this.epIndex,
+        sourceKey: this.sourceKey,
+        flag: this.flag,
+        vodId: this.vodId,
+        name: this.name,
+        pic: this.vodInfo !== null ? this.vodInfo.pic : '',
+        speed: this.playbackSpeed
+      }, true).then((ok: boolean): void => {
+        if (!ok) { hilog.error(0x0001, 'Player', 'open ijk page failed'); }
+      });
+    } catch (e) {
+      hilog.error(0x0001, 'Player', 'open ijk page failed: %{public}s', (e as Error).message);
     }
   }
 

@@ -18,7 +18,8 @@ import { window } from '@kit.ArkUI';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { PageNav } from '../components/PageNav';
 import { FloatingTabBar } from '../components/FloatingTabBar';
-import { resolvePlayerEngine, ENGINE_MPV } from '../playback/PlayerEngineRouter';
+import { resolvePlayerEngine, ENGINE_MPV, ENGINE_IJK } from '../playback/PlayerEngineRouter';
+import { openIjkPlayer } from '../playback/IjkLaunchHelper';
 
 interface ToastOptions {
   message: string;
@@ -234,6 +235,26 @@ struct HistoryPage {
       } catch (e) {
         promptAction.showToast({ message: '续播失败，请重试' });
       }
+      return;
+    }
+    if (decision.engine === ENGINE_IJK && epUrl.length > 0) {
+      let ijkEpisodes: MpHistoryEpisode[] = [];
+      try { ijkEpisodes = JSON.parse(rec.episodes ?? '[]') as MpHistoryEpisode[]; } catch (_e) { ijkEpisodes = []; }
+      openIjkPlayer(this.getUIContext().getRouter(), {
+        url: epUrl,
+        title: rec.name + (rec.epName.length > 0 ? ' · ' + rec.epName : ''),
+        resumeMs: rec.position,
+        epIndex: rec.epIndex,
+        episodes: ijkEpisodes,
+        sourceKey: rec.sourceKey,
+        flag: rec.flag,
+        vodId: rec.vodId,
+        name: rec.name,
+        pic: rec.pic,
+        speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
+      }).then((ok: boolean): void => {
+        if (!ok) { promptAction.showToast({ message: '续播失败，请重试' }); }
+      });
       return;
     }
     // 系统内核：直接进播放器，PlayerPage 会按 vodId/sourceKey 恢复对应集数和进度

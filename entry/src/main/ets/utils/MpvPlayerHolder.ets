@@ -217,6 +217,24 @@ export class MpvPlayerHolder {
       tier.key, width, height, Math.round(bitrateKbps), tier.maxBytes, tier.backBytes, tier.readaheadSecs);
   }
 
+  /** 直播档位：控制前向缓冲与延迟（前向 64MiB / 8s），同时保留 cache-pause-wait=2 抖动容忍 */
+  static applyLiveBufferTier(): void {
+    MpvPlayerHolder.activeBufferTier = 'live';
+    if (MpvPlayerHolder.instance === null) { return; }
+    const pairs: string[][] = [
+      ['demuxer-max-bytes', '67108864'],
+      ['demuxer-max-back-bytes', '16777216'],
+      ['demuxer-readahead-secs', '8'],
+      ['demuxer-hysteresis-secs', '8']
+    ];
+    for (const pair of pairs) {
+      try {
+        MpvPlayerHolder.instance.native.command(['set', pair[0], pair[1]]);
+      } catch (_e) {}
+    }
+    hilog.info(0x0001, 'MpvPlayerHolder', 'buffer tier=live max=67108864 back=16777216 readahead=8');
+  }
+
   /** 确保沙箱内 mpv.conf 存在且为当前版本，返回 configDir（失败返回空串，不阻断播放） */
   private static ensureConfigDir(): string {
     try {
