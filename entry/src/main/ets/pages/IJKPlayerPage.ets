@@ -70,10 +70,10 @@ const IJK_CAT_FORMAT: string = IjkMediaPlayer.OPT_CATEGORY_FORMAT;
 const IJK_CAT_PLAYER: string = IjkMediaPlayer.OPT_CATEGORY_PLAYER;
 const NV12_OVERLAY_FORMAT: string = '842094158';
 
-/** ijkplayer MEDIA_INFO 常用消息码（与 ijkplayer 上游 C 层一致） */
-const INFO_VIDEO_RENDERING_START: number = 701;
-const INFO_BUFFERING_START: number = 702;
-const INFO_BUFFERING_END: number = 703;
+/** ijkplayer OnInfoListener 消息码（见 @ohos/ijkplayer README.md「OnInfoListener Callback Values」） */
+const INFO_VIDEO_RENDERING_START: number = 3;
+const INFO_BUFFERING_START: number = 701;
+const INFO_BUFFERING_END: number = 702;
 
 /** 音效预设：ijk 通过 setVolume(left, right) 实现声道与响度调节 */
 const IJK_SOUND_PRESETS: string[] = ['原声', '人声居中', '左声道', '右声道', '轻声', '响度增强'];
