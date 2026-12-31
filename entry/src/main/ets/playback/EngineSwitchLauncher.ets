@@ -11,6 +11,10 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ENGINE_AV, ENGINE_MPV, ENGINE_IJK } from './PlayerEngineRouter';
 import { openMpvPlayer } from '../utils/MpvLaunchHelper';
 import { openIjkPlayer } from './IjkLaunchHelper';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
+
+/** 防止切换过程中反复点击触发多次路由替换 */
+let switchInFlight: boolean = false;
 
 export interface SwitchEpisode {
   name: string;
@@ -83,33 +87,40 @@ function buildSystemParams(p: EngineSwitchPlayback, targetEngine: string): Syste
 }
 
 /** 从 :mpv 独立进程回到主进程，并交由 EntryAbility 路由到目标内核 */
-function routeFromMpvAbility(ctx: common.UIAbilityContext, p: EngineSwitchPlayback, target: string): void {
+function routeFromMpvAbility(ctx: common.UIAbilityContext, p: EngineSwitchPlayback, target: string): Promise<boolean> {
   const params: SystemSwitchParams = buildSystemParams(p, target);
-  try {
-    ctx.startAbility({
-      bundleName: 'com.wyf.tvbox',
-      abilityName: 'EntryAbility',
-      parameters: { playerParams: params }
-    }).then((): void => {
-      try { ctx.terminateSelf().catch((): void => {}); } catch (_e) {}
-    }).catch((): void => {});
-  } catch (_e) {}
+  return new Promise<boolean>((resolve: (ok: boolean) => void): void => {
+    try {
+      ctx.startAbility({
+        bundleName: 'com.wyf.tvbox',
+        abilityName: 'EntryAbility',
+        parameters: { playerParams: params }
+      }).then((): void => {
+        try { ctx.terminateSelf().catch((): void => {}); } catch (_e) {}
+        resolve(true);
+      }).catch((): void => {
+        resolve(false);
+      });
+    } catch (_e) {
+      resolve(false);
+    }
+  });
 }
 
-export function switchPlaybackEngine(
+async function doSwitchPlaybackEngine(
   uiRouter: Router,
   ctx: common.UIAbilityContext,
   target: string,
   p: EngineSwitchPlayback
 ): Promise<boolean> {
-  if (p.url.length === 0) { return Promise.resolve(false); }
+  if (p.url.length === 0) { return false; }
   hilog.info(0x0001, 'EngineSwitch', 'from=%{public}s target=%{public}s inApp=%{public}s urlLen=%{public}d',
     p.resolved ? 'direct' : 'episode', target, `${p.inAppRouter}`, p.url.length);
   if (target === ENGINE_MPV) {
-    if (!p.inAppRouter) { return Promise.resolve(true); }
+    if (!p.inAppRouter) { return true; }
     const headers: Record<string, string> = p.headers !== undefined ? p.headers : {};
     const eps: SwitchEpisode[] = p.episodes !== undefined ? p.episodes : [];
-    return openMpvPlayer(uiRouter, ctx, {
+    return await openMpvPlayer(uiRouter, ctx, {
       bundleName: 'com.wyf.tvbox',
       abilityName: 'MpvPlayerAbility',
       parameters: {
@@ -132,12 +143,11 @@ export function switchPlaybackEngine(
   }
   if (target === ENGINE_IJK) {
     if (!p.inAppRouter) {
-      routeFromMpvAbility(ctx, p, ENGINE_IJK);
-      return Promise.resolve(true);
+      return await routeFromMpvAbility(ctx, p, ENGINE_IJK);
     }
     const headers: Record<string, string> = p.headers !== undefined ? p.headers : {};
     const eps: SwitchEpisode[] = p.episodes !== undefined ? p.episodes : [];
-    return openIjkPlayer(uiRouter, {
+    return await openIjkPlayer(uiRouter, {
       url: p.url,
       title: p.title,
       headers: headers,
@@ -156,12 +166,39 @@ export function switchPlaybackEngine(
   if (target === ENGINE_AV) {
     const params: SystemSwitchParams = buildSystemParams(p, ENGINE_AV);
     if (!p.inAppRouter) {
-      routeFromMpvAbility(ctx, p, ENGINE_AV);
-      return Promise.resolve(true);
+      return await routeFromMpvAbility(ctx, p, ENGINE_AV);
     }
-    return uiRouter.replaceUrl({ url: 'pages/PlayerPage', params: params as Object })
-      .then((): boolean => true)
-      .catch((): boolean => false);
+    try {
+      await uiRouter.replaceUrl({ url: 'pages/PlayerPage', params: params as Object });
+      return true;
+    } catch (_e) {
+      return false;
+    }
   }
-  return Promise.resolve(false);
+  return false;
+}
+
+export async function switchPlaybackEngine(
+  uiRouter: Router,
+  ctx: common.UIAbilityContext,
+  target: string,
+  p: EngineSwitchPlayback
+): Promise<boolean> {
+  if (switchInFlight) {
+    hilog.info(0x0001, 'EngineSwitch', 'ignore duplicate switch target=%{public}s', target);
+    return true;
+  }
+  switchInFlight = true;
+  try {
+    const ok: boolean = await doSwitchPlaybackEngine(uiRouter, ctx, target, p);
+    if (ok) {
+      // 仅在切换真正发起成功后写入偏好，避免失败时污染下一次打开播放页的内核选择
+      PreferencesUtil.put('player_engine', target).catch((): void => {});
+    } else {
+      hilog.error(0x0001, 'EngineSwitch', 'switch failed target=%{public}s', target);
+    }
+    return ok;
+  } finally {
+    switchInFlight = false;
+  }
 }

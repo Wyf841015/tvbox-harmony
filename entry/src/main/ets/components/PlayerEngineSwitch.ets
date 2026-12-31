@@ -6,7 +6,6 @@
  */
 import { promptAction } from '@kit.ArkUI';
 import { ENGINE_OPTIONS } from '../playback/PlayerEngineRouter';
-import { PreferencesUtil } from '../utils/PreferencesUtil';
 
 interface EngineDialogButton {
   text: string;
@@ -18,6 +17,7 @@ export struct PlayerEngineSwitch {
   @Prop current: string = '';
   @Prop options: string[] = ENGINE_OPTIONS;
   @Prop marginLeft: boolean = false;
+  @State private dialogShowing: boolean = false;
   onSelect: (engine: string) => void = (): void => {};
 
   private shortLabel(): string {
@@ -27,6 +27,8 @@ export struct PlayerEngineSwitch {
   }
 
   private choose(): void {
+    if (this.dialogShowing) { return; }
+    this.dialogShowing = true;
     const opts: string[] = this.options.length > 0 ? this.options : ENGINE_OPTIONS;
     const buttons: EngineDialogButton[] = [];
     for (const item of opts) {
@@ -38,11 +40,17 @@ export struct PlayerEngineSwitch {
       message: '切换后将使用所选内核继续播放当前内容',
       buttons: buttons
     }).then((r): void => {
+      this.dialogShowing = false;
       if (r.index < 0 || r.index >= opts.length) return;
       const chosen: string = opts[r.index];
-      PreferencesUtil.put('player_engine', chosen).catch((): void => {});
-      this.onSelect(chosen);
-    }).catch((): void => {});
+      // 先给出即时反馈并让选择菜单关闭，再执行可能耗时的页面切换，避免用户误以为点击无效反复点击
+      promptAction.showToast({ message: '正在切换到 ' + chosen + '…', duration: 1200 });
+      setTimeout((): void => {
+        this.onSelect(chosen);
+      }, 80);
+    }).catch((): void => {
+      this.dialogShowing = false;
+    });
   }
 
   build() {

@@ -3721,8 +3721,10 @@ struct PlayerPage {
       pic: this.vodInfo !== null ? this.vodInfo.pic : '',
       speed: this.playbackSpeed,
       inAppRouter: true
+    }).then((ok: boolean): void => {
+      if (!ok) { promptAction.showToast({ message: '切换播放内核失败，已保留当前播放' }); }
     }).catch((): void => {
-      promptAction.showToast({ message: '切换播放内核失败' });
+      promptAction.showToast({ message: '切换播放内核失败，已保留当前播放' });
     });
   }
 
@@ -3957,7 +3959,7 @@ struct PlayerPage {
                   .color(Palette.accent())
                   .width(38)
                   .height(38)
-                Text('正在切换到 mpv…')
+                Text(this.ijkBridge && !this.mpvBridge ? '正在切换到 ijk 内核…' : '正在切换到 mpv 内核…')
                   .fontSize(14)
                   .fontColor($r('app.color.media_text_secondary'))
               }

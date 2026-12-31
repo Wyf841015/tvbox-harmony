@@ -2656,8 +2656,10 @@ struct IJKPlayerPage {
       pic: this.pic,
       speed: this.speed,
       inAppRouter: true
+    }).then((ok: boolean): void => {
+      if (!ok) { promptAction.showToast({ message: '切换播放内核失败，已保留当前播放' }); }
     }).catch((): void => {
-      promptAction.showToast({ message: '切换播放内核失败' });
+      promptAction.showToast({ message: '切换播放内核失败，已保留当前播放' });
     });
   }
 

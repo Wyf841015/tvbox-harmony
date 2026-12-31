@@ -2626,6 +2626,7 @@ struct LivePlayPage {
     const nextMpv: boolean = engine === ENGINE_MPV;
     const nextIjk: boolean = engine === ENGINE_IJK;
     if (nextMpv === this.useMpv && nextIjk === this.useIjk) { return; }
+    PreferencesUtil.put('player_engine', engine).catch((): void => {});
     if (this.useMpv && this.mpvSink) {
       MpvPlayerEventHub.clearSink(this.mpvSink);
       this.mpvSink = null;
