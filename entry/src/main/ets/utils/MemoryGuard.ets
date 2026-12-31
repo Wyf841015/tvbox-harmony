@@ -307,11 +307,11 @@ class MemoryWarnDialogParams {
   title: string = MEMORY_WARN_TITLE;
   body: string = MEMORY_WARN_TEXT + '\n' + MEMORY_WARN_EXTRA;
   detail: string = '';
-  controller: promptAction.DialogController;
+  onClose: () => void;
   onDone: () => void;
 
-  constructor(controller: promptAction.DialogController, onDone: () => void, detail: string) {
-    this.controller = controller;
+  constructor(onClose: () => void, onDone: () => void, detail: string) {
+    this.onClose = onClose;
     this.onDone = onDone;
     this.detail = detail;
   }
@@ -352,9 +352,8 @@ function MemoryWarnDialogContent(params: MemoryWarnDialogParams): void {
         .padding({ left: 20, right: 20, top: 10, bottom: 10 })
         .height(44)
         .onClick(() => {
-          // 先关闭弹窗再回调，避免回调里立即启动的后续流程与当前弹窗叠窗
-          params.controller.close();
-          params.onDone();
+          // 先通过配对 API 关闭弹窗，确认关闭后再放行启动，避免弹窗残留遮挡 JVM/mpv 启动
+          params.onClose();
         })
     }
     .width('100%')
@@ -369,26 +368,56 @@ function MemoryWarnDialogContent(params: MemoryWarnDialogParams): void {
 /**
  * 展示内存不足提示（R3/R4）：autoCancel=false，只有「知道了」一个确认动作；
  * 关闭后通过 onDone 通知调用方继续启动。打开失败也会回调 onDone，不阻断启动。
+ * 使用官方 openCustomDialog(content) / closeCustomDialog(content) 配对关闭，
+ * 避免 DialogController.close() 快速关闭时静默失败导致弹窗残留。
  */
 export function showMemoryPressureDialog(uiContext: UIContext, info: MemoryPressureInfo, onDone?: () => void): void {
   let finished: boolean = false;
+  let closing: boolean = false;
+  let content: ComponentContent<MemoryWarnDialogParams> | null = null;
   const finish = (): void => {
     if (finished) return;
     finished = true;
     if (onDone) onDone();
   };
+  const close = async (): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    const node: ComponentContent<MemoryWarnDialogParams> | null = content;
+    content = null;
+    if (node !== null) {
+      try {
+        await uiContext.getPromptAction().closeCustomDialog(node);
+      } catch (_e) {
+        // 弹窗未成功打开或已关闭时 close 可能抛错，忽略
+      }
+      try { node.dispose(); } catch (_e) {}
+    }
+    finish();
+  };
   try {
-    const controller: promptAction.DialogController = new promptAction.DialogController();
     const detail: string = info.ok
       ? ('当前可用 ' + info.memAvailableMb + ' MB / 总计 ' + info.memTotalMb + ' MB')
       : '';
-    const params: MemoryWarnDialogParams = new MemoryWarnDialogParams(controller, finish, detail);
-    const content: ComponentContent<MemoryWarnDialogParams> =
-      new ComponentContent<MemoryWarnDialogParams>(uiContext, wrapBuilder(MemoryWarnDialogContent), params);
+    const params: MemoryWarnDialogParams = new MemoryWarnDialogParams(
+      (): void => { close().catch((_e: Error): void => { finish(); }); }, finish, detail);
+    content = new ComponentContent<MemoryWarnDialogParams>(uiContext, wrapBuilder(MemoryWarnDialogContent), params);
     const options: promptAction.BaseDialogOptions = { autoCancel: false };
-    uiContext.getPromptAction().openCustomDialogWithController(content, controller, options)
-      .catch((_e: Error): void => { finish(); });
+    uiContext.getPromptAction().openCustomDialog(content, options)
+      .catch((_e: Error): void => {
+        const node: ComponentContent<MemoryWarnDialogParams> | null = content;
+        content = null;
+        if (node !== null) {
+          try { node.dispose(); } catch (_eDispose) {}
+        }
+        finish();
+      });
   } catch (_e) {
+    const node: ComponentContent<MemoryWarnDialogParams> | null = content;
+    content = null;
+    if (node !== null) {
+      try { node.dispose(); } catch (_eDispose) {}
+    }
     finish();
   }
 }

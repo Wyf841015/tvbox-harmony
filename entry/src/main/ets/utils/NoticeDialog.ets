@@ -1,4 +1,5 @@
 import { UIContext, promptAction, ComponentContent } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 /**
  * 自定义说明弹窗参数。
@@ -23,17 +24,18 @@ export class NoticeDialogParams {
   items: NoticeItem[] = [];
   raw: boolean = false;
   rawText: string = '';
-  controller: promptAction.DialogController;
+  /** 由 openNoticeDialog 注入：用配对 API 关闭当前弹窗（openCustomDialog ↔ closeCustomDialog） */
+  onClose: () => void;
   onDone: () => void;
 
   constructor(title: string, subtitle: string, items: NoticeItem[],
-    controller: promptAction.DialogController, onDone?: () => void, raw: boolean = false, rawText: string = '') {
+    onClose: () => void, onDone?: () => void, raw: boolean = false, rawText: string = '') {
     this.title = title;
     this.subtitle = subtitle;
     this.items = items;
     this.raw = raw;
     this.rawText = rawText;
-    this.controller = controller;
+    this.onClose = onClose;
     this.onDone = onDone ?? ((): void => {});
   }
 }
@@ -115,9 +117,9 @@ export function NoticeDialogContent(params: NoticeDialogParams): void {
         .padding({ left: 20, right: 20, top: 10, bottom: 10 })
         .height(44)
         .onClick(() => {
-          // 先关闭当前弹窗，再打开下一个；先 onDone 会在旧弹窗未关闭时叠加新弹窗，部分机型会闪退
-          params.controller.close();
-          params.onDone();
+          // 先通过配对 API 关闭当前弹窗，确认关闭后再打开下一个；
+          // 先 onDone 会在旧弹窗未关闭时叠加新弹窗，部分机型会闪退
+          params.onClose();
         })
     }
     .width('100%')
@@ -170,23 +172,56 @@ export function noticeLines(body: string, title: string): NoticeLineResult {
   return result;
 }
 
-/** 显示自定义说明弹窗；onDone 在关闭时触发，用于串联「版权声明 → 版本更新」 */
-export function openNoticeDialog(uiContext: UIContext, title: string, body: string,
-  onDone?: () => void, raw: boolean = false): void {
+/**
+ * 显示自定义说明弹窗；onDone 在关闭完成后触发，用于串联「版权声明 → 版本更新」。
+ * 使用官方 openCustomDialog(content) / closeCustomDialog(content) 配对关闭，
+ * 避免 DialogController.close() 在快速关闭场景静默失败导致弹窗残留；
+ * 打开失败时也会触发 onDone，保证串联流程不卡死。
+ */
+export async function openNoticeDialog(uiContext: UIContext, title: string, body: string,
+  onDone?: () => void, raw: boolean = false): Promise<void> {
+  let closing: boolean = false;
+  let finished: boolean = false;
+  let content: ComponentContent<NoticeDialogParams> | null = null;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
+    if (onDone) onDone();
+  };
+  const close = async (): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    const node: ComponentContent<NoticeDialogParams> | null = content;
+    if (node !== null) {
+      try {
+        await uiContext.getPromptAction().closeCustomDialog(node);
+      } catch (_e) {
+        // 弹窗未成功打开或已关闭时 close 可能抛错，忽略
+      }
+      try { node.dispose(); } catch (_e) {}
+      content = null;
+    }
+    finish();
+  };
   try {
     const subtitle: string = /^\d+\.\d+\.\d+\s*更新内容/m.test(body)
       ? (body.split('\n').find((l: string): boolean => /更新内容/.test(l)) ?? '').trim()
       : '';
     const parsed = noticeLines(body, title);
-    const controller: promptAction.DialogController = new promptAction.DialogController();
     const params: NoticeDialogParams =
-      new NoticeDialogParams(title, subtitle, buildNoticeItems(parsed.lines), controller, onDone, raw, body);
-    const content: ComponentContent<NoticeDialogParams> =
-      new ComponentContent<NoticeDialogParams>(uiContext, wrapBuilder(NoticeDialogContent), params);
+      new NoticeDialogParams(title, subtitle, buildNoticeItems(parsed.lines),
+        (): void => { close().catch((_e: Error): void => { finish(); }); }, onDone, raw, body);
+    content = new ComponentContent<NoticeDialogParams>(uiContext, wrapBuilder(NoticeDialogContent), params);
     const options: promptAction.BaseDialogOptions = { autoCancel: false };
-    uiContext.getPromptAction().openCustomDialogWithController(content, controller, options)
-      .catch((_e: Error): void => {});
-  } catch (_e) {
-    if (onDone) onDone();
+    await uiContext.getPromptAction().openCustomDialog(content, options);
+  } catch (e) {
+    hilog.warn(0x0001, 'NoticeDialog', 'open notice dialog failed: %{public}s', String(e));
+    const node: ComponentContent<NoticeDialogParams> | null = content;
+    content = null;
+    if (node !== null) {
+      try { node.dispose(); } catch (_e) {}
+    }
+    // 打开失败必须放行后续串联流程，否则版权声明已落标记但版本更新永远丢失
+    finish();
   }
 }

@@ -29,11 +29,6 @@ class RestoreProgressDialogParams {
   detail: string = '';
   done: number = 0;
   total: number = 1;
-  controller: promptAction.DialogController;
-
-  constructor(controller: promptAction.DialogController) {
-    this.controller = controller;
-  }
 }
 
 @Builder
@@ -94,7 +89,7 @@ export struct BackupRestorePanel {
     new ArrayDataSource<BackupFileInfo>((): BackupFileInfo => ({ name: '', path: '', size: 0, createdAt: 0 }));
   private readonly intervalOptions: number[] = [6, 12, 24, 48, 72];
   private readonly targetOptions: string[] = ['local', 'webdav', 'both'];
-  private restoreDlgController: promptAction.DialogController | null = null;
+  private restoreDlgUi: UIContext | null = null;
   private restoreDlgContent: ComponentContent<RestoreProgressDialogParams> | null = null;
   private restoreDlgParams: RestoreProgressDialogParams | null = null;
 
@@ -111,15 +106,15 @@ export struct BackupRestorePanel {
     this.closeRestoreDialog();
     try {
       const ui: UIContext = this.getUIContext();
-      const controller: promptAction.DialogController = new promptAction.DialogController();
-      const params: RestoreProgressDialogParams = new RestoreProgressDialogParams(controller);
+      const params: RestoreProgressDialogParams = new RestoreProgressDialogParams();
       params.title = '正在恢复备份';
       params.detail = initial;
       const content: ComponentContent<RestoreProgressDialogParams> =
         new ComponentContent<RestoreProgressDialogParams>(ui, wrapBuilder(RestoreProgressDialogContent), params);
-      ui.getPromptAction().openCustomDialogWithController(content, controller, { autoCancel: false })
+      // 使用官方配对 API：openCustomDialogWithController + controller.close() 在快速恢复场景可能静默失败
+      ui.getPromptAction().openCustomDialog(content, { autoCancel: false })
         .catch((_e: Error): void => {});
-      this.restoreDlgController = controller;
+      this.restoreDlgUi = ui;
       this.restoreDlgContent = content;
       this.restoreDlgParams = params;
     } catch (e) {
@@ -138,17 +133,21 @@ export struct BackupRestorePanel {
   }
 
   private closeRestoreDialog(): void {
-    const controller: promptAction.DialogController | null = this.restoreDlgController;
+    const ui: UIContext | null = this.restoreDlgUi;
     const content: ComponentContent<RestoreProgressDialogParams> | null = this.restoreDlgContent;
-    this.restoreDlgController = null;
+    this.restoreDlgUi = null;
     this.restoreDlgContent = null;
     this.restoreDlgParams = null;
-    if (controller !== null) {
-      try { controller.close(); } catch (_e) {}
-    }
-    if (content !== null) {
+    if (content === null) return;
+    if (ui === null) {
       try { content.dispose(); } catch (_e) {}
+      return;
     }
+    ui.getPromptAction().closeCustomDialog(content)
+      .catch((_e: Error): void => {})
+      .finally((): void => {
+        try { content.dispose(); } catch (_e) {}
+      });
   }
 
   private toast(msg: string): void {

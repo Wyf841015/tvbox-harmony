@@ -211,7 +211,10 @@ export class PreferencesUtil {
         await store.delete(keys[i]);
       }
       await store.flush();
+      // 重新预热缓存：避免 prefStore=null 到下一次异步 getStore() 之间，
+      // getSync 系列静默返回默认值（如备份/重置后立刻读配置）
       prefStore = null;
+      await getStore();
       return true;
     } catch (_e) {
       return false;
@@ -225,6 +228,7 @@ export class PreferencesUtil {
       await store.clear();
       await store.flush();
       prefStore = null;
+      await getStore();
       return true;
     } catch (_e) {
       return false;
