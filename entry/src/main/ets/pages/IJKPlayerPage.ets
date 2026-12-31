@@ -529,6 +529,31 @@ struct IJKPlayerPage {
     hilog.info(DOMAIN, TAG, 'ijk native released id=%{public}s', SURFACE_ID);
   }
 
+  /** 确保 native 实例存在；页面首次打开或 release/reset 后需要重新 setup */
+  private ensureNativeSetup(): void {
+    if (this.nativeSetupDone || this.contextObj === null) { return; }
+    this.player.setContext(this.contextObj, SURFACE_ID);
+    this.player.native_setup();
+    this.nativeSetupDone = true;
+    hilog.info(DOMAIN, TAG, 'ijk native setup id=%{public}s', SURFACE_ID);
+  }
+
+  /**
+   * 切换片源前重建 native 实例。
+   * @ohos/ijkplayer 2.0.13 的 IjkMediaPlayer_reset() 会先解绑 surface、清空 weak_thiz，
+   * 再调用 IjkMediaPlayer_release()（ijkmp_shutdown + 从 native 全局 map 删除该 id 的实例）。
+   * 因此 reset() 后若不再 native_setup()，后续 setOption/setDataSource/prepareAsync 全部命中
+   * native 层的 "mp NULL" 空转，既不抛错也不开始拉流，UI 会永久停在「缓存中」。
+   */
+  private restartNativeForNewSource(): void {
+    if (!this.nativeSetupDone) { return; }
+    this.nativeSetupDone = false;
+    try { this.player.stop(); } catch (_e) {}
+    try { this.player.reset(); } catch (_e) {}
+    this.ensureNativeSetup();
+    hilog.info(DOMAIN, TAG, 'ijk native re-setup id=%{public}s', SURFACE_ID);
+  }
+
   private getIjkWindow(): Promise<window.Window> {
     if (this.winPromise === null) {
       const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -670,6 +695,7 @@ struct IJKPlayerPage {
   ): Promise<void> {
     const seq: number = ++this.playRequestSeq;
     this.sourceReady = false;
+    this.error = '';
     this.buffering = true;
     this.showBufferOverlay = true;
     const parseStartAt: number = Date.now();
@@ -697,12 +723,14 @@ struct IJKPlayerPage {
     this.url = resolved.url;
     this.headers = resolved.headers;
     this.sourceReady = true;
-    hilog.info(DOMAIN, TAG, 'ijk parse gate: %{public}dms urlLen=%{public}d',
-      Date.now() - parseStartAt, this.url.length);
+    hilog.info(DOMAIN, TAG, 'ijk parse gate: %{public}dms urlLen=%{public}d ctx=%{public}s err=%{public}d',
+      Date.now() - parseStartAt, this.url.length, String(this.contextObj !== null), this.error.length);
     this.loadVideoSkipConfig().catch((): void => {});
     this.loadDanmaku().catch((): void => {});
     this.autoLoadLocalSubtitle();
     this.updateCastMetadata();
+    // 解析完成后再销毁并重建 native 播放器，避免异步解析期间旧实例回调与新请求交错
+    this.restartNativeForNewSource();
     this.openSource();
   }
 
@@ -764,7 +792,11 @@ struct IJKPlayerPage {
   }
 
   private openSource(): void {
-    if (!this.sourceReady || this.contextObj === null || this.url.length === 0 || this.error.length > 0) { return; }
+    if (!this.sourceReady || this.contextObj === null || this.url.length === 0 || this.error.length > 0) {
+      hilog.warn(DOMAIN, TAG, 'ijk openSource skipped: ready=%{public}d ctx=%{public}s urlLen=%{public}d err=%{public}d',
+        this.sourceReady ? 1 : 0, String(this.contextObj !== null), this.url.length, this.error.length);
+      return;
+    }
     if (/^(magnet:|thunder:|ed2k:|@lazyRule=|@rule=|hiker:|\.js:|js:)/i.test(this.url.trim())) {
       this.showCopyPayloadDialog(this.url.trim());
       return;
@@ -777,12 +809,7 @@ struct IJKPlayerPage {
     this.hwdecTried = false;
     this.streamOpened = false;
     try {
-      if (!this.nativeSetupDone) {
-        this.player.setContext(this.contextObj, SURFACE_ID);
-        this.player.native_setup();
-        this.nativeSetupDone = true;
-        hilog.info(DOMAIN, TAG, 'ijk native setup id=%{public}s', SURFACE_ID);
-      }
+      this.ensureNativeSetup();
       this.player.setOption(IJK_CAT_FORMAT, 'timeout', '10000000');
       this.player.setOption(IJK_CAT_FORMAT, 'connect_timeout', '10000000');
       if (this.url.toLowerCase().startsWith('rtsp')) {
@@ -965,8 +992,7 @@ struct IJKPlayerPage {
   }
 
   private retryWithSoftDecode(): void {
-    try { this.player.stop(); } catch (_e) {}
-    try { this.player.reset(); } catch (_e) {}
+    this.restartNativeForNewSource();
     this.error = '';
     this.streamOpened = false;
     // reset() 会清空 format/player 选项，重试必须重新下发请求头、超时与协议白名单
@@ -2500,8 +2526,6 @@ struct IJKPlayerPage {
     this.url = this.episodes[index].url;
     this.updateCastMetadata();
     this.saveHistory(true);
-    try { this.player.stop(); } catch (_e) {}
-    try { this.player.reset(); } catch (_e) {}
     // 切集同样经统一解析门：海阔规则选集 URL 可能是未解析的采集 ID 或网盘令牌
     this.prepareAndOpen(this.url, this.headers, true)
       .catch((e: Error): void => { this.showError(e.message); });
