@@ -138,7 +138,12 @@ static void tee_emit(const char *line, size_t n) {
     OH_LOG_Print(LOG_APP, LOG_INFO, 0x0001, "CatVodNode", "%{public}s …[+%{public}d B 见 node.log]",
                  head, (int)n - HILOG_MAX);
   } else {
-    OH_LOG_Print(LOG_APP, LOG_INFO, 0x0001, "CatVodNode", "%{public}s", line);
+    /* line 可能来自超长行缓冲且未以 NUL 结尾，先拷贝再补 NUL，避免 %{public}s 越界读 */
+    char tail[HILOG_MAX + 1];
+    size_t copy = n < sizeof(tail) ? n : sizeof(tail) - 1;
+    memcpy(tail, line, copy);
+    tail[copy] = 0;
+    OH_LOG_Print(LOG_APP, LOG_INFO, 0x0001, "CatVodNode", "%{public}s", tail);
   }
 }
 
@@ -215,7 +220,9 @@ static void *node_thread(void *p) {
   g_log_fd = open(a->log, O_WRONLY | O_CREAT | O_APPEND, 0644);
   int pipefd[2];
   if (pipe(pipefd) == 0) {
-    g_pipe_fd = pipefd[1];
+    /* pipefd[1] 立即 dup2 到 stdout/stderr 并关闭；g_pipe_fd 不再保留这个已关闭的 fd，
+       否则 SIGSYS 处理里 write(g_pipe_fd) 可能误写到被系统复用的其他 fd。 */
+    g_pipe_fd = -1;
     dup2(pipefd[1], STDOUT_FILENO);
     dup2(pipefd[1], STDERR_FILENO);
     close(pipefd[1]);
@@ -252,6 +259,7 @@ static void *node_thread(void *p) {
   int rc = g_start(argc, argv);
   g_node_exited = 1;
   dprintf(STDERR_FILENO, "[catvod_node] node::Start returned %d\n", rc);
+  if (g_log_fd >= 0) { close(g_log_fd); g_log_fd = -1; }
   free(a);
   return NULL;
 }
@@ -353,9 +361,14 @@ static napi_value js_stop(napi_env env, napi_callback_info info) {
     napi_value out; napi_get_boolean(env, false, &out); return out;
   }
   pthread_join(g_node_tid, NULL);
+  if (g_log_fd >= 0) { close(g_log_fd); g_log_fd = -1; }
   if (g_handle != NULL) { dlclose(g_handle); g_handle = NULL; g_start = NULL; }
   g_started = 0;
   g_stop_async_inited = 0;
+  g_uv_async_init = NULL;
+  g_uv_async_send = NULL;
+  g_uv_stop = NULL;
+  g_uv_default_loop = NULL;
   /* 【P1-1】停止后作废信号快照，重启时重新采样避免恢复过期 handler */
   g_savedSigDone = 0;
   napi_value out; napi_get_boolean(env, true, &out); return out;

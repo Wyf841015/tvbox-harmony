@@ -22,6 +22,7 @@
 #include <condition_variable>
 #include <thread>
 #include <memory>
+#include <new>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/socket.h>
@@ -342,12 +343,16 @@ static std::string doDirectBridgeCall(napi_env env, const std::string &name, con
     return result;
 }
 
-/** 主线程 tsfn 回调：在 napi 主线程执行桥调用，结果写回并唤醒 worker */
+/** 主线程 tsfn 回调：在 napi 主线程执行桥调用，结果写回并唤醒 worker
+ *  data 是 doBridgeCall 转移过来的 shared_ptr 堆拷贝；回调结束时只释放主线程侧引用，
+ *  worker 仍持有 shared_ptr 直到拷贝完 result，避免 UAF / 销毁已锁 mutex。 */
 static void BridgeCallOnMainThread(napi_env env, napi_value js_callback,
                                    void *context, void *data) {
     (void)js_callback; (void)context;
-    BridgeRequest *req = static_cast<BridgeRequest *>(data);
-    if (req == nullptr) return;
+    std::unique_ptr<std::shared_ptr<BridgeRequest>> holder(
+        static_cast<std::shared_ptr<BridgeRequest> *>(data));
+    if (holder == nullptr || *holder == nullptr) return;
+    const std::shared_ptr<BridgeRequest> &req = *holder;
     std::string result = doDirectBridgeCall(env, req->name, req->args);
     {
         std::lock_guard<std::mutex> lk(req->mtx);
@@ -355,8 +360,6 @@ static void BridgeCallOnMainThread(napi_env env, napi_value js_callback,
         req->done = true;
     }
     req->cv.notify_one();
-    // 主线程写完并唤醒后释放请求对象；worker 只在 done=true 时读 result，无 UAF。
-    delete req;
 }
 
 /** 从 JSON 字符串数组里取第一个字符串（桥参数形如 ["xxx"]） */
@@ -450,15 +453,18 @@ static std::string doBridgeCall(napi_env env, const std::string &name, const std
         tsfn = g_bridgeTsfn;
     }
     if (tsfn == nullptr) return "";  // 未注册桥：能力降级，不崩
-    BridgeRequest *req = new BridgeRequest();
+    std::shared_ptr<BridgeRequest> req = std::make_shared<BridgeRequest>();
     req->name = name;
     req->args = aj;
-    napi_status st = napi_call_threadsafe_function(tsfn, req, napi_tsfn_nonblocking);
-    if (st != napi_ok) { delete req; return ""; }
+    // tsfn 的 data 由主线程回调释放；传堆上的 shared_ptr 拷贝转移一份引用，
+    // 保证主线程回调和等待线程共享同一对象生命周期（含 mutex/cv/result）。
+    std::shared_ptr<BridgeRequest> *holder = new std::shared_ptr<BridgeRequest>(req);
+    napi_status st = napi_call_threadsafe_function(tsfn, holder, napi_tsfn_nonblocking);
+    if (st != napi_ok) { delete holder; return ""; }
     std::unique_lock<std::mutex> lk(req->mtx);
     // 主线程事件循环空闲时会处理 tsfn 回调；加超时兜底防止主线程异常导致永久等待。
-    // 超时后不 delete（留给回调释放），只返回空串，避免与回调写 result 竞争。
-    bool ok = req->cv.wait_for(lk, std::chrono::seconds(10), [req]() { return req->done; });
+    // 超时后 worker 释放自己的 shared_ptr，主线程回调仍可安全访问对象。
+    bool ok = req->cv.wait_for(lk, std::chrono::seconds(10), [&req]() { return req->done; });
     if (!ok) return "";
     return req->result;
 }
@@ -520,6 +526,17 @@ static bool isPrivateAddr(const struct sockaddr *sa) {
             (p[15] == 0 || p[15] == 1)) return true;           // :: / ::1
         if ((p[0] & 0xfe) == 0xfc) return true;                // fc00::/7 ULA
         if (p[0] == 0xfe && (p[1] & 0xc0) == 0x80) return true; // fe80::/10 link-local
+        // IPv4-mapped IPv6 (::ffff:a.b.c.d) 需按内嵌 IPv4 再做私网判定，防止绕过 SSRF 拦截
+        if (p[10] == 0xff && p[11] == 0xff) {
+            const uint32_t ip = (uint32_t(p[12]) << 24) | (uint32_t(p[13]) << 16) |
+                                (uint32_t(p[14]) << 8) | uint32_t(p[15]);
+            const uint32_t a = ip >> 24, b = (ip >> 16) & 0xff;
+            if (a == 0 || a == 10 || a == 127) return true;
+            if (a == 172 && b >= 16 && b <= 31) return true;
+            if (a == 192 && b == 168) return true;
+            if (a == 169 && b == 254) return true;
+            if (a == 100 && b >= 64 && b <= 127) return true;
+        }
         return false;
     }
     return true;  // 未知地址族一律拒绝
@@ -678,8 +695,11 @@ static bool resolveAllowedAddrs(const std::string &host, const std::string &port
     struct addrinfo *res = nullptr;
     if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0) return false;
     for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        if (ai->ai_addr == nullptr || ai->ai_addrlen > sizeof(sockaddr_storage)) continue;
+        // 先校验地址长度再读 sa_family/sin_addr，避免畸形 addrinfo 越界读
+        if (ai->ai_family == AF_INET && ai->ai_addrlen < sizeof(sockaddr_in)) continue;
+        if (ai->ai_family == AF_INET6 && ai->ai_addrlen < sizeof(sockaddr_in6)) continue;
         if (isPrivateAddr(ai->ai_addr)) continue;
-        if (ai->ai_addrlen > sizeof(sockaddr_storage)) continue;
         DnsAddr da{};
         memcpy(&da.addr, ai->ai_addr, ai->ai_addrlen);
         da.len = ai->ai_addrlen;
@@ -1172,7 +1192,13 @@ static napi_value queueJsWork(napi_env env, napi_callback_info info, bool isCall
     napi_deferred deferred = nullptr;
     napi_value promise = nullptr;
     napi_create_promise(env, &deferred, &promise);
-    JsWorkData *d = new JsWorkData();
+    JsWorkData *d = new(std::nothrow) JsWorkData();
+    if (d == nullptr) {
+        napi_value err = nullptr;
+        napi_create_string_utf8(env, "{\"error\":\"alloc async work failed\"}", NAPI_AUTO_LENGTH, &err);
+        napi_reject_deferred(env, deferred, err);
+        return promise;
+    }
     d->deferred = deferred;
     d->isCall = isCall;
     if (argc > 0) napi_get_value_int32(env, args[0], &d->handle);

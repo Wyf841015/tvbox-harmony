@@ -24,6 +24,7 @@
 #include <signal.h>
 #include <setjmp.h>
 #include <cstdarg>
+#include <new>
 #include <fstream>
 #include <jni.h>
 #include <string>
@@ -464,8 +465,10 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
     auto getStr = [&](napi_value v) -> std::string {
         size_t len = 0;
         napi_get_value_string_utf8(env, v, nullptr, 0, &len);
-        std::string s(len, '\0');
+        // napi_get_value_string_utf8 会写 NUL 终止符，缓冲区需 len+1 字节（否则写 s[s.size()] 越界 UB）
+        std::string s(len + 1, '\0');
         napi_get_value_string_utf8(env, v, &s[0], len + 1, &len);
+        s.resize(len);
         return s;
     };
     g_jreHome = getStr(args[0]);
@@ -721,8 +724,10 @@ napi_value Call(napi_env env, napi_callback_info info) {
     auto getStr = [&](napi_value v) -> std::string {
         size_t len = 0;
         napi_get_value_string_utf8(env, v, nullptr, 0, &len);
-        std::string s(len, '\0');
+        // napi_get_value_string_utf8 会写 NUL 终止符，缓冲区需 len+1 字节（否则写 s[s.size()] 越界 UB）
+        std::string s(len + 1, '\0');
         napi_get_value_string_utf8(env, v, &s[0], len + 1, &len);
+        s.resize(len);
         return s;
     };
     std::string spiderClass = argc > 0 ? getStr(args[0]) : "com.github.catvod.spider.HJZhenCai";
@@ -777,8 +782,10 @@ napi_value Call(napi_env env, napi_callback_info info) {
 static std::string napiGetStr(napi_env env, napi_value v) {
     size_t len = 0;
     napi_get_value_string_utf8(env, v, nullptr, 0, &len);
-    std::string s(len, '\0');
+    // napi_get_value_string_utf8 会写 NUL 终止符，缓冲区需 len+1 字节
+    std::string s(len + 1, '\0');
     napi_get_value_string_utf8(env, v, &s[0], len + 1, &len);
+    s.resize(len);
     return s;
 }
 
@@ -1077,13 +1084,21 @@ static napi_value jvmAsyncStart(napi_env env, napi_callback_info info, int kind,
     size_t argc = 7;
     napi_value args[7];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-    JvmAsyncJob *job = new JvmAsyncJob();
+    napi_value promise;
+    napi_deferred deferred = nullptr;
+    napi_create_promise(env, &deferred, &promise);
+    JvmAsyncJob *job = new(std::nothrow) JvmAsyncJob();
+    if (job == nullptr) {
+        napi_value msg;
+        napi_create_string_utf8(env, "alloc async job failed", NAPI_AUTO_LENGTH, &msg);
+        napi_reject_deferred(env, deferred, msg);
+        return promise;
+    }
+    job->deferred = deferred;
     job->kind = kind;
     for (size_t i = 0; i < nargs; i++) {
         job->args[i] = (i < argc) ? napiGetStr(env, args[i]) : std::string();
     }
-    napi_value promise;
-    napi_create_promise(env, &job->deferred, &promise);
     napi_value resName;
     napi_create_string_utf8(env, "jvmAsync", NAPI_AUTO_LENGTH, &resName);
     if (napi_create_async_work(env, nullptr, resName, jvmAsyncExecute, jvmAsyncComplete,
@@ -1156,8 +1171,9 @@ napi_value ProbeJre(napi_env env, napi_callback_info info) {
     // getStr 是 JreStart 局部 lambda，这里单独取
     size_t len = 0;
     napi_get_value_string_utf8(env, args[0], nullptr, 0, &len);
-    std::string jre(len, '\0');
-    napi_get_value_string_utf8(env, args[0], const_cast<char *>(jre.data()), len + 1, &len);
+    std::string jre(len + 1, '\0');
+    napi_get_value_string_utf8(env, args[0], &jre[0], len + 1, &len);
+    jre.resize(len);
     std::string ret = "{";
     // modules 读取 + magic 校验（jimage 文件头应为 "jimage\x01"）
     std::string mp = jre + "/lib/modules";
@@ -1441,12 +1457,26 @@ static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     // 递增代际：常驻 worker 的 thread_local JNIEnv 下次 getJniEnv() 时自动失效，
     // 避免复用已销毁 JVM 的悬空 env（JVM_IHashCode → SIGSEGV）。
     g_jvmGen.fetch_add(1, std::memory_order_release);
-    JreStopWork *w = new JreStopWork();
+    JreStopWork *w = new(std::nothrow) JreStopWork();
+    if (w == nullptr) {
+        napi_value out; napi_get_boolean(env, false, &out);
+        napi_resolve_deferred(env, deferred, out);
+        return promise;
+    }
     w->env = env; w->deferred = deferred; w->vm = vm; w->rc = JNI_ERR;
     napi_value name;
     napi_create_string_utf8(env, "jreStop", NAPI_AUTO_LENGTH, &name);
-    if (napi_create_async_work(env, nullptr, name, JreStopExecute, JreStopComplete, w, &w->work) != napi_ok
-        || napi_queue_async_work(env, w->work) != napi_ok) {
+    napi_status st = napi_create_async_work(env, nullptr, name, JreStopExecute, JreStopComplete, w, &w->work);
+    if (st != napi_ok) {
+        delete w;
+        napi_value out; napi_get_boolean(env, false, &out);
+        napi_resolve_deferred(env, deferred, out);
+        return promise;
+    }
+    st = napi_queue_async_work(env, w->work);
+    if (st != napi_ok) {
+        napi_delete_async_work(env, w->work);
+        delete w;
         napi_value out; napi_get_boolean(env, false, &out);
         napi_resolve_deferred(env, deferred, out);
     }

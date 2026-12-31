@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <mutex>
+#include <new>
 #include "dexvm_bridge.h"
 
 namespace {
@@ -116,7 +117,17 @@ static napi_value LoadDexAsync(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value argv[1] = {nullptr};
   napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-  DexLoadJob* job = new DexLoadJob();
+  napi_value promise;
+  napi_deferred deferred = nullptr;
+  napi_create_promise(env, &deferred, &promise);
+  DexLoadJob* job = new(std::nothrow) DexLoadJob();
+  if (job == nullptr) {
+    napi_value zero;
+    napi_create_int64(env, 0, &zero);
+    napi_resolve_deferred(env, deferred, zero);
+    return promise;
+  }
+  job->deferred = deferred;
   if (argc >= 1 && argv[0] != nullptr) {
     void* data = nullptr;
     size_t len = 0;
@@ -125,8 +136,6 @@ static napi_value LoadDexAsync(napi_env env, napi_callback_info info) {
       job->data.assign(p, p + len);
     }
   }
-  napi_value promise;
-  napi_create_promise(env, &job->deferred, &promise);
   napi_value resName;
   napi_create_string_utf8(env, "dexLoad", NAPI_AUTO_LENGTH, &resName);
   if (napi_create_async_work(env, nullptr, resName, DexLoadExecute, DexLoadComplete,
@@ -183,7 +192,17 @@ static napi_value CallAsync(napi_env env, napi_callback_info info) {
   size_t argc = 4;
   napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
   napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-  DexCallJob* job = new DexCallJob();
+  napi_value promise;
+  napi_deferred deferred = nullptr;
+  napi_create_promise(env, &deferred, &promise);
+  DexCallJob* job = new(std::nothrow) DexCallJob();
+  if (job == nullptr) {
+    napi_value fail;
+    napi_create_string_utf8(env, "{\"ok\":false}", NAPI_AUTO_LENGTH, &fail);
+    napi_resolve_deferred(env, deferred, fail);
+    return promise;
+  }
+  job->deferred = deferred;
   if (argc >= 1 && argv[0] != nullptr) {
     int64_t h = 0;
     napi_get_value_int64(env, argv[0], &h);
@@ -192,8 +211,6 @@ static napi_value CallAsync(napi_env env, napi_callback_info info) {
   job->cls = argc >= 2 ? GetStr(env, argv[1]) : "";
   job->mth = argc >= 3 ? GetStr(env, argv[2]) : "";
   job->args = argc >= 4 ? GetStr(env, argv[3]) : "[]";
-  napi_value promise;
-  napi_create_promise(env, &job->deferred, &promise);
   napi_value resName;
   napi_create_string_utf8(env, "dexCall", NAPI_AUTO_LENGTH, &resName);
   if (napi_create_async_work(env, nullptr, resName, DexCallExecute, DexCallComplete,
