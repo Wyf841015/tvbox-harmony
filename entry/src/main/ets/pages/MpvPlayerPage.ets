@@ -12,6 +12,7 @@ import { common, bundleManager } from '@kit.AbilityKit';
 import { Media, Player, PlayerSurface, AudioTrack, SubtitleTrack, Track, Tracks } from '@mpv-ohos/mpv-arkts';
 import { MpvPlayerHolder } from '../utils/MpvPlayerHolder';
 import { MpvPlayerEventHub, MpvEventSink, MpvVideoParams } from '../utils/MpvEventHub';
+import { MpvMetrics } from '../playback/MpvMetrics';
 import { OrientationManager } from '../utils/OrientationManager';
 import { Palette } from '../utils/ThemeManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -331,6 +332,7 @@ struct MpvPlayerPage {
   private lastSkipSeekAt: number = 0;
   private readonly scaleNames: string[] = ['默认', '拉伸', '平铺'];
   private disposed: boolean = false;
+  private metrics: MpvMetrics = new MpvMetrics();
   private returnToApp: boolean = false;
   /** 手机端在 EntryAbility 路由栈内打开：返回时直接 router.back，不再跨 Ability 多跳一次界面 */
   private inAppRouter: boolean = false;
@@ -504,6 +506,7 @@ struct MpvPlayerPage {
       this.playing = value;
       this.actualPlaying = value;
       this.danmakuPlaying = value;
+      this.metrics.onPlaying(value);
       this.setMpvPiPAutoStart(value);
       this.applyKeepScreenOn(value);
       this.castHelper.setPlaying(value).catch((): void => {});
@@ -594,6 +597,7 @@ struct MpvPlayerPage {
     sink.onBuffering = (value: boolean): void => {
       if (this.disposed) { return; }
       this.buffering = value;
+      this.metrics.onBuffering(value);
       this.refreshBufferOverlay();
     };
     sink.onSpeed = (value: number): void => {
@@ -1121,6 +1125,7 @@ struct MpvPlayerPage {
         profile === undefined ? 0 : profile.height);
       hilog.info(0x0001, 'MpvPlayerPage', 'open url hwdecEnabled=%{public}d profile=%{public}s',
         hwdecOn ? 1 : 0, profile === undefined ? 'none' : `${profile.codec}|${profile.width}x${profile.height}`);
+      this.metrics.reset();
       this.player.open(new Media(mediaUrl));
       if (this.listenBgActive) {
         try { this.player.native.command(['set', 'vid', 'no']); } catch (_eVid) {}
@@ -2423,6 +2428,7 @@ struct MpvPlayerPage {
       const pct: number = this.player.state.bufferingPercentage;
       lines.push(`缓冲：${buf.toFixed(1)} 秒${pct > 0 ? ' · ' + pct.toFixed(0) + '%' : ''}`);
     } catch (_e) {}
+    lines.push(...this.metrics.describe(this.player.native));
     this.playbackInfoText = lines.length > 0 ? lines.join('\n') : '等待媒体信息加载…';
   }
 
