@@ -114,6 +114,41 @@ public class SpiderRunner {
     private static final java.util.Set<String> GUARD_WARMED =
         java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
 
+    /** 每个 ClassLoader 的 Init.context 注入记录（避免热路径每次调用都反射注入）。 */
+    private static final java.util.Map<ClassLoader, Boolean> INIT_CONTEXT_DONE =
+        java.util.Collections.synchronizedMap(new java.util.WeakHashMap<ClassLoader, Boolean>());
+
+    /**
+     * 配置切换后释放 JVM 侧旧配置资源：spider 实例、方法缓存、旧 jar ClassLoader。
+     * 由 ArkTS clearJvmCaches(true) 在 drain + 持有 spider 锁之后调用。
+     */
+    public static String resetRuntimeCaches() {
+        try {
+            final int spiders = SPIDERS.size();
+            final int loaders = JAR_LOADERS.size();
+            final int methods = METHOD_CACHE.size();
+            final int warmed = GUARD_WARMED.size();
+            SPIDERS.clear();
+            METHOD_CACHE.clear();
+            GUARD_WARMED.clear();
+            INIT_CONTEXT_DONE.clear();
+            synchronized (JAR_LOADERS) {
+                for (ClassLoader cl : JAR_LOADERS.values()) {
+                    if (cl instanceof java.io.Closeable) {
+                        try { ((java.io.Closeable) cl).close(); } catch (Throwable ignore) {}
+                    }
+                }
+                JAR_LOADERS.clear();
+            }
+            return "{\"ok\":true,\"spiders\":" + spiders + ",\"loaders\":" + loaders
+                + ",\"methods\":" + methods + ",\"warmed\":" + warmed + "}";
+        } catch (Throwable t) {
+            Throwable u = t;
+            while (u.getCause() != null) u = u.getCause();
+            return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + "}";
+        }
+    }
+
     /**
      * guard payload 的「配置中心」远程配置预热：
      *   merge.c0.f.x()  ->  merge.b0.f.h()  ->  b0.f.p() 下载 api.txt/siteconfig -> 填 b0.f.y
@@ -327,7 +362,7 @@ public class SpiderRunner {
         final String spKey = cacheKey + "|" + spiderClass + "|" + (ext == null ? "" : ext);
             Object spider = SPIDERS.get(spKey);
             if (spider == null) {
-                injectInitContext(cl);
+                injectInitContext(cl, true);
                 Class<?> c = cl.loadClass(spiderClass);
                 spider = c.getDeclaredConstructor().newInstance();
                 Method init = cachedMethod(c, "init", 2);
@@ -335,7 +370,7 @@ public class SpiderRunner {
                     init.setAccessible(true);
                     init.invoke(spider, android.app.Application.getInstance(), ext == null ? "" : ext);
                 }
-                injectInitContext(cl);
+                injectInitContext(cl, true);
                 Object prev = SPIDERS.putIfAbsent(spKey, spider);
                 if (prev != null) spider = prev;
             } else {
@@ -455,6 +490,12 @@ public class SpiderRunner {
      * DexClassLoader 的；NativeAmns.<clinit> 用的是最后一套，只注入 cl 会 NPE。
      */
     private static void injectInitContext(ClassLoader cl) {
+        injectInitContext(cl, false);
+    }
+
+    private static void injectInitContext(ClassLoader cl, boolean force) {
+        if (cl == null) return;
+        if (!force && INIT_CONTEXT_DONE.containsKey(cl)) return;
         java.util.List<ClassLoader> loaders = new java.util.ArrayList<ClassLoader>();
         loaders.add(cl);
         loaders.add(SpiderRunner.class.getClassLoader());
@@ -492,6 +533,7 @@ public class SpiderRunner {
                 }
             }
         }
+        INIT_CONTEXT_DONE.put(cl, Boolean.TRUE);
     }
 
     private static void injectIntoInitClass(Class<?> initCls, ClassLoader loader) {

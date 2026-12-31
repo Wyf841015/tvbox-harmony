@@ -139,6 +139,9 @@ const HOST_PENDING_ERR: string = '加固爬虫组件未就绪（hostAdmission pe
 /** 配置切换时清掉模块级 JVM 缓存；keepWarmed=true 时保留磁盘仍存在的 jar 预热标记 */
 export function clearJvmCaches(keepWarmed: boolean = false): void {
   if (keepWarmed) {
+    // 配置切换（drain + 持锁后调用）：释放 JVM 侧旧 spider 实例与 jar ClassLoader，
+    // 避免多次换配置后 Java 堆里长期积累旧类/旧 ext 字符串/未关闭的 URLClassLoader。
+    try { jvm.resetSpiderCaches(); } catch (_eJvmReset) {}
     // guardWarmed 按 jarPath（含 URL 指纹）键控，同 jar 跨配置复用，
     // 避免每次切配置重复 15~30s guardWarmup；仅清理已不存在的 jarPath。
     for (const p of Array.from(guardWarmed)) {

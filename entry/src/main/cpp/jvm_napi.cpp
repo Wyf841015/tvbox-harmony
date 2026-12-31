@@ -1547,10 +1547,39 @@ static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     return promise;
 }
 
+/** 配置切换后释放 Java 侧 SpiderRunner 缓存（spider/loader/method/warmed）。 */
+static napi_value ResetSpiderCaches(napi_env env, napi_callback_info info) {
+    (void)info;
+    std::string ret = "{\"ok\":true}";
+    InvocationGate::Use gateUse(g_jvmGate);
+    if (!gateUse || g_jvm.load(std::memory_order_acquire) == nullptr) {
+        ret = "{\"ok\":true,\"skipped\":true}";
+        return napiRet(env, ret);
+    }
+    JNIEnv *je = getJniEnv();
+    if (je == nullptr) {
+        return napiRet(env, err("AttachCurrentThread failed"));
+    }
+    jmethodID mid = cachedMethod("resetRuntimeCaches", "()Ljava/lang/String;");
+    if (mid == nullptr) {
+        je->ExceptionClear();
+        return napiRet(env, err("GetStaticMethodID resetRuntimeCaches failed"));
+    }
+    jstring res = static_cast<jstring>(je->CallStaticObjectMethod(g_runnerClass, mid));
+    if (je->ExceptionCheck()) {
+        ret = err(withJniDetail("SpiderRunner.resetRuntimeCaches threw exception", je));
+    } else {
+        ret = jstringToStd(je, res);
+    }
+    if (res != nullptr) je->DeleteLocalRef(res);
+    return napiRet(env, ret);
+}
+
 napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
         {"jreStart", nullptr, JreStart, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"jreStopAsync", nullptr, JreStopAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"resetSpiderCaches", nullptr, ResetSpiderCaches, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"call", nullptr, Call, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"convert", nullptr, Convert, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callJar", nullptr, CallJar, nullptr, nullptr, nullptr, napi_default, nullptr},
