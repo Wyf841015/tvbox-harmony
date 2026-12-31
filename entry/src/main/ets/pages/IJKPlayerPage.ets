@@ -755,6 +755,7 @@ struct IJKPlayerPage {
       this.player.setOnInfoListener(onInfo);
       this.player.setOnSeekCompleteListener(onSeekComplete);
       this.player.setOnErrorListener(onError);
+      try { this.player.off('audioInterrupt'); } catch (_e) {}
       this.player.on('audioInterrupt', (event: InterruptEvent): void => {
         if (this.disposed) { return; }
         if (event.hintType === InterruptHintType.INTERRUPT_HINT_PAUSE
