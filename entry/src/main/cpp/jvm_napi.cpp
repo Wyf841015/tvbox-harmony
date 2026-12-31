@@ -41,6 +41,7 @@ extern "C" void FreeString(char *p);
 #include <map>
 #include <cstdlib>
 #include <atomic>
+#include <climits>
 #include <condition_variable>
 
 // JVM 启动崩溃由 HotSpot 自己的信号处理器接管；此前预留的 sigsetjmp 包装从未安装，
@@ -570,6 +571,74 @@ static bool ProbeJitRwx(std::string &detail) {
     return true;
 }
 
+/** 解析 HotSpot 堆大小（十进制 + 可选 K/M/G/T）；失败返回 false。 */
+static bool ParseHeapBytesValue(const std::string &text, long long &bytes) {
+    if (text.empty()) return false;
+    size_t i = 0;
+    unsigned long long value = 0;
+    while (i < text.size() && text[i] >= '0' && text[i] <= '9') {
+        const unsigned digit = static_cast<unsigned>(text[i] - '0');
+        if (value > (static_cast<unsigned long long>(LLONG_MAX) - digit) / 10) return false;
+        value = value * 10 + digit;
+        ++i;
+    }
+    if (i == 0) return false;
+    unsigned long long factor = 1;
+    if (i < text.size()) {
+        if (i + 1 != text.size()) return false;
+        switch (text[i]) {
+            case 'k': case 'K': factor = 1024ull; break;
+            case 'm': case 'M': factor = 1024ull * 1024ull; break;
+            case 'g': case 'G': factor = 1024ull * 1024ull * 1024ull; break;
+            case 't': case 'T': factor = 1024ull * 1024ull * 1024ull * 1024ull; break;
+            default: return false;
+        }
+    }
+    if (value > static_cast<unsigned long long>(LLONG_MAX) / factor) return false;
+    bytes = static_cast<long long>(value * factor);
+    return true;
+}
+
+/** 启动前校验 jvm-options.txt 中的堆参数，避免 Xms>Xmx/非法语法让 HotSpot 创建阶段直接 exit。 */
+static bool ValidateJvmOptions(const std::vector<std::string> &opts, std::string &error) {
+    long long maximum = 0, initial = 0, minimum = 0;
+    bool hasMaximum = false, hasInitial = false, hasMinimum = false;
+    error.clear();
+    for (const auto &opt : opts) {
+        enum Kind { None, Max, InitAndMin, Init, Min } kind = None;
+        std::string value;
+        if (opt.rfind("-Xmx", 0) == 0) { kind = Max; value = opt.substr(4); }
+        else if (opt.rfind("-Xms", 0) == 0) { kind = InitAndMin; value = opt.substr(4); }
+        else if (opt.rfind("-XX:MaxHeapSize=", 0) == 0) { kind = Max; value = opt.substr(16); }
+        else if (opt.rfind("-XX:InitialHeapSize=", 0) == 0) { kind = Init; value = opt.substr(20); }
+        else if (opt.rfind("-XX:MinHeapSize=", 0) == 0) { kind = Min; value = opt.substr(16); }
+        if (kind == None) continue;
+        long long bytes = 0;
+        if (!ParseHeapBytesValue(value, bytes)) {
+            error = "heap_size_invalid:" + opt;
+            return false;
+        }
+        if (kind == Max) {
+            if (bytes <= 0) { error = "heap_size_zero:" + opt; return false; }
+            maximum = bytes; hasMaximum = true;
+        } else if (kind == Min) {
+            minimum = bytes; hasMinimum = true;
+        } else {
+            initial = bytes; hasInitial = true;
+            if (kind == InitAndMin) { minimum = bytes; hasMinimum = true; }
+        }
+    }
+    if (hasMinimum && hasMaximum && minimum > maximum) {
+        error = "heap_minimum_exceeds_maximum";
+        return false;
+    }
+    if (hasInitial && hasMaximum && initial > maximum) {
+        error = "heap_initial_exceeds_maximum";
+        return false;
+    }
+    return true;
+}
+
 napi_value JreStart(napi_env env, napi_callback_info info) {
     size_t argc = 7;
     napi_value args[7];
@@ -754,6 +823,10 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                         size_t p = line.find_first_not_of(" \t");
                         if (p == std::string::npos || line[p] == '#') continue;
                         extraOpts.push_back(line.substr(p));
+                    }
+                    std::string optError;
+                    if (!ValidateJvmOptions(extraOpts, optError)) {
+                        return napiRet(env, err("JVM 参数无效: " + optError));
                     }
                     for (auto &o : extraOpts) addOpt(o);
                 }
