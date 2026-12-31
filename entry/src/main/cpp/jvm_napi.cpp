@@ -905,7 +905,9 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     }
                     vmLogWrite(("[diag] -Djava.home=" + jreHomeActual).c_str());
                 }
-                if (rc != JNI_OK || g_env == nullptr || createFatal) {
+                // 注意：g_env 是 getJniEnv() 宏，依赖 g_jvm 已发布；此处必须用 create() 返回的
+                // 局部 createdVm/createdEnv 判断，否则 g_jvm 尚未赋值会导致创建成功也被判失败。
+                if (rc != JNI_OK || createdVm == nullptr || createdEnv == nullptr || createFatal) {
                     std::string fatalDetail;
                     if (createFatal) {
                         fatalDetail = " fatal=" + std::string(g_createFail[0] != '\0' ? g_createFail : "unknown");

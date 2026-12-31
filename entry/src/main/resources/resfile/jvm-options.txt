@@ -6,8 +6,9 @@
 # 显式指定可消除 jvm_boot.log 里的这条警告（纯日志整洁，与稳定性无关）。
 -XX:UseSVE=0
 
-# 解锁 diagnostic 参数（ImplicitNullChecks / DisablePrimordialThreadGuardPages 需要）
+# 解锁 diagnostic 参数（ImplicitNullChecks）与 experimental 参数（DisablePrimordialThreadGuardPages）
 -XX:+UnlockDiagnosticVMOptions
+-XX:+UnlockExperimentalVMOptions
 
 # 性能：JDK17 默认 G1 对 384MB 小堆元数据开销偏大；ParallelGC 分代堆停顿更短、更省内存。
 -XX:+UseParallelGC
