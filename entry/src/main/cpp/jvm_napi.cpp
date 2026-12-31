@@ -50,15 +50,67 @@ extern "C" void FreeString(char *p);
 
 namespace {
 
-JavaVM *g_jvm = nullptr;
+/**
+ * 调用闸门（借鉴 AMCL InvocationGate）：
+ * - 正常状态允许新 JNI 调用进入，并原子递增在途计数；
+ * - close() 后禁止新调用进入，在途调用自然结束后 idle() 才为 true；
+ * - DestroyJavaVM 前必须 close + idle，防止「检查计数为 0」与新调用进入的竞态。
+ */
+class InvocationGate {
+public:
+    class Use {
+    public:
+        explicit Use(InvocationGate &gate) : gate_(gate) {
+            unsigned value = gate_.state_.load(std::memory_order_acquire);
+            while ((value & Closing) == 0 && (value & ~Closing) != Closing - 1) {
+                if (gate_.state_.compare_exchange_weak(value, value + 1,
+                                                       std::memory_order_acquire)) {
+                    acquired_ = true;
+                    break;
+                }
+            }
+        }
+        ~Use() {
+            if (acquired_) gate_.state_.fetch_sub(1, std::memory_order_release);
+        }
+        explicit operator bool() const { return acquired_; }
+        Use(const Use &) = delete;
+        Use &operator=(const Use &) = delete;
+    private:
+        InvocationGate &gate_;
+        bool acquired_ = false;
+    };
+
+    void close() { state_.fetch_or(Closing, std::memory_order_acq_rel); }
+    void reopen() { state_.fetch_and(~Closing, std::memory_order_acq_rel); }
+    bool idle() const {
+        return state_.load(std::memory_order_acquire) == Closing;
+    }
+private:
+    static constexpr unsigned Closing = 1u << 31;
+    std::atomic<unsigned> state_{0};
+};
+static InvocationGate g_jvmGate;
+
+// JVM 生命周期：创建失败（fatal）后禁止同进程重建；正常 Destroy 成功后允许切换回来重建。
+enum JvmRuntimeState : int {
+    JVM_FRESH = 0,
+    JVM_CLAIMING = 1,
+    JVM_READY = 2,
+    JVM_STOPPING = 3,
+    JVM_LOCKED = 4
+};
+static std::atomic<int> g_jvmRuntimeState{JVM_FRESH};
+static pthread_t g_jvmCreatorThread{};
+static bool g_jvmCreatorValid = false;
+
 static std::mutex g_jvmStartMutex;  // 串行化 JreStart，避免并发重复 JNI_CreateJavaVM
 // JVM 代际：Node/猫源切换会 DestroyJavaVM 后重新 JNI_CreateJavaVM。
 // 常驻 libuv/FFRT worker 线程的 thread_local JNIEnv 若仍指向已销毁的旧 VM，
 // 一旦复用就会在 libjvm.so 内访问已释放句柄（典型栈：JVM_IHashCode → SIGSEGV）。
 static std::atomic<uint64_t> g_jvmGen{0};
-// 【P0-1】在途 JNI 异步调用计数：DestroyJavaVM 前必须为 0，
-// 否则销毁会与正在 CallStaticObjectMethod 的 JNI 帧竞态（use-after-free → SIGSEGV）。
-static std::atomic<int> g_inFlightJniOps{0};
+// g_jvm 跨线程读写，改成原子指针避免 C++ 数据竞争。
+static std::atomic<JavaVM *> g_jvm{nullptr};
 JNIEnv *g_bootEnv = nullptr;
 jclass g_runnerClass = nullptr;  // 主线程 FindClass 的全局引用（worker 线程 FindClass 可能失败）
 std::string g_jreHome;
@@ -73,9 +125,10 @@ struct JniEnvHolder {
     uint64_t gen = 0;
     ~JniEnvHolder() {
         // 只对仍存活且与当前代际一致的 VM 做 Detach；旧 VM 已销毁时禁止调用其 DetachCurrentThread
-        if (env != nullptr && owner != nullptr && g_jvm != nullptr &&
-            owner == g_jvm && gen == g_jvmGen.load(std::memory_order_acquire)) {
-            g_jvm->DetachCurrentThread();
+        JavaVM *vm = g_jvm.load(std::memory_order_acquire);
+        if (env != nullptr && owner != nullptr && vm != nullptr &&
+            owner == vm && gen == g_jvmGen.load(std::memory_order_acquire)) {
+            vm->DetachCurrentThread();
         }
         env = nullptr;
         owner = nullptr;
@@ -83,9 +136,9 @@ struct JniEnvHolder {
 };
 static thread_local JniEnvHolder t_jniEnv;
 static JNIEnv *getJniEnv() {
-    if (g_jvm == nullptr) return nullptr;
+    JavaVM *vm = g_jvm.load(std::memory_order_acquire);
+    if (vm == nullptr) return nullptr;
     const uint64_t gen = g_jvmGen.load(std::memory_order_acquire);
-    JavaVM *vm = g_jvm;
     if (t_jniEnv.env != nullptr) {
         if (t_jniEnv.owner == vm && t_jniEnv.gen == gen) return t_jniEnv.env;
         // 代际不匹配：丢弃旧 VM 的悬空 JNIEnv（不 Detach 已销毁 VM），重新附着新 VM
@@ -480,8 +533,11 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
     if (argc >= 6) g_filesDir = getStr(args[5]);
 
     std::string ret;
-    if (g_jvm != nullptr) {
+    const int runtimeState = g_jvmRuntimeState.load(std::memory_order_acquire);
+    if (g_jvm.load(std::memory_order_acquire) != nullptr) {
         ret = "{\"ok\":true,\"msg\":\"JVM already started\"}";
+    } else if (runtimeState == JVM_LOCKED) {
+        ret = err("JVM 启动失败后需要重新打开应用 (jvm_restart_required)");
     } else {
         // libjvm_napi.so 已直接链接 libjvm.so（见 CMakeLists），JVM 及依赖随本 so 加载，
         // DT_NEEDED:libjvm.so 按 SONAME 解析（修 musl shortname 坑）。
@@ -652,17 +708,20 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                 if (logFd >= 0) { dup2(logFd, 1); dup2(logFd, 2); }
                 // 启动期守卫：JVM fatal(exit/abort 钩子或致命信号)只跳出本次启动，不杀进程
                 installCreateGuards();
-                g_jvm = nullptr;
+                g_jvmRuntimeState.store(JVM_CLAIMING, std::memory_order_release);
+                g_jvm.store(nullptr, std::memory_order_release);
                 g_bootEnv = nullptr;
+                JavaVM *createdVm = nullptr;
+                JNIEnv *createdEnv = nullptr;
                 jint rc = JNI_ERR;
                 if (sigsetjmp(g_createJmp, 1) == 0) {
-                    rc = create(&g_jvm, reinterpret_cast<void **>(&g_bootEnv), &vmArgs);
+                    rc = create(&createdVm, reinterpret_cast<void **>(&createdEnv), &vmArgs);
                 } else {
                     vmLogWrite((std::string("[jvm] create aborted, recovered: ") + g_createFail).c_str());
                     rc = JNI_ERR;
                 }
                 bool createFatal = (g_createSig != 0) || (g_createFail[0] != '\0');
-                bool createOk = (rc == JNI_OK && g_jvm != nullptr && g_bootEnv != nullptr && !createFatal);
+                bool createOk = (rc == JNI_OK && createdVm != nullptr && createdEnv != nullptr && !createFatal);
                 // 成功则由 HotSpot 自己的信号处理器接管；失败才还原旧的
                 uninstallCreateGuards(!createOk);
                 // 恢复 fd（崩溃时不会执行这里，但日志已写进文件）
@@ -687,9 +746,19 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                         if (g_createSig != 0) fatalDetail += " sig=" + std::to_string(static_cast<int>(g_createSig));
                     }
                     ret = err("JNI_CreateJavaVM failed rc=" + std::to_string(rc) + fatalDetail);
-                    g_jvm = nullptr;
+                    g_jvm.store(nullptr, std::memory_order_release);
                     g_bootEnv = nullptr;
+                    // fatal 后 HotSpot 可能半初始化/残留线程：禁止同进程再次创建；
+                    // 非 fatal（如无 JIT 权限）保留 JIT→解释模式回落能力。
+                    g_jvmRuntimeState.store(createFatal ? JVM_LOCKED : JVM_FRESH,
+                                            std::memory_order_release);
                 } else {
+                    g_jvm.store(createdVm, std::memory_order_release);
+                    g_bootEnv = createdEnv;
+                    g_jvmCreatorThread = pthread_self();
+                    g_jvmCreatorValid = true;
+                    g_jvmRuntimeState.store(JVM_READY, std::memory_order_release);
+                    g_jvmGate.reopen();
                     // worker 线程 FindClass() 可能找不到主 classpath 里的 SpiderRunner：
                     // 在启动线程先取一次并保存全局引用，异步调用统一复用。
                     jclass localRunner = g_env->FindClass("SpiderRunner");
@@ -737,7 +806,7 @@ napi_value Call(napi_env env, napi_callback_info info) {
     std::string arg2 = argc > 4 ? getStr(args[4]) : "";
 
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         // 找 SpiderRunner.call(String,String,String,String,String) —— 见 Java 侧新增的静态方法
@@ -800,7 +869,7 @@ napi_value Convert(napi_env env, napi_callback_info info) {
     std::string dexPath = argc > 0 ? napiGetStr(env, args[0]) : "";
     std::string outJar = argc > 1 ? napiGetStr(env, args[1]) : "";
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -846,7 +915,7 @@ napi_value CallJar(napi_env env, napi_callback_info info) {
     std::string arg1 = argc > 4 ? napiGetStr(env, args[4]) : "";
     std::string arg2 = argc > 5 ? napiGetStr(env, args[5]) : "";
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -900,7 +969,7 @@ napi_value GuardWarmup(napi_env env, napi_callback_info info) {
         napi_get_value_int64(env, args[1], &waitMs);
     }
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -1054,12 +1123,16 @@ static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args)
 static void jvmAsyncExecute(napi_env env, void *data) {
     (void)env;
     JvmAsyncJob *job = static_cast<JvmAsyncJob *>(data);
-    // 【P0-1】RAII 计数：任何 return 路径都能正确减一，保证 DestroyJavaVM 前归零。
-    g_inFlightJniOps.fetch_add(1, std::memory_order_acq_rel);
-    struct InFlightGuard {
-        ~InFlightGuard() { g_inFlightJniOps.fetch_sub(1, std::memory_order_acq_rel); }
-    } guard;
-    if (g_jvm == nullptr) { job->result = err("JVM not started, call jreStart first"); return; }
+    // RAII 闸门：确保任何 return 路径都自动释放；JVM 销毁期间新调用会被拒绝。
+    InvocationGate::Use gateUse(g_jvmGate);
+    if (!gateUse) {
+        job->result = err("JVM 正在停止或尚未就绪");
+        return;
+    }
+    if (g_jvm.load(std::memory_order_acquire) == nullptr) {
+        job->result = err("JVM not started, call jreStart first");
+        return;
+    }
     // worker 线程按线程缓存 JNIEnv（首次 Attach，线程退出时由 JniEnvHolder 析构 Detach），
     // 避免每个 async job 都 AttachCurrentThread/DetachCurrentThread。
     JNIEnv *je = getJniEnv();
@@ -1261,7 +1334,7 @@ static napi_value CallProxy(napi_env env, napi_callback_info info) {
     napi_value args[2];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -1300,7 +1373,7 @@ static napi_value SetPanCredentials(napi_env env, napi_callback_info info) {
     napi_value args[1];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     std::string ret;
-    if (g_jvm == nullptr || g_env == nullptr) {
+    if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -1341,7 +1414,7 @@ static napi_value FixJarUtf8Napi(napi_env env, napi_callback_info info) {
     std::string ret;
     if (argc < 1 || argv[0] == nullptr) {
         ret = err("need jarPath");
-    } else if (g_jvm == nullptr || g_env == nullptr) {
+    } else if (g_jvm.load(std::memory_order_acquire) == nullptr || g_env == nullptr) {
         ret = err("JVM not started, call jreStart first");
     } else {
         jclass runner = g_env->FindClass("SpiderRunner");
@@ -1395,91 +1468,64 @@ static napi_value ConvertDexToJarNapi(napi_env env, napi_callback_info info) {
 }
 
 /** jreStopAsync —— 切到 Node 猫源时销毁 JVM。
- * 关键：JVM 由主线程 CreateJavaVM，DestroyJavaVM 前必须先由主线程 DetachCurrentThread，
- * 否则主线程作为唯一非 daemon Java 线程会让 DestroyJavaVM 永远等待。 */
-struct JreStopWork {
-    napi_env env;
-    napi_deferred deferred;
-    napi_async_work work;
-    JavaVM *vm;
-    jint rc;
-};
-
-static void JreStopExecute(napi_env env, void *data) {
-    (void)env;
-    JreStopWork *w = static_cast<JreStopWork *>(data);
-    w->rc = w->vm->DestroyJavaVM();
-}
-
-static void JreStopComplete(napi_env env, napi_status status, void *data) {
-    JreStopWork *w = static_cast<JreStopWork *>(data);
-    if (status == napi_ok && w->deferred != nullptr) {
-        napi_value out;
-        napi_get_boolean(env, w->rc == JNI_OK, &out);
-        napi_resolve_deferred(env, w->deferred, out);
-        vmLogWrite(w->rc == JNI_OK ? "[jvm] destroyed for Node switch"
-                                   : "[jvm] DestroyJavaVM failed");
-    }
-    napi_delete_async_work(env, w->work);
-    delete w;
-}
-
+ * 生命周期要求：
+ *  1) 先 close 调用闸门，拒绝新 JNI 调用进入；
+ *  2) 仍有在途调用则 reopen 并返回 false（保持 JVM 存活）；
+ *  3) 仅在创建 JVM 的线程上 DetachCurrentThread + DestroyJavaVM；
+ *  4) 正常销毁后可重新创建（Node→TVBox 切换）；fatal 失败则锁定需重启应用。 */
 static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     (void)info;
     napi_value promise;
     napi_deferred deferred;
     if (napi_create_promise(env, &deferred, &promise) != napi_ok) { return nullptr; }
+
     std::lock_guard<std::mutex> lk(g_jvmStartMutex);
-    if (g_jvm == nullptr) {
+    JavaVM *vm = g_jvm.load(std::memory_order_acquire);
+    if (vm == nullptr || g_jvmRuntimeState.load(std::memory_order_acquire) != JVM_READY) {
         napi_value out; napi_get_boolean(env, false, &out);
         napi_resolve_deferred(env, deferred, out);
         return promise;
     }
-    // 【P0-1】仍有在途 JNI 调用时拒绝销毁：DestroyJavaVM 会释放堆/CodeCache/全局引用，
-    // 正在 CallStaticObjectMethod 的 JNI 帧返回时会访问已释放内存 → SIGSEGV。
-    // 调用方需先 drain 在途 spider 操作后重试（返回 false 表示"暂未销毁"）。
-    if (g_inFlightJniOps.load(std::memory_order_acquire) > 0) {
+    if (!g_jvmCreatorValid || !pthread_equal(pthread_self(), g_jvmCreatorThread)) {
+        vmLogWrite("[jvm] jreStop rejected: must be called on JVM creator thread");
         napi_value out; napi_get_boolean(env, false, &out);
         napi_resolve_deferred(env, deferred, out);
+        return promise;
+    }
+    g_jvmGate.close();
+    if (!g_jvmGate.idle()) {
+        g_jvmGate.reopen();
         vmLogWrite("[jvm] jreStop rejected: in-flight JNI ops active");
+        napi_value out; napi_get_boolean(env, false, &out);
+        napi_resolve_deferred(env, deferred, out);
         return promise;
     }
-    JavaVM *vm = g_jvm;
-    // 主线程（CreateJavaVM 的线程）必须先脱离 VM，否则 DestroyJavaVM 会等它
-    vm->DetachCurrentThread();
-    g_jvm = nullptr;
+    g_jvmRuntimeState.store(JVM_STOPPING, std::memory_order_release);
+    JNIEnv *jniEnv = getJniEnv();
+    if (jniEnv != nullptr && g_runnerClass != nullptr) {
+        jniEnv->DeleteGlobalRef(g_runnerClass);
+    }
+    g_runnerClass = nullptr;
+    g_methodCache.clear();
+    g_methodGen = 0;
     g_bootEnv = nullptr;
-    {
-        std::lock_guard<std::mutex> lk2(g_methodCacheMutex);
-        g_runnerClass = nullptr;
-        g_methodCache.clear();
-    }
-    // 递增代际：常驻 worker 的 thread_local JNIEnv 下次 getJniEnv() 时自动失效，
-    // 避免复用已销毁 JVM 的悬空 env（JVM_IHashCode → SIGSEGV）。
+    g_jvm.store(nullptr, std::memory_order_release);
     g_jvmGen.fetch_add(1, std::memory_order_release);
-    JreStopWork *w = new(std::nothrow) JreStopWork();
-    if (w == nullptr) {
-        napi_value out; napi_get_boolean(env, false, &out);
-        napi_resolve_deferred(env, deferred, out);
-        return promise;
+    const jint detached = vm->DetachCurrentThread();
+    const jint rc = detached == JNI_OK ? vm->DestroyJavaVM() : JNI_ERR;
+    const bool ok = (rc == JNI_OK);
+    if (ok) {
+        g_jvmRuntimeState.store(JVM_FRESH, std::memory_order_release);
+        g_jvmCreatorValid = false;
+    } else {
+        g_jvmRuntimeState.store(JVM_LOCKED, std::memory_order_release);
     }
-    w->env = env; w->deferred = deferred; w->vm = vm; w->rc = JNI_ERR;
-    napi_value name;
-    napi_create_string_utf8(env, "jreStop", NAPI_AUTO_LENGTH, &name);
-    napi_status st = napi_create_async_work(env, nullptr, name, JreStopExecute, JreStopComplete, w, &w->work);
-    if (st != napi_ok) {
-        delete w;
-        napi_value out; napi_get_boolean(env, false, &out);
-        napi_resolve_deferred(env, deferred, out);
-        return promise;
-    }
-    st = napi_queue_async_work(env, w->work);
-    if (st != napi_ok) {
-        napi_delete_async_work(env, w->work);
-        delete w;
-        napi_value out; napi_get_boolean(env, false, &out);
-        napi_resolve_deferred(env, deferred, out);
-    }
+    vmLogWrite(ok ? "[jvm] destroyed for Node switch"
+                  : (detached != JNI_OK ? "[jvm] DetachCurrentThread failed before destroy"
+                                        : "[jvm] DestroyJavaVM failed"));
+    napi_value out;
+    napi_get_boolean(env, ok, &out);
+    napi_resolve_deferred(env, deferred, out);
     return promise;
 }
 
