@@ -12,6 +12,25 @@ const HWDEC_BLACKLIST_KEY: string = 'mpv_hwdec_blacklist_v1';
 const HWDEC_BLACKLIST_MAX: number = 32;
 const HWDEC_BLACKLIST_TTL_MS: number = 30 * 24 * 3600 * 1000;
 
+/** 按分辨率/码率划分的缓存档位（低档不预分配，按需增长） */
+interface MpvBufferTier {
+  key: string;
+  maxBytes: string;
+  backBytes: string;
+  readaheadSecs: string;
+  hysteresisSecs: string;
+}
+
+const BUFFER_TIER_4K: MpvBufferTier = {
+  key: '4k', maxBytes: '268435456', backBytes: '67108864', readaheadSecs: '20', hysteresisSecs: '20'
+};
+const BUFFER_TIER_1080P: MpvBufferTier = {
+  key: '1080p', maxBytes: '134217728', backBytes: '33554432', readaheadSecs: '12', hysteresisSecs: '12'
+};
+const BUFFER_TIER_SD: MpvBufferTier = {
+  key: 'sd', maxBytes: '67108864', backBytes: '16777216', readaheadSecs: '6', hysteresisSecs: '6'
+};
+
 /**
  * 起播/缓存调优参数（v2：兼顾首帧与持续播放流畅度）。
  *
@@ -90,6 +109,7 @@ export class MpvPlayerHolder {
   private static instance: Player | null = null;
   private static readonly HWDEC_OHOS: string = 'ohcodec';
   private static tuningVerified: boolean = false;
+  private static activeBufferTier: string = '';
 
   /** 读取用户硬解偏好：仅尊重用户在设置页手动关闭的选择，避免旧版自动回落永久禁用硬解 */
   static hwdecEnabled(): boolean {
@@ -162,6 +182,39 @@ export class MpvPlayerHolder {
     const enable: boolean = MpvPlayerHolder.hwdecEnabledFor(codec, width, height);
     MpvPlayerHolder.setHwdec(enable);
     return enable;
+  }
+
+  /** 按分辨率与码率选择缓存档位：4K 256MiB/20s、1080p 128MiB/12s、标清 64MiB/6s */
+  static resolveBufferTier(width: number, height: number, bitrateKbps: number): MpvBufferTier {
+    if (width >= 3840 || height >= 2160 || bitrateKbps >= 20000) { return BUFFER_TIER_4K; }
+    if (width >= 1920 || height >= 1080 || bitrateKbps >= 6000) { return BUFFER_TIER_1080P; }
+    return BUFFER_TIER_SD;
+  }
+
+  /**
+   * 视频参数就绪后应用对应缓存档位，只调整缓存窗口四项；
+   * stream-buffer-size=4MiB、cache-pause-wait=2 与深度探测窗口保持不变。
+   * 档位未变化时直接返回，避免 videoParams 重复触发属性写入。
+   */
+  static applyBufferTierFor(width: number, height: number, bitrateKbps: number): void {
+    const tier: MpvBufferTier = MpvPlayerHolder.resolveBufferTier(width, height, bitrateKbps);
+    if (MpvPlayerHolder.activeBufferTier === tier.key) { return; }
+    MpvPlayerHolder.activeBufferTier = tier.key;
+    if (MpvPlayerHolder.instance === null) { return; }
+    const pairs: string[][] = [
+      ['demuxer-max-bytes', tier.maxBytes],
+      ['demuxer-max-back-bytes', tier.backBytes],
+      ['demuxer-readahead-secs', tier.readaheadSecs],
+      ['demuxer-hysteresis-secs', tier.hysteresisSecs]
+    ];
+    for (const pair of pairs) {
+      try {
+        MpvPlayerHolder.instance.native.command(['set', pair[0], pair[1]]);
+      } catch (_e) {}
+    }
+    hilog.info(0x0001, 'MpvPlayerHolder',
+      'buffer tier=%{public}s %{public}x%{public} %{public}dkbps max=%{public}s back=%{public}s readahead=%{public}s',
+      tier.key, width, height, Math.round(bitrateKbps), tier.maxBytes, tier.backBytes, tier.readaheadSecs);
   }
 
   /** 确保沙箱内 mpv.conf 存在且为当前版本，返回 configDir（失败返回空串，不阻断播放） */

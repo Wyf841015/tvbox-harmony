@@ -674,6 +674,9 @@ struct MpvPlayerPage {
       if (this.disposed || vp.w <= 0 || vp.h <= 0) { return; }
       this.pipVideoWidth = vp.w;
       this.pipVideoHeight = vp.h;
+      let bitrateKbps: number = 0;
+      try { bitrateKbps = this.player.state.videoBitrate / 1000; } catch (_eBitrate) {}
+      MpvPlayerHolder.applyBufferTierFor(vp.w, vp.h, bitrateKbps);
       let asp: number = vp.aspect !== undefined ? vp.aspect : 0;
       if (asp <= 0) {
         try {
