@@ -18,6 +18,9 @@ const TAG: string = 'OnlineSourceUpdate';
 /** 本进程内已提示/已处理的远端指纹，避免同一次更新反复弹窗 */
 let handledSignature: string = '';
 
+/** 弹窗流程单飞：避免启动自动检测与设置页手动检查并发叠加两个更新选择框 */
+let promptInProgress: boolean = false;
+
 export function resetOnlineSourceUpdatePrompt(): void {
   handledSignature = '';
 }
@@ -25,12 +28,21 @@ export function resetOnlineSourceUpdatePrompt(): void {
 class OnlineUpdateLoadingParams {
   title: string = '';
   detail: string = '';
-  controller: promptAction.DialogController;
 
-  constructor(title: string, detail: string, controller: promptAction.DialogController) {
+  constructor(title: string, detail: string) {
     this.title = title;
     this.detail = detail;
-    this.controller = controller;
+  }
+}
+
+/** 加载弹窗句柄：必须持有 ComponentContent 直到关闭，否则 close 可能不生效且会泄漏节点 */
+class OnlineUpdateLoadingHandle {
+  ui: UIContext;
+  content: ComponentContent<OnlineUpdateLoadingParams>;
+
+  constructor(ui: UIContext, content: ComponentContent<OnlineUpdateLoadingParams>) {
+    this.ui = ui;
+    this.content = content;
   }
 }
 
@@ -65,26 +77,37 @@ function OnlineUpdateLoadingContent(params: OnlineUpdateLoadingParams): void {
   .alignItems(HorizontalAlign.Start)
 }
 
-function openUpdateLoading(ui: UIContext, detail: string): promptAction.DialogController {
-  const controller: promptAction.DialogController = new promptAction.DialogController();
+/**
+ * 在线源拉取/解析期间的加载弹窗，阻止用户误以为点击后无响应。
+ * 使用官方 openCustomDialog(content) / closeCustomDialog(content) 配对关闭：
+ * 订阅配置可能仅 20~30ms 就拉取完毕，openCustomDialogWithController + controller.close()
+ * 在本机实测会静默失败导致「正在更新在线源」弹窗永久残留、遮住后续结果弹窗。
+ */
+async function openUpdateLoading(ui: UIContext, detail: string): Promise<OnlineUpdateLoadingHandle> {
+  const options: promptAction.BaseDialogOptions = { autoCancel: false };
+  const params: OnlineUpdateLoadingParams = new OnlineUpdateLoadingParams('正在更新在线源', detail);
+  const content: ComponentContent<OnlineUpdateLoadingParams> =
+    new ComponentContent<OnlineUpdateLoadingParams>(ui, wrapBuilder(OnlineUpdateLoadingContent), params);
   try {
-    const params: OnlineUpdateLoadingParams = new OnlineUpdateLoadingParams('正在更新在线源', detail, controller);
-    const content: ComponentContent<OnlineUpdateLoadingParams> =
-      new ComponentContent<OnlineUpdateLoadingParams>(ui, wrapBuilder(OnlineUpdateLoadingContent), params);
-    const options: promptAction.BaseDialogOptions = { autoCancel: false };
-    ui.getPromptAction().openCustomDialogWithController(content, controller, options)
-      .catch((_e: Error): void => {});
+    await ui.getPromptAction().openCustomDialog(content, options);
   } catch (e) {
     hilog.warn(0x0001, TAG, 'open loading dialog failed: %{public}s', String(e));
+    try { content.dispose(); } catch (_e) {}
   }
-  return controller;
+  return new OnlineUpdateLoadingHandle(ui, content);
 }
 
-function closeUpdateLoading(controller: promptAction.DialogController): void {
+async function closeUpdateLoading(handle: OnlineUpdateLoadingHandle | null): Promise<void> {
+  if (handle === null) return;
   try {
-    controller.close();
+    await handle.ui.getPromptAction().closeCustomDialog(handle.content);
   } catch (_e) {
     // 弹窗未成功打开时 close 可能抛错，忽略
+  }
+  try {
+    handle.content.dispose();
+  } catch (_e) {
+    // 节点已释放时 dispose 可能抛错，忽略
   }
 }
 
@@ -128,71 +151,77 @@ export async function checkOnlineSourceUpdate(ui: UIContext, manual: boolean = f
 
   const signature: string = result.urls.join('\n') + '|' + result.digest;
   if (!manual && handledSignature === signature) return false;
+  if (promptInProgress) return false;
+  promptInProgress = true;
+  try {
+    // 等待启动版权/版本说明弹窗结束，避免同一时刻弹出两个对话框
+    for (let i: number = 0; i < 40; i++) {
+      if (!isLaunchNoticeBusy()) break;
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 250);
+      });
+    }
 
-  // 等待启动版权/版本说明弹窗结束，避免同一时刻弹出两个对话框
-  for (let i: number = 0; i < 40; i++) {
-    if (!isLaunchNoticeBusy()) break;
+    const choice = await prompt.showDialog({
+      title: '在线源有更新',
+      message: '检测到订阅配置有更新（' + result.urls.length + ' 个地址，远端约 '
+        + countConfigSites(result.remoteJson) + ' 个源）。\n'
+        + '「直接加载」沿用当前本地配置，「更新后加载」将联网拉取最新配置。',
+      alignment: DialogAlignment.Center,
+      buttons: [
+        { text: '直接加载', color: $r('app.color.font_secondary') },
+        { text: '更新后加载', color: $r('app.color.brand') }
+      ]
+    }).catch((): undefined => undefined);
+    handledSignature = signature;
+    if (choice?.index !== 1) {
+      hilog.info(0x0001, TAG, 'user chose direct load, keep local config');
+      return false;
+    }
+
+    const beforeSites: number = countConfigSites(PreferencesUtil.getSync('config_json', ''));
+    const remoteSites: number = countConfigSites(result.remoteJson);
+    const loading: OnlineUpdateLoadingHandle =
+      await openUpdateLoading(ui, '正在拉取 ' + result.urls.length + ' 个订阅地址并解析配置，请稍候…');
+    let ok: boolean = false;
+    let errText: string = '';
+    try {
+      ok = await getApiConfig().loadConfigs(result.urls, false, result.forcedKind);
+      if (!ok) errText = '订阅地址拉取或解析失败，已保留本地配置';
+    } catch (e) {
+      hilog.warn(0x0001, TAG, 'apply update failed: %{public}s', String(e));
+      errText = String(e);
+    }
+
+    // 先关闭并释放加载弹窗，再展示结果弹窗，避免加载弹窗残留遮住后续界面
+    await closeUpdateLoading(loading);
     await new Promise<void>((resolve: () => void): void => {
       setTimeout(resolve, 250);
     });
-  }
 
-  const choice = await prompt.showDialog({
-    title: '在线源有更新',
-    message: '检测到订阅配置有更新（' + result.urls.length + ' 个地址，远端约 '
-      + countConfigSites(result.remoteJson) + ' 个源）。\n'
-      + '「直接加载」沿用当前本地配置，「更新后加载」将联网拉取最新配置。',
-    alignment: DialogAlignment.Center,
-    buttons: [
-      { text: '直接加载', color: $r('app.color.font_secondary') },
-      { text: '更新后加载', color: $r('app.color.brand') }
-    ]
-  }).catch((): undefined => undefined);
-  handledSignature = signature;
-  if (choice?.index !== 1) {
-    hilog.info(0x0001, TAG, 'user chose direct load, keep local config');
-    return false;
-  }
+    const failedUrls: string[] = getApiConfig().getLastFailedConfigUrls();
+    const okUrls: number = Math.max(0, result.urls.length - failedUrls.length);
+    const summary: string = '订阅地址：共 ' + result.urls.length + ' 个，成功 ' + okUrls
+      + ' 个，失败 ' + Math.min(failedUrls.length, result.urls.length) + ' 个';
 
-  const beforeSites: number = countConfigSites(PreferencesUtil.getSync('config_json', ''));
-  const remoteSites: number = countConfigSites(result.remoteJson);
-  const loading = openUpdateLoading(ui, '正在拉取 ' + result.urls.length + ' 个订阅地址并解析配置，请稍候…');
-  let ok: boolean = false;
-  let errText: string = '';
-  try {
-    ok = await getApiConfig().loadConfigs(result.urls, false, result.forcedKind);
-    if (!ok) errText = '订阅地址拉取或解析失败，已保留本地配置';
-  } catch (e) {
-    hilog.warn(0x0001, TAG, 'apply update failed: %{public}s', String(e));
-    errText = String(e);
-  }
+    if (!ok) {
+      const body: string = '更新失败，已保留本地配置。\n'
+        + summary + '\n'
+        + '原因：' + (errText.length > 0 ? errText : '未知错误');
+      openNoticeDialog(ui, '在线源更新未完成', body);
+      return false;
+    }
 
-  // 先关闭加载弹窗，再展示结果弹窗，避免叠窗（部分机型会闪退）
-  closeUpdateLoading(loading);
-  await new Promise<void>((resolve: () => void): void => {
-    setTimeout(resolve, 250);
-  });
-
-  const failedUrls: string[] = getApiConfig().getLastFailedConfigUrls();
-  const okUrls: number = Math.max(0, result.urls.length - failedUrls.length);
-  const summary: string = '订阅地址：共 ' + result.urls.length + ' 个，成功 ' + okUrls
-    + ' 个，失败 ' + Math.min(failedUrls.length, result.urls.length) + ' 个';
-
-  if (!ok) {
-    const body: string = '更新失败，已保留本地配置。\n'
+    const afterSites: number = countConfigSites(PreferencesUtil.getSync('config_json', ''));
+    AppStorage.setOrCreate<number>('onlineConfigUpdatedSeq',
+      (AppStorage.get<number>('onlineConfigUpdatedSeq') ?? 0) + 1);
+    hilog.info(0x0001, TAG, 'user chose update then load, config applied sites=%{public}d', afterSites);
+    const body: string = '新配置已拉取并加载生效。\n'
       + summary + '\n'
-      + '原因：' + (errText.length > 0 ? errText : '未知错误');
-    openNoticeDialog(ui, '在线源更新未完成', body);
-    return false;
+      + '影视源数量：' + beforeSites + ' → ' + afterSites + ' 个（远端 ' + remoteSites + ' 个）';
+    openNoticeDialog(ui, '在线源更新成功', body);
+    return true;
+  } finally {
+    promptInProgress = false;
   }
-
-  const afterSites: number = countConfigSites(PreferencesUtil.getSync('config_json', ''));
-  AppStorage.setOrCreate<number>('onlineConfigUpdatedSeq',
-    (AppStorage.get<number>('onlineConfigUpdatedSeq') ?? 0) + 1);
-  hilog.info(0x0001, TAG, 'user chose update then load, config applied sites=%{public}d', afterSites);
-  const body: string = '新配置已拉取并加载生效。\n'
-    + summary + '\n'
-    + '影视源数量：' + beforeSites + ' → ' + afterSites + ' 个（远端 ' + remoteSites + ' 个）';
-  openNoticeDialog(ui, '在线源更新成功', body);
-  return true;
 }
