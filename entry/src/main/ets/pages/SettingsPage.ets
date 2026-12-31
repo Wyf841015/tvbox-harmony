@@ -4270,6 +4270,9 @@ struct SettingsPage {
           '· Go runtime（ohos_golang_go，GOOS=openharmony）— BSD-3-Clause — © 2009 The Go Authors\n' +
           '· mpv-arkts（@mpv-ohos/mpv-arkts）— MIT — © 2026 ErBW_s\n' +
           '· libmpv / FFmpeg（mpv 播放内核，可选依赖）— LGPL-3.0-or-later — © mpv / FFmpeg 贡献者\n' +
+          '· @ohos/ijkplayer 2.0.13（ijk 播放内核，可选依赖）— LGPLv2.1 or later — © 2024 Huawei Device Co., Ltd. / ohos_tpc\n' +
+          '· ijkplayer k0.8.8 / FFmpeg 4.0 / soundtouch（随 @ohos/ijkplayer）— LGPLv2.1 or later / LGPL-2.1 — © Bilibili、Fabrice Bellard、Michael Niedermayer、Olli Parviainen 等\n' +
+          '· libyuv / hashmap（随 @ohos/ijkplayer）— BSD-3-Clause / MIT — © The LibYuv Project Authors / 齐鲁桐\n' +
           '· dexlib2（dex-translator / dex-reader / dex-ir）— Apache-2.0 — © Google / smali\n' +
           '· ASM 9.5 — BSD-3-Clause — © OW2\n' +
           '· OkHttp / Okio / Gson / Picasso — Apache-2.0 — © Square, Inc. / Google\n' +
@@ -4308,7 +4311,7 @@ struct SettingsPage {
           .width('100%')
           .lineHeight(20)
 
-        Text('Apache-2.0 全文见仓库 LICENSE；MIT / BSD-3-Clause / BSL-1.0 / JSON License / MPL-2.0 / libffi / Node.js / CPython(PSF-2.0) / OpenSSL / zlib 许可见 licenses/；OpenJDK 各模块许可见 jre/legal；dexlib2 许可见对应 jar 的 META-INF。完整清单见仓库 THIRD-PARTY-NOTICES.md。')
+        Text('Apache-2.0 全文见仓库 LICENSE；MIT / BSD-3-Clause / BSL-1.0 / JSON License / MPL-2.0 / LGPL-2.1 / libffi / Node.js / CPython(PSF-2.0) / OpenSSL / zlib 许可见 licenses/；OpenJDK 各模块许可见 jre/legal；dexlib2 许可见对应 jar 的 META-INF。完整清单见仓库 THIRD-PARTY-NOTICES.md（§15 为 @ohos/ijkplayer 许可与版权声明）。')
           .fontSize(DS.smallFont(this.bp))
           .fontColor(Palette.textTertiary(this.isDark))
           .width('100%')

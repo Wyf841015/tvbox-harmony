@@ -150,6 +150,7 @@
 - Boost Software License 1.0（Boost 头文件）：`licenses/BSL-1.0.txt`
 - libtorrent-rasterbar 2.0.11（BSD-3-Clause）：`licenses/BSD-3-Clause.txt` 与本文 §13
 - requests：Apache-2.0（仓库根 `LICENSE`）；urllib3 / charset_normalizer：MIT（`licenses/MIT.txt`）；idna：BSD-3-Clause（`licenses/BSD-3-Clause.txt`）
+- LGPL-2.1：`licenses/LGPL-2.1.txt`（`@ohos/ijkplayer` 及其随附 LGPL 组件，见 §15）
 
 
 ## 10. 纯 Go dex2jar（原生转换，替代 Java dex2jar）
@@ -237,3 +238,28 @@
 - 上述二进制为上游私有资源，仓库内无源码与重建脚本，仅随包内置；本项目未修改其内容，仅提供加载路径兼容 shim（`tools/jvm-host/src-amns/`、`tools/jvm-host/src/com/tvbox/System.java`）。
 - 与 §4 中未附许可文件的随附 jar 一致：版权归各自权利人所有；若权利人认为需要调整，请联系仓库作者处理。
 - 分发前请自行评估是否需要移除该组二进制；移除后 `amns` 类源将不可用，其余源解析与播放不受影响。
+
+## 15. ijk 播放内核（`@ohos/ijkplayer` 2.0.13，可选第三内核）
+
+来源：OpenHarmony-SIG / CPF-ApplicationTPC 的 [@ohos/ijkplayer](https://gitcode.com/CPF-ApplicationTPC/ohos_ijkplayer)，
+ohpm 包声明 `"license": "LGPLv2.1 or later"`。本项目通过 `entry/oh-package.json5` 引入，
+仅作为独立第三播放内核（`IJKPlayerPage`），用于补充 RTMP / RTSP / FLV 等系统 AVPlayer 不支持的协议。
+
+| 组件 | 版本 | 许可 | 版权 / 来源 |
+|---|---|---|---|
+| `@ohos/ijkplayer`（OHOS ArkTS 包装层与 nativeComponents） | 2.0.13 | LGPLv2.1 or later | © 2024 Huawei Device Co., Ltd. / ohos_tpc · https://gitcode.com/CPF-ApplicationTPC/ohos_ijkplayer |
+| ijkplayer | k0.8.8 / master | LGPLv2.1 or later | © 2003 Bilibili、© 2003 Fabrice Bellard、© 2013 Zhang Rui · https://github.com/bilibili/ijkplayer |
+| FFmpeg | ff4.0--ijk0.8.8--20210426--001 | LGPLv2.1 or later | © 2000-2011 Fabrice Bellard、Michael Niedermayer、Michel Bardiaux、Bobby Bingham、Vitor Sessak 等 · https://github.com/bilibili/FFmpeg |
+| soundtouch | ijk-r0.1.2-dev | LGPL-2.1 | © Olli Parviainen · https://github.com/bilibili/soundtouch |
+| libyuv | ijk-r0.2.1-dev | BSD-3-Clause | © 2011 The LibYuv Project Authors · https://github.com/bilibili/libyuv |
+| openssl（随 HAR 分发；构建时由 `nativeLib.filter.pickFirsts` 选用工程自带 OpenSSL 3.0.15） | 3.4.0 | Apache License 2.0 | © The OpenSSL Project Authors · https://github.com/openssl/openssl |
+| hashmap | master | MIT | © 齐鲁桐 · https://github.com/qilutong/hashmap |
+
+- 随包 native 库：`libijkplayer.so`、`libijksdl.so`、`libijkplayer_napi.so`、`libijkplayer_audio_napi.so`，
+  以及 FFmpeg / soundtouch / libyuv 对应依赖库；构建时 `entry/build-profile.json5` 的
+  `nativeLib.filter.pickFirsts` 保留工程自带 `libcrypto.so.3` / `libssl.so.3`（经 ELF 符号核对完全满足 ijkplayer 所需 `OPENSSL_3.0.0` 符号）。
+- 许可与版权声明来源：`oh_modules/.ohpm/@ohos+ijkplayer@2.0.13/oh_modules/@ohos/ijkplayer/` 下的
+  `LICENSE`（LGPL-2.1 全文）、`README.OpenSource`、`NOTICE` 与 `oh-package.json5`。
+- LGPL 合规说明：ijkplayer / FFmpeg 以动态链接库形式分发，未修改其源码；分发时应保留本说明与上游 `NOTICE` 版权声明，
+  并允许使用者替换 / 重链接对应的 LGPL 共享库。许可全文见 `licenses/LGPL-2.1.txt`、
+  `licenses/BSD-3-Clause.txt`、`licenses/MIT.txt` 与 `licenses/OpenSSL-zlib-LICENSE.txt`。

@@ -565,6 +565,9 @@ bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回�
 | OpenSSL 3.0.15 / zlib（`libssl.so.3` / `libcrypto.so.3` / `libz.so`） | OpenSSL License / zlib License | © OpenSSL Project / Jean-loup Gailly & Mark Adler |
 | requests / urllib3 / certifi / charset_normalizer / idna（py 源依赖） | Apache-2.0 / MIT / MPL-2.0 / MIT / BSD-3-Clause | © 各库贡献者 |
 | libmpv / FFmpeg（mpv 播放内核，可选依赖） | LGPL-3.0-or-later | © mpv / FFmpeg 贡献者 |
+| `@ohos/ijkplayer` 2.0.13（ijk 播放内核，可选依赖） | LGPLv2.1 or later | © 2024 Huawei Device Co., Ltd. / ohos_tpc |
+| ijkplayer k0.8.8 / FFmpeg 4.0 / soundtouch（随 `@ohos/ijkplayer`） | LGPLv2.1 or later / LGPL-2.1 | © Bilibili、Fabrice Bellard、Michael Niedermayer、Olli Parviainen 等 |
+| libyuv / hashmap（随 `@ohos/ijkplayer`） | BSD-3-Clause / MIT | © The LibYuv Project Authors / 齐鲁桐 |
 | dexlib2（dex-translator/reader/ir） | Apache-2.0 | © Google / smali |
 | ASM 9.5 | BSD-3-Clause | © OW2 |
 | OkHttp / Okio / Gson / Picasso | Apache-2.0 | © Square, Inc. / Google |
@@ -581,8 +584,8 @@ bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回�
 | 联通云盘接口协议 | MIT | © 2026 Lumjiel（参考 `Lumjiel/wocloud`） |
 | AMNS / awdm 私有 native 资源（`aowunnn.amns`、`libawdm-v8.so`） | 许可未声明（上游私有资源） | 版权归原权利人所有，见 `THIRD-PARTY-NOTICES.md §14` |
 
-新增部分的版权声明与修改说明见 `LICENSE` 末尾；MIT / BSD-3-Clause / BSL-1.0 / JSON License / PSF-2.0 / OpenSSL / zlib / MPL-2.0 正文见 `licenses/`。
-完整第三方许可清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（含 §13 磁力引擎依赖署名与合规边界、§14 AMNS/awdm 许可状态说明），应用内也可在「设置 → 关于 → 版权与许可」查看。
+新增部分的版权声明与修改说明见 `LICENSE` 末尾；MIT / BSD-3-Clause / BSL-1.0 / JSON License / PSF-2.0 / OpenSSL / zlib / MPL-2.0 / LGPL-2.1 正文见 `licenses/`。
+完整第三方许可清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（含 §13 磁力引擎依赖署名与合规边界、§14 AMNS/awdm 许可状态说明、§15 `@ohos/ijkplayer` 组件与许可），应用内也可在「设置 → 关于 → 版权与许可」查看。
 
 > **磁力引擎合规说明**：磁力引擎仅作为本地 BT 协议解析与播放工具，不内置任何资源索引、搜索、排行榜或推荐；
 > 诊断日志仅记录 `info_hash`，不记录完整磁力 URI（避免 tracker passkey 泄露）。请仅对已获合法授权的内容使用，

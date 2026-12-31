@@ -8,6 +8,7 @@ export const FIRST_LICENSE_NOTICE: string =
   '鸿视（TvBoxHarmony）是开源的影视聚合播放框架，本项目本身不包含任何影视资源、未存储或分发任何影视内容，也不提供版权内容的下载服务。\n\n' +
   '所有片单、封面与播放地址均来自用户自行配置的第三方订阅源；请遵守当地法律法规及订阅源服务条款，并自行判断内容的合法性与可用性。\n\n' +
   '内置磁力引擎仅为本地 BT 协议解析与播放工具，不提供任何资源索引、搜索或推荐；请仅对已获合法授权的内容使用，遵守所在地区版权法律法规。\n\n' +
+  '随包播放器内核包含 LGPL 许可的开源组件（mpv / FFmpeg 为 LGPL-3.0-or-later；@ohos/ijkplayer / ijkplayer / FFmpeg / soundtouch 为 LGPLv2.1 or later），以动态链接库形式分发；完整版权与许可声明见「设置 → 关于 → 版权与许可」及仓库 THIRD-PARTY-NOTICES.md。\n\n' +
   '继续使用该声明表示你已理解上述说明。';
 
 const NOTE_010: string =
