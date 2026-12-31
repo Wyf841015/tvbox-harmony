@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -34,19 +35,22 @@ typedef int (*node_start_fn)(int argc, char **argv);
 static void *g_handle = NULL;
 static node_start_fn g_start = NULL;
 static char g_last_error[ERR_LEN] = {0};
-static int g_started = 0;
-static int g_log_fd = -1;
+static pthread_mutex_t g_errMutex = PTHREAD_MUTEX_INITIALIZER;
+/* stopNode 异步化后，状态在 NAPI 主线程、libuv worker、node_thread 之间共享：
+   统一用 C11 原子变量，避免数据竞争（seq_cst 语义，且不在等待循环中持锁阻塞启动）。 */
+static atomic_int g_started = 0;
+static atomic_int g_log_fd = -1;
 static int g_pipe_fd = -1;
 static unsigned long g_page_mask = 0xFFFu;
 static uv_async_t g_stop_async;
-static int g_stop_async_inited = 0;
-static volatile int g_node_exited = 0;
+static atomic_int g_stop_async_inited = 0;
+static atomic_int g_node_exited = 0;
 static pthread_t g_node_tid;
 /* Node(V8) 启动会安装全局 SIGSEGV/SIGBUS 等 handler，破坏 JVM 的信号处理链。
    在 startNode 前保存 JVM 已装好的 handler，Node 完全就绪后恢复。 */
 static const int kRestoreSigs[5] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
 static struct sigaction g_savedSig[5];
-static int g_savedSigDone = 0;
+static atomic_int g_savedSigDone = 0;
 typedef int (*uv_async_init_fn)(uv_loop_t*, uv_async_t*, uv_async_cb);
 typedef int (*uv_async_send_fn)(uv_async_t*);
 typedef void (*uv_stop_fn)(uv_loop_t*);
@@ -74,7 +78,9 @@ typedef struct {
 static void set_err(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
+  pthread_mutex_lock(&g_errMutex);
   vsnprintf(g_last_error, sizeof(g_last_error), fmt, ap);
+  pthread_mutex_unlock(&g_errMutex);
   va_end(ap);
 }
 
@@ -344,21 +350,33 @@ static napi_value js_restore_signals(napi_env env, napi_callback_info info) {
 }
 
 static napi_value js_last_error(napi_env env, napi_callback_info info) {
-  napi_value out; napi_create_string_utf8(env, g_last_error, NAPI_AUTO_LENGTH, &out); return out;
+  char buf[ERR_LEN];
+  pthread_mutex_lock(&g_errMutex);
+  snprintf(buf, sizeof(buf), "%s", g_last_error);
+  pthread_mutex_unlock(&g_errMutex);
+  napi_value out; napi_create_string_utf8(env, buf, NAPI_AUTO_LENGTH, &out); return out;
 }
 
-static napi_value js_stop(napi_env env, napi_callback_info info) {
-  (void)info;
-  if (!g_started || g_node_exited) {
-    napi_value out; napi_get_boolean(env, false, &out); return out;
-  }
+/* stopNode 异步化：把 uv_async_send + 轮询等待 + pthread_join + dlclose 放到 libuv worker，
+   避免最多 3s 的同步轮询阻塞 NAPI 主线程（UI 线程）。返回值改为 Promise<boolean>。 */
+typedef struct {
+  napi_deferred deferred;
+  napi_async_work work;
+  int ok;
+} StopWork;
+
+static void StopExecute(napi_env env, void *data) {
+  (void)env;
+  StopWork *w = (StopWork *)data;
+  w->ok = 0;
+  if (!g_started || g_node_exited) return;
   if (g_stop_async_inited && g_uv_async_send != NULL) {
     g_uv_async_send(&g_stop_async);
   }
   for (int i = 0; i < 300 && !g_node_exited; i++) { usleep(10000); }
   if (!g_node_exited) {
     set_err("node stop timeout");
-    napi_value out; napi_get_boolean(env, false, &out); return out;
+    return;
   }
   pthread_join(g_node_tid, NULL);
   if (g_log_fd >= 0) { close(g_log_fd); g_log_fd = -1; }
@@ -371,7 +389,56 @@ static napi_value js_stop(napi_env env, napi_callback_info info) {
   g_uv_default_loop = NULL;
   /* 【P1-1】停止后作废信号快照，重启时重新采样避免恢复过期 handler */
   g_savedSigDone = 0;
-  napi_value out; napi_get_boolean(env, true, &out); return out;
+  w->ok = 1;
+}
+
+static void StopComplete(napi_env env, napi_status status, void *data) {
+  StopWork *w = (StopWork *)data;
+  if (w != NULL) {
+    if (status == napi_ok && w->deferred != NULL) {
+      napi_value out;
+      napi_get_boolean(env, w->ok ? true : false, &out);
+      napi_resolve_deferred(env, w->deferred, out);
+    }
+    if (w->work != NULL) napi_delete_async_work(env, w->work);
+    free(w);
+  }
+}
+
+static napi_value js_stop(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_value promise;
+  napi_deferred deferred;
+  if (napi_create_promise(env, &deferred, &promise) != napi_ok) return NULL;
+  if (!g_started || g_node_exited) {
+    napi_value out; napi_get_boolean(env, false, &out);
+    napi_resolve_deferred(env, deferred, out);
+    return promise;
+  }
+  StopWork *w = (StopWork *)calloc(1, sizeof(StopWork));
+  if (w == NULL) {
+    napi_value out; napi_get_boolean(env, false, &out);
+    napi_resolve_deferred(env, deferred, out);
+    return promise;
+  }
+  w->deferred = deferred;
+  napi_value name;
+  napi_create_string_utf8(env, "catvodNodeStop", NAPI_AUTO_LENGTH, &name);
+  napi_status st = napi_create_async_work(env, NULL, name, StopExecute, StopComplete, w, &w->work);
+  if (st != napi_ok) {
+    napi_value out; napi_get_boolean(env, false, &out);
+    napi_resolve_deferred(env, deferred, out);
+    free(w);
+    return promise;
+  }
+  st = napi_queue_async_work(env, w->work);
+  if (st != napi_ok) {
+    napi_delete_async_work(env, w->work);
+    napi_value out; napi_get_boolean(env, false, &out);
+    napi_resolve_deferred(env, deferred, out);
+    free(w);
+  }
+  return promise;
 }
 
 static napi_value Init(napi_env env, napi_value exports) {

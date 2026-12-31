@@ -48,7 +48,7 @@ class CatVodNodeRuntime {
   async stop(): Promise<void> {
     if (!this.started) { return; }
     try {
-      const ok: boolean = catvodNode.stopNode();
+      const ok: boolean = await catvodNode.stopNode();
       hilog.info(DOMAIN, 'CatVodNode', 'stopNode ok=%{public}s', String(ok));
     } catch (e) {
       hilog.warn(DOMAIN, 'CatVodNode', 'stopNode exception: %{public}s', formatError(e));
