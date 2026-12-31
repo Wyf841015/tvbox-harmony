@@ -41,6 +41,7 @@ extern "C" void FreeString(char *p);
 #include <map>
 #include <cstdlib>
 #include <atomic>
+#include <condition_variable>
 
 // JVM 启动崩溃由 HotSpot 自己的信号处理器接管；此前预留的 sigsetjmp 包装从未安装，
 // 且 siglongjmp 跨 JNI 不安全，已移除以免误导。
@@ -91,6 +92,45 @@ private:
     std::atomic<unsigned> state_{0};
 };
 static InvocationGate g_jvmGate;
+
+/** JNI 异步调用并发闸：限制同时在跑的 JVM 调用数，避免 12 路并发源把 FFRT 线程池和 JVM 堆打满。
+ *  JS 侧 Promise.race 超时不会取消 native JNI，因此必须在 native 层限制在途数量。 */
+class JniCallLimiter {
+public:
+    explicit JniCallLimiter(int maximum) : maximum_(maximum) {}
+    void acquire() {
+        std::unique_lock<std::mutex> lk(mu_);
+        cv_.wait(lk, [this]() { return active_ < maximum_; });
+        ++active_;
+    }
+    void release() {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (active_ > 0) --active_;
+        cv_.notify_one();
+    }
+private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    int active_ = 0;
+    const int maximum_;
+};
+static JniCallLimiter g_jniCallLimiter(8);
+
+/** 每次异步 JNI 调用建立局部引用帧，退出统一释放，避免异常/早退路径泄露局部引用。 */
+class JniLocalFrame {
+public:
+    explicit JniLocalFrame(JNIEnv *env, jint capacity = 64) : env_(env) {
+        pushed_ = env_ != nullptr && env_->PushLocalFrame(capacity) == JNI_OK;
+    }
+    ~JniLocalFrame() {
+        if (pushed_) env_->PopLocalFrame(nullptr);
+    }
+    JniLocalFrame(const JniLocalFrame &) = delete;
+    JniLocalFrame &operator=(const JniLocalFrame &) = delete;
+private:
+    JNIEnv *env_;
+    bool pushed_ = false;
+};
 
 // JVM 生命周期：创建失败（fatal）后禁止同进程重建；正常 Destroy 成功后允许切换回来重建。
 enum JvmRuntimeState : int {
@@ -1163,6 +1203,11 @@ static void jvmAsyncExecute(napi_env env, void *data) {
         job->result = err("JVM not started, call jreStart first");
         return;
     }
+    // 限制同时在跑的 JNI 调用；等待期间已持有 gate，jreStop 会拒绝销毁，不会悬空。
+    g_jniCallLimiter.acquire();
+    struct LimitRelease {
+        ~LimitRelease() { g_jniCallLimiter.release(); }
+    } limiterRelease;
     // worker 线程按线程缓存 JNIEnv（首次 Attach，线程退出时由 JniEnvHolder 析构 Detach），
     // 避免每个 async job 都 AttachCurrentThread/DetachCurrentThread。
     JNIEnv *je = getJniEnv();
@@ -1170,6 +1215,7 @@ static void jvmAsyncExecute(napi_env env, void *data) {
         job->result = err("AttachCurrentThread failed");
         return;
     }
+    JniLocalFrame frame(je, 64);
     job->result = jvmAsyncInvoke(je, job->kind, job->args);
 }
 
