@@ -1944,6 +1944,14 @@ struct IJKPlayerPage {
           try {
             PlayerSystemBars.hideStatusAfterRestore(getContext(this) as common.UIAbilityContext);
           } catch (_eBars) {}
+          // 部分机型还原后不再回调 STOPPED：若 600ms 后仍是同一控制器，主动清理并重新武装 autoStart
+          const restoringController: PiPWindow.PiPController | null = this.pipController;
+          this.scheduleTimer((): void => {
+            if (!this.disposed && this.playing && this.pipController === restoringController) {
+              this.stopIjkPiP();
+              this.ensureIjkPiP();
+            }
+          }, 600);
         } else if (state === PiPWindow.PiPState.STOPPED) {
           this.pipActive = false;
           AppStorage.setOrCreate<boolean>('pipActiveGlobal', false);
