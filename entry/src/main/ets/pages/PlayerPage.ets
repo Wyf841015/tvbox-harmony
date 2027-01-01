@@ -1679,6 +1679,7 @@ struct PlayerPage {
     this.errorRetryCount = 0;
     this.hasActuallyPlayed = false;
     this.startLoadingWatchdog();
+    let playbackConverted: boolean = false;
     try {
       // 预告片等外部直链：不解析源、不套网盘代理，直接起播；但仍需做伪直链规范化
       if (this.directUrl.length > 0) {
@@ -1738,6 +1739,7 @@ struct PlayerPage {
           const normalized = await resolvePlaybackUrl(this.playUrl, this.playHeaders);
           this.playUrl = normalized.url;
           this.playHeaders = normalized.headers;
+          playbackConverted = normalized.converted;
           if (normalized.converted) {
             this.basePlayHeaders = new Map<string, string>(normalized.headers);
           }
@@ -1809,7 +1811,7 @@ struct PlayerPage {
       // 139 已签名 CDN HLS 直链（wxkdhls.mcloud.139.com）无需登录态，避免误弹登录框
       const isPan139SignedCdn: boolean = panHit !== null && panHit.kind === 'pan139'
         && this.playUrl.indexOf('mcloud.139.com') >= 0;
-      if (panHit && !isPan139SignedCdn) {
+      if (panHit && !isPan139SignedCdn && !playbackConverted) {
         try {
           const cred: PanCredential = await PanConfig.get(panHit.kind);
           const hasCred: boolean = PanConfig.isConfigured(cred);

@@ -392,6 +392,18 @@ async function resolveOtherProvider(
   } else if (p === 'pan139' || p === '139' || p === '移动云盘') {
     client = new Pan139Client();
     if (shareId.length > 0) {
+      const pathVal: string = firstText(play, ['path', 'coPath', 'filePath'])
+        || firstText(top, ['path', 'coPath', 'filePath']);
+      if (pathVal.length > 0) {
+        try {
+          const direct139: string = await new Pan139Client().resolveByShare(shareId, pathVal, pwd);
+          if (isHttpUrl(direct139)) {
+            return { url: direct139, headers: cleanHeaders(), label: '移动云盘 139 原画' };
+          }
+        } catch (e) {
+          throw new Error('139 云盘换取直链失败：' + (e as Error).message);
+        }
+      }
       shareUrl = 'pan139://' + shareId + (pwd.length > 0 ? '@' + encodeURIComponent(pwd) : '');
     }
   }
@@ -427,19 +439,22 @@ async function resolveTokenObject(token: Record<string, Object>): Promise<Resolv
       ? ['fastUrl', ...PAN139_URL_KEYS]
       : PAN139_URL_KEYS;
     for (const k of keys) {
-      const u: string = firstText(envelope, [k]) || firstText(play, [k]);
+      const u: string = firstText(envelope, [k]) || firstText(play, [k]) || firstText(top, [k]);
       if (isHttpUrl(u)) {
         return { url: u, headers: cleanHeaders(), label: '移动云盘 139 原画' };
       }
     }
     // 令牌未内嵌签名直链：用已配置的移动云盘 139 Cookie/Authorization 换链
     const shareCode: string = firstText(envelope, ['shareCode', 'linkID', 'linkId'])
-      || firstText(play, ['shareCode', 'linkID', 'linkId']);
+      || firstText(play, ['shareCode', 'linkID', 'linkId'])
+      || firstText(top, ['shareCode', 'linkID', 'linkId']);
     const filePath: string = firstText(envelope, ['path', 'coPath', 'filePath'])
-      || firstText(play, ['path', 'coPath', 'filePath']);
+      || firstText(play, ['path', 'coPath', 'filePath'])
+      || firstText(top, ['path', 'coPath', 'filePath']);
     if (shareCode.length > 0 && filePath.length > 0) {
       const passCode: string = firstText(envelope, ['passCode', 'passwd'])
-        || firstText(play, ['passCode', 'passwd']);
+        || firstText(play, ['passCode', 'passwd'])
+        || firstText(top, ['passCode', 'passwd']);
       try {
         const url139: string = await new Pan139Client().resolveByShare(shareCode, filePath, passCode);
         if (isHttpUrl(url139)) {

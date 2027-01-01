@@ -233,7 +233,18 @@ export class PanConfig {
   /** 是否已有可用主凭证 */
   static isConfigured(cred: PanCredential): boolean {
     if (cred.kind === 'ali') return cred.token.length > 0;
-    if (cred.kind === 'pan139') return cred.cookie.length > 0 || cred.token.length > 0;
+    if (cred.kind === 'pan139') {
+      if (cred.cookie.length > 0 || cred.token.length > 0) return true;
+      if (cred.extra.length > 0) {
+        try {
+          const o: Record<string, Object> = JSON.parse(cred.extra) as Record<string, Object>;
+          const skey: string = o['skey'] !== undefined ? String(o['skey']) : '';
+          const authToken: string = o['authToken'] !== undefined ? String(o['authToken']) : '';
+          if (skey.length > 0 || authToken.length > 0) return true;
+        } catch (_e) {}
+      }
+      return false;
+    }
     return cred.cookie.length > 0;
   }
 

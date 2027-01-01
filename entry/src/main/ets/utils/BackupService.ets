@@ -246,6 +246,15 @@ function isSafeBackupRelPath(rel: string): boolean {
   return true;
 }
 
+function isAllowedRestorePath(rel: string): boolean {
+  if (!isSafeBackupRelPath(rel)) return false;
+  if (rel === 'hiker/index.json') return true;
+  for (const root of ['hiker/rules', 'hiker/files', 'localpkg/files', 'localpkg/pkgs']) {
+    if (rel === root || rel.startsWith(root + '/')) return true;
+  }
+  return false;
+}
+
 /**
  * 兼容旧版 Release 构建导出的备份。
  * ArkGuard 开启属性混淆后，BackupPayload / BackupFileEntry 中未列入保留清单的字段名会被改写
@@ -466,10 +475,22 @@ export class BackupService {
     const prefs: Record<string, Object> = payload.preferences;
     const prefKeys: string[] = Object.keys(prefs).filter((key: string): boolean =>
       !key.startsWith(STATE_PREFIX) && !key.startsWith(WD_PREFIX));
+    // 这些是会改变当前线路/运行配置的键：备份未携带时必须清理，避免旧备份被当前设备残留状态覆盖
+    const restoreReplaceKeys: string[] = [
+      'config_lines_v1', 'config_history', 'config_history_names', 'config_line_scan_records_v1',
+      'active_line_kind_v1', 'active_hiker_key_v1', 'config_url', 'config_extra_urls'
+    ];
+    for (const rk of restoreReplaceKeys) {
+      if (prefs[rk] === undefined) {
+        try { await PreferencesUtil.delete(rk); } catch (_eDel) {}
+      }
+    }
     const panList: BackupPanItem[] = Array.isArray(payload.pan) ? payload.pan : [];
     const fileEntries: BackupFileEntry[] = pickBackupFileEntries(payload.files as Object);
-    const history: HistoryRecord[] = Array.isArray(payload.history) ? payload.history : [];
-    const collect: CollectRecord[] = Array.isArray(payload.collect) ? payload.collect : [];
+    const hasHistory: boolean = Array.isArray(payload.history);
+    const hasCollect: boolean = Array.isArray(payload.collect);
+    const history: HistoryRecord[] = hasHistory ? payload.history as HistoryRecord[] : [];
+    const collect: CollectRecord[] = hasCollect ? payload.collect as CollectRecord[] : [];
     const hasBili: boolean = typeof payload.biliCookie === 'string';
     const netDrive: NetDriveConfigData | null =
       pickNetDriveConfig(parsed as Record<string, Object>);
@@ -514,7 +535,7 @@ export class BackupService {
       for (const entry of sortedFiles) {
         if (entry === null || typeof entry.path !== 'string' || entry.path.length === 0
           || typeof entry.base64 !== 'string' || entry.base64.length === 0
-          || !isSafeBackupRelPath(entry.path)) {
+          || !isSafeBackupRelPath(entry.path) || !isAllowedRestorePath(entry.path)) {
           failedFiles++;
           const badPath: string = entry !== null && typeof entry.path === 'string' ? entry.path : '';
           hilog.warn(0x0001, 'BackupService', 'restore file skipped invalid entry path=%{public}s', badPath);
@@ -564,10 +585,20 @@ export class BackupService {
       await emit('网盘配置', '网盘设置');
     }
 
-    await HistoryRepository.replaceAll(history);
-    await emit('播放历史', history.length + ' 条');
-    await CollectRepository.replaceAll(collect);
-    await emit('收藏', collect.length + ' 条');
+    if (hasHistory) {
+      await HistoryRepository.replaceAll(history);
+      await emit('播放历史', history.length + ' 条');
+    } else {
+      hilog.warn(0x0001, 'BackupService', 'backup has no history field, keep current history');
+      await emit('播放历史', '备份未包含，保留现有');
+    }
+    if (hasCollect) {
+      await CollectRepository.replaceAll(collect);
+      await emit('收藏', collect.length + ' 条');
+    } else {
+      hilog.warn(0x0001, 'BackupService', 'backup has no collect field, keep current collect');
+      await emit('收藏', '备份未包含，保留现有');
+    }
 
     resetPanCredentialSync();
     await emit('凭证同步', '刷新凭证桥');

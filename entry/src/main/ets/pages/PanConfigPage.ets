@@ -294,6 +294,8 @@ struct PanConfigPage {
     const src: PanCredential = this.getStateByKind(kind);
     cred.cookie = normalizeManualCookie(src.cookie);
     if (kind === 'uc' || kind === 'pan139') cred.token = src.token.trim();
+    // 手动保存 pan139 时丢弃登录页抓取的旧 extra，避免旧 skey/authToken/account 覆盖新 Cookie/token
+    if (kind === 'pan139') cred.extra = '';
     cred.ua = src.ua.trim();
     if (!(await PanConfig.set(cred))) { this.toast('保存失败（存储写入失败，请缩短 Cookie 后重试）'); return; }
     this.setStateByKind(kind, cred);
@@ -301,8 +303,8 @@ struct PanConfigPage {
     await syncPanCredentialsToJvm();
     await syncCatVodCredentials();
     let suffix: string = '';
-    if (this.getSourceByKind(kind) === 'app' && (cred.cookie.length > 0 || (kind === 'pan139' && cred.token.length > 0))) {
-      const valueToSync: string = cred.cookie.length > 0 ? cred.cookie : cred.token;
+    if (this.getSourceByKind(kind) === 'app' && cred.cookie.length > 0) {
+      const valueToSync: string = cred.cookie;
       const synced: boolean = await syncCredentialToBackend(kind, valueToSync);
       suffix = synced ? '，已同步后端' : '';
     }
@@ -320,6 +322,7 @@ struct PanConfigPage {
     this.setStateByKind(kind, emptyCredential(kind));
     resetPanCredentialSync();
     await syncPanCredentialsToJvm();
+    await syncCatVodCredentials();
     this.toast(PanConfig.kindLabel(kind) + '已清除');
   }
 

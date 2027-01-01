@@ -447,8 +447,13 @@ export async function stopJvmForNode(): Promise<boolean> {
   if (!started) { return true; }
   // 【P0-1】先等在途 spider native 调用结束，避免 DestroyJavaVM 与在途 JNI 帧竞态（SIGSEGV）。
   if (stopDrainHook !== null) {
-    try { await stopDrainHook(); }
-    catch (e) { console.warn('[JvmBoot] stopDrainHook failed: ' + String(e)); }
+    try {
+      const drainP: Promise<void> = stopDrainHook();
+      const timeoutP: Promise<void> = new Promise<void>((resolve): void => {
+        setTimeout((): void => { resolve(); }, 8000);
+      });
+      await Promise.race<void>([drainP, timeoutP]);
+    } catch (e) { console.warn('[JvmBoot] stopDrainHook failed: ' + String(e)); }
   }
   let ok: boolean = false;
   let stopPromise: Promise<boolean> = Promise.resolve(false);
@@ -552,6 +557,7 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
         recorded = 'interp';
         await saveMode('interp', probeRaw);
         await setJitPending('');
+        try { await PreferencesUtil.put('jvm_jit_retry_v2', '1'); } catch (_eRetryTrial) {}
         AppStorage.setOrCreate<string>('jvmStartError', '上次 JIT 试用异常退出，已自动切换为解释模式');
       }
     }
@@ -563,6 +569,8 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
       recorded = 'interp';
       await saveMode('interp', probeRaw);
       await setJitPending('');
+      try { await PreferencesUtil.put('jvm_jit_retry_v2', '1'); } catch (_eRetryPend) {}
+      AppStorage.setOrCreate<string>('jvmStartError', '上次 JIT 启动异常退出，已自动切换为解释模式');
     }
     // 历史版本因切换冲突把模式降级为 interp 并落盘；新包首次启动重试一次 JIT
     let retryFlag: string = '';
@@ -582,6 +590,7 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
       // 已落盘 jit 但本次启动失败：改记 interp 并（非 fatal 时）同进程回落解释模式
       // fatal 后同进程状态不可信，只能改记录、提示用户重新打开应用（P1-1/P1-2）
       await saveMode('interp', probeRaw);
+      try { await PreferencesUtil.put('jvm_jit_retry_v2', '1'); } catch (_eRetryFatal2) {}
       const errTxt: string = getLastJvmError();
       const fatal: boolean = isJvmFatalError(errTxt);
       if (!fatal) {

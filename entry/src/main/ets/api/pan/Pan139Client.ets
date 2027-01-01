@@ -270,29 +270,33 @@ async function findVideoFile(
   linkID: string, passwd: string, pCaID: string, depth: number, counter: WalkCounter, auth: Pan139Auth
 ): Promise<Pan139File | null> {
   if (depth > MAX_WALK_DEPTH || counter.n > MAX_WALK_ITEMS) return null;
-  const data: Record<string, Object> = await listDir(linkID, passwd, pCaID, 1, 60, auth);
-  let fallback: Pan139File | null = null;
-  const files: Object[] = itemsOf(data, 'coLst');
-  for (const item of files) {
-    const rec: Record<string, Object> = asObject(item);
-    const name: string = firstText(rec, ['coName', 'fileName', 'name']);
-    const path: string = firstText(rec, ['path', 'coPath', 'filePath']);
-    if (name.length === 0 || path.length === 0) continue;
-    counter.n++;
-    const file: Pan139File = { name, path, size: Number(rec['coSize'] ?? 0) };
-    if (isVideoName(name)) return file;
-    if (fallback === null) fallback = file;
+  let bNum: number = 1;
+  for (let page: number = 0; page < 4; page++) {
+    if (counter.n > MAX_WALK_ITEMS) break;
+    const data: Record<string, Object> = await listDir(linkID, passwd, pCaID, bNum, 60, auth);
+    const files: Object[] = itemsOf(data, 'coLst');
+    const dirs: Object[] = itemsOf(data, 'caLst');
+    for (const item of files) {
+      const rec: Record<string, Object> = asObject(item);
+      const name: string = firstText(rec, ['coName', 'fileName', 'name']);
+      const path: string = firstText(rec, ['path', 'coPath', 'filePath']);
+      if (name.length === 0 || path.length === 0) continue;
+      counter.n++;
+      if (isVideoName(name)) {
+        return { name, path, size: Number(rec['coSize'] ?? 0) };
+      }
+    }
+    for (const item of dirs) {
+      const rec: Record<string, Object> = asObject(item);
+      const caID: string = firstText(rec, ['caID', 'dirId', 'id']);
+      if (caID.length === 0 || counter.n > MAX_WALK_ITEMS) continue;
+      const found: Pan139File | null = await findVideoFile(linkID, passwd, caID, depth + 1, counter, auth);
+      if (found !== null) return found;
+    }
+    if (files.length + dirs.length < 60) break;
+    bNum += 60;
   }
-  const dirs: Object[] = itemsOf(data, 'caLst');
-  for (const item of dirs) {
-    const rec: Record<string, Object> = asObject(item);
-    const caID: string = firstText(rec, ['caID', 'dirId', 'id']);
-    if (caID.length === 0 || counter.n > MAX_WALK_ITEMS) continue;
-    counter.n++;
-    const found: Pan139File | null = await findVideoFile(linkID, passwd, caID, depth + 1, counter, auth);
-    if (found !== null) return found;
-  }
-  return fallback;
+  return null;
 }
 
 /** 带登录态换取 CDN 签名直链（900s 有效） */

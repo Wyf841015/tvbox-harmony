@@ -263,13 +263,52 @@ async function loadDiskCache(key: string): Promise<RichMediaMeta | null> {
     if (!isFinite(savedAt) || Date.now() - savedAt > CACHE_TTL_MS) { return null; }
     const metaRaw: string = str(box['meta']);
     if (metaRaw.length === 0) return null;
-    const parsed: RichMediaMeta = JSON.parse(metaRaw) as RichMediaMeta;
-    // 防御：缓存可能来自旧版本（字段名被混淆/结构变更/文件损坏）。字段缺失时直接丢弃，
-    // 否则详情页 metaHeroPoster 等位置会对 undefined 做 for..of 而抛出未捕获 TypeError。
-    if (typeof parsed.title !== 'string' || !Array.isArray(parsed.posters) || !Array.isArray(parsed.genres)) {
-      return null;
-    }
-    return parsed;
+    const parsed: Record<string, Object> = JSON.parse(metaRaw) as Record<string, Object>;
+    // 防御：缓存可能来自旧版本（字段缺失/结构变更/文件损坏）。全部字段归一化，避免详情页对 undefined 取 .length/.map 崩溃
+    const meta: RichMediaMeta = new RichMediaMeta();
+    meta.origin = str(parsed['origin']);
+    meta.title = str(parsed['title']);
+    if (meta.title.length === 0) return null;
+    meta.originalTitle = str(parsed['originalTitle']);
+    meta.year = str(parsed['year']);
+    meta.region = str(parsed['region']);
+    meta.language = str(parsed['language']);
+    meta.duration = str(parsed['duration']);
+    meta.summary = str(parsed['summary']);
+    meta.poster = str(parsed['poster']);
+    meta.backdrop = str(parsed['backdrop']);
+    meta.genres = strList(parsed['genres']);
+    meta.doubanRating = str(parsed['doubanRating']);
+    meta.doubanVotes = str(parsed['doubanVotes']);
+    meta.tmdbRating = str(parsed['tmdbRating']);
+    meta.tmdbVotes = str(parsed['tmdbVotes']);
+    meta.imdbRating = str(parsed['imdbRating']);
+    meta.imdbVotes = str(parsed['imdbVotes']);
+    meta.imdbId = str(parsed['imdbId']);
+    meta.doubanId = str(parsed['doubanId']);
+    meta.bangumiId = str(parsed['bangumiId']);
+    meta.bangumiRating = str(parsed['bangumiRating']);
+    meta.bangumiVotes = str(parsed['bangumiVotes']);
+    meta.shortComment = str(parsed['shortComment']);
+    meta.releaseDate = str(parsed['releaseDate']);
+    meta.rtRating = str(parsed['rtRating']);
+    meta.metacriticRating = str(parsed['metacriticRating']);
+    meta.tmdbId = str(parsed['tmdbId']);
+    meta.tmdbType = str(parsed['tmdbType']);
+    meta.cast = Array.isArray(parsed['cast']) ? parsed['cast'] as RichCast[] : [];
+    meta.directors = strList(parsed['directors']);
+    meta.writers = strList(parsed['writers']);
+    meta.companies = Array.isArray(parsed['companies']) ? parsed['companies'] as RichCompany[] : [];
+    meta.trailerUrl = str(parsed['trailerUrl']);
+    meta.trailerCover = str(parsed['trailerCover']);
+    meta.trailerTitle = str(parsed['trailerTitle']);
+    meta.backdrops = strList(parsed['backdrops']);
+    meta.posters = strList(parsed['posters']);
+    meta.logos = strList(parsed['logos']);
+    meta.similar = Array.isArray(parsed['similar']) ? parsed['similar'] as RichSimilar[] : [];
+    meta.parental = Array.isArray(parsed['parental']) ? parsed['parental'] as RichParental[] : [];
+    meta.certification = str(parsed['certification']);
+    return meta;
   } catch (_e) { return null; }
 }
 

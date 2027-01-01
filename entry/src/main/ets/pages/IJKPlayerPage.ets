@@ -113,6 +113,19 @@ interface SubtitleCue {
 }
 
 /** 失败页一键回退系统内核时回传主进程 PlayerPage 的参数 */
+interface IjkMagnetForwardParams {
+  url: string;
+  title: string;
+  headers: Record<string, string>;
+  epIndex: number;
+  sourceKey: string;
+  flag: string;
+  vodId: string;
+  name: string;
+  pic: string;
+  speed: number;
+}
+
 interface IjkSystemFallbackParams {
   forceSystemEngine: boolean;
   vodId: string;
@@ -721,6 +734,28 @@ struct IJKPlayerPage {
     this.buffering = false;
     this.showBufferOverlay = false;
     if (resolved.copyPayload) {
+      if (/^magnet:\?/i.test(resolved.url.trim())) {
+        // IJK 无内置磁力引擎：转交 MpvPlayerPage（内部走 MagnetTaskManager 本地 Range 流播放）
+        const mHeaders: Record<string, string> = {};
+        resolved.headers.forEach((v: string, k: string): void => { mHeaders[k] = v; });
+        const mTitle: string = this.videoName.length > 0 ? this.videoName : this.baseTitle;
+        const mp: IjkMagnetForwardParams = {
+          url: resolved.url,
+          title: mTitle,
+          headers: mHeaders,
+          epIndex: this.epIndex,
+          sourceKey: this.sourceKey,
+          flag: this.flag,
+          vodId: this.vodId,
+          name: mTitle,
+          pic: this.pic,
+          speed: this.speed
+        };
+        router.replaceUrl({ url: 'pages/MpvPlayerPage', params: mp }).catch((): void => {
+          this.showCopyPayloadDialog(resolved.url);
+        });
+        return;
+      }
       this.showCopyPayloadDialog(resolved.url);
       return;
     }

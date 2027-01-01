@@ -204,9 +204,27 @@ async function pullPanCredentialsFromJvmInternal(): Promise<number> {
   let changed: number = 0;
   const changedFiles: Record<string, string> = {};
   const kinds: PanKind[] = PanConfig.kinds();
+  // 139 历史双键（Wex_139_cookie / Wex_pan139_cookie）统一按同一凭证处理，优先取非空值
+  const p139RawA: Object | undefined = values['Wex_139_cookie'];
+  const p139RawB: Object | undefined = values['Wex_pan139_cookie'];
+  const p139A: string = p139RawA !== undefined && p139RawA !== null ? String(p139RawA) : '';
+  const p139B: string = p139RawB !== undefined && p139RawB !== null ? String(p139RawB) : '';
+  const p139Val: string = p139A.length > 0 ? p139A : p139B;
+  if (p139Val.length > 0) {
+    const cred139: PanCredential = await PanConfig.get('pan139');
+    if (cred139.cookie !== p139Val) {
+      cred139.cookie = p139Val;
+      if (await PanConfig.set(cred139)) {
+        changed++;
+        const oneFile139: Record<string, string> = await panFilesFor('pan139', cred139);
+        const fn139: string[] = Object.keys(oneFile139);
+        for (let i: number = 0; i < fn139.length; i++) changedFiles[fn139[i]] = oneFile139[fn139[i]];
+      }
+    }
+  }
   for (const key of keys) {
     const kind: PanKind | undefined = JVM_KEY_TO_KIND[key];
-    if (kind === undefined) continue;
+    if (kind === undefined || kind === 'pan139') continue;
     const v: Object | undefined = values[key];
     if (v === undefined || v === null) continue;
     const value: string = String(v);
@@ -264,6 +282,10 @@ async function collectCredentialPayload(): Promise<CredentialPayload> {
     const value: string = kind === 'ali' ? cred.token : cred.cookie;
     // 空串也要写：用户在设置页清空凭证后，必须把 JVM 里的旧 Cookie 抹掉
     obj[JVM_PREF_KEYS[kind]] = value;
+    if (kind === 'pan139') {
+      // 兼容 Guard/内嵌 jar 新旧两种 139 键，写入相同 Cookie，避免只写一个键读到旧值
+      obj['Wex_139_cookie'] = value;
+    }
     const oneFile: Record<string, string> = await panFilesFor(kind, cred);
     const fnames: string[] = Object.keys(oneFile);
     for (let i: number = 0; i < fnames.length; i++) panFiles[fnames[i]] = oneFile[fnames[i]];

@@ -23,8 +23,8 @@ import { XbpqSpider } from './XbpqSpider';
 import { GuardRuleSpider, hasGuardRule, clearGuardSpiders } from './GuardRuleSpider';
 import { JvmSpider, clearJvmCaches } from './JvmSpider';
 import { CatVodNodeSpider } from './CatVodNodeSpider';
-import { getCatVodNodeRuntime, isCatVodMd5Url, resolveSavedCatVodMd5Url } from './CatVodNodeRuntime';
-import { ensureJvmForTvbox, isJvmStarted, setJvmStopDrainHook } from './JvmBoot';
+import { getCatVodNodeRuntime, isCatVodMd5Url, resolveSavedCatVodMd5Url, stopCatVodNodeRuntime } from './CatVodNodeRuntime';
+import { ensureJvmForTvbox, isJvmStarted, setJvmStopDrainHook, stopJvmForNode } from './JvmBoot';
 import { GuardDexEngine, GuardDexResult } from './GuardDexEngine';
 import { regenerateAllGuardRules, loadPersistedRules, hasRuntimeRuleFor, cleanupGuardWorkDir, AutoBatchResult } from './GuardAutoRule';
 import { loadUserRules, GuardRuleStoreResult } from './GuardRuleStore';
@@ -676,10 +676,25 @@ export class ApiConfig {
     if (isLocalPyAddress(url)) return;
     const wantNode: boolean = this.isCatVodConfig(this.configUrl(url));
     if (wantNode) {
+      // 切到猫源前先停 JVM，避免 JVM 与 Node 两套运行时长期同驻（内存/信号处理压力）
+      try {
+        if (isJvmStarted()) {
+          const stoppedJvm: boolean = await stopJvmForNode();
+          hilog.info(0x0001, 'YSC', 'prepareRuntimeForConfig stopJvm=%{public}s', String(stoppedJvm));
+        }
+      } catch (e) {
+        hilog.warn(0x0001, 'YSC', 'prepareRuntimeForConfig stopJvm failed: %{public}s', formatError(e));
+      }
       if (this.forcedCatVodMd5.length === 0) {
         this.forcedCatVodMd5 = this.resolveCatVodMd5(this.configUrl(url));
       }
       return;
+    }
+    // 切回 TVBox/JVM 前停止猫源 Node
+    try {
+      await stopCatVodNodeRuntime();
+    } catch (e) {
+      hilog.warn(0x0001, 'YSC', 'prepareRuntimeForConfig stopNode failed: %{public}s', formatError(e));
     }
     try {
       await ensureJvmForTvbox();
@@ -1135,6 +1150,14 @@ export class ApiConfig {
     combined['hosts'] = allHosts;
     combined['ads'] = allAds;
     combined['rules'] = allRules;
+    // 保留配置里其他顶层字段（logo/doh/danmaku 等），否则在线更新检测不到这些字段变化且 apply 时会丢
+    for (const obj of configObjs) {
+      for (const k of Object.keys(obj)) {
+        const v: Object | undefined = obj[k];
+        if (v === undefined || v === null) continue;
+        if (combined[k] === undefined) combined[k] = v;
+      }
+    }
     return combined;
   }
 
@@ -2431,6 +2454,8 @@ export class ApiConfig {
 
     this.configUpdateChecking = true;
     this.invalidateConfigTextCache();
+    const prevForcedKind: string = this.forcedKind;
+    const prevForcedCatVodMd5: string = this.forcedCatVodMd5;
     try {
       // 沿用用户已保存的显式类型（TVBox / 猫源），避免自动识别与当前线路不一致
       const savedLines = loadConfigLines();
@@ -2482,6 +2507,8 @@ export class ApiConfig {
       hilog.warn(0x0001, 'YSC', 'checkConfigUpdate failed: %{public}s', formatError(e));
       return { hasUpdate: false, urls: urls, remoteJson: '', digest: '', forcedKind: '', reason: 'failed' };
     } finally {
+      this.forcedKind = prevForcedKind;
+      this.forcedCatVodMd5 = prevForcedCatVodMd5;
       this.invalidateConfigTextCache();
       this.configUpdateChecking = false;
     }

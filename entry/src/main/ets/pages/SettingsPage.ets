@@ -1929,6 +1929,8 @@ struct SettingsPage {
     }
     this.configUrl = url;
     this.inputConfigUrl = url;
+    // 备份恢复后按备份的激活类型加载，不沿用弹窗里遗留的 inputConfigKind（曾选过海阔/猫源会导致走错分支）
+    this.inputConfigKind = kind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : LINE_KIND_TVBOX;
     await this.loadConfig(url, kind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : '');
   }
 

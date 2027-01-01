@@ -204,16 +204,19 @@ const xmlAttrRegex: Map<string, RegExp> = new Map();
 
 /** 解码 url= 参数：可能是 URL 编码的明文 CDN 地址（韩圈 hxq），也可能是 base64 */
 function decodeUpstreamUrl(raw: string): string {
-  if (raw.length === 0) return '';
-  if (raw.indexOf('%') >= 0) {
-    try { return decodeURIComponent(raw); } catch (_e) { return raw; }
+  const trimmed: string = raw.trim();
+  if (trimmed.length === 0) return '';
+  // handleRequest 已对 query 解码过一次；已是 http(s) 绝对地址时绝不能再解码
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.indexOf('%') >= 0) {
+    try { return decodeURIComponent(trimmed); } catch (_e) { return trimmed; }
   }
   try {
-    let s: string = raw.trim().replace(/-/g, '+').replace(/_/g, '/');
+    let s: string = trimmed.replace(/-/g, '+').replace(/_/g, '/');
     s += '='.repeat((4 - s.length % 4) % 4);
     const d: string = sharedDecoder.decodeToString(sharedBase64.decodeSync(s)).trim();
-    return d.indexOf('http') === 0 ? d : raw;
-  } catch (_e) { return raw; }
+    return d.indexOf('http') === 0 ? d : trimmed;
+  } catch (_e) { return trimmed; }
 }
 
 /** 取 URL 的 scheme://host[:port] 部分 */
@@ -229,6 +232,10 @@ function resolveM3u8Uri(baseUrl: string, ref: string): string {
   const bm: RegExpExecArray | null = /^(https?:\/\/[^/]+)(\/[^?#]*)?/i.exec(baseUrl);
   if (bm === null) return t;
   const origin: string = bm[1];
+  if (t.startsWith('//')) {
+    const sm: RegExpExecArray | null = /^(https?:)/i.exec(baseUrl);
+    return (sm !== null ? sm[1] : 'https:') + t;
+  }
   if (t.startsWith('/')) return origin + t;
   const basePath: string = bm[2] ?? '/';
   const lastSlash: number = basePath.lastIndexOf('/');
@@ -264,9 +271,39 @@ function absolutizeM3u8(body: string, baseUrl: string, toLocalProxy: boolean = t
   return lines.join('\n');
 }
 
+/** 播放列表是否含需要 base URL 才能解析的相对 URI（协议相对 URI 也算） */
+function hasRelativeM3u8Refs(body: string): boolean {
+  const lines: string[] = body.split('\n');
+  for (let i: number = 0; i < lines.length; i++) {
+    const raw: string = lines[i];
+    const line: string = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    const trimmed: string = line.trim();
+    if (trimmed.length === 0) continue;
+    if (trimmed.startsWith('#')) {
+      if (trimmed.indexOf('URI="') >= 0) {
+        const m: RegExpExecArray | null = /URI="([^"]+)"/.exec(trimmed);
+        if (m !== null) {
+          const u: string = m[1].trim();
+          if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) return true;
+        }
+      }
+      continue;
+    }
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return true;
+  }
+  return false;
+}
+
 function rewriteM3u8Ref(baseUrl: string, ref: string, upstreamQuery: string, localBase: string, toLocalProxy: boolean): string {
   const t: string = ref.trim();
-  if (t.length === 0 || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(t)) return t;
+  if (t.length === 0) return t;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(t)) {
+    // 绝对 HTTP(S) 地址也走本地代理，注入 UA/Referer/Cookie（本地代理自身不动）
+    if (!/^https?:\/\//i.test(t)) return t;
+    if (t.indexOf('http://' + HOST + ':' + PORT) === 0 || t.indexOf('http://localhost:' + PORT) === 0) return t;
+    const withQAbs: string = t.indexOf('?') < 0 && upstreamQuery.length > 0 ? t + '?' + upstreamQuery : t;
+    return toLocalProxy ? localBase + encodeURIComponent(withQAbs) : withQAbs;
+  }
   const abs: string = resolveM3u8Uri(baseUrl, t);
   if (abs === t || abs.indexOf('http') !== 0) return t;
   const withQuery: string = abs.indexOf('?') < 0 && upstreamQuery.length > 0 ? abs + '?' + upstreamQuery : abs;
@@ -515,9 +552,9 @@ export class LocalProxyServer {
         try { conn.close(); } catch (_) {}
         return;
       }
-      const status: number = Number(obj['status'] ?? 200);
+      let status: number = Number(obj['status'] ?? 200);
       let contentType: string = String(obj['contentType'] ?? 'application/octet-stream');
-      const location: string = String(obj['location'] ?? '');
+      let location: string = String(obj['location'] ?? '');
       const b64: string = String(obj['bodyBase64'] ?? '');
       let body: Uint8Array = b64.length > 0 ? sharedBase64.decodeSync(b64) : new Uint8Array(0);
       const looksM3u8: boolean = contentType.indexOf('mpegurl') >= 0
@@ -528,14 +565,23 @@ export class LocalProxyServer {
         const upstream: string = decodeUpstreamUrl(params['url'] ?? '');
         let origin: string = originOf(upstream);
         if (origin === 'http://' + HOST + ':' + PORT || origin === 'http://localhost:' + PORT) origin = '';
+        const m3u8Text: string = sharedDecoder.decodeToString(body);
         if (origin.length > 0) {
-          const m3u8Text: string = sharedDecoder.decodeToString(body);
           rememberM3u8Origin(m3u8Text, upstream);
           body = sharedEncoder.encodeInto(absolutizeM3u8(m3u8Text, upstream, true));
+          status = 200;
+          location = '';
           hilog.warn(DOMAIN, TAG, 'm3u8 rewritten(jvm) origin=%{public}s len=%{public}d', origin, body.length);
-        } else {
-          hilog.warn(DOMAIN, TAG, 'm3u8 has relative URIs but no upstream origin for do=%{public}s url=%{public}s',
+        } else if (hasRelativeM3u8Refs(m3u8Text)) {
+          const errMsg: string = 'm3u8 has relative URIs but no upstream origin';
+          hilog.warn(DOMAIN, TAG, 'm3u8 relative without origin do=%{public}s url=%{public}s',
             params['do'] ?? '', (params['url'] ?? '').substring(0, 80));
+          status = 502;
+          contentType = 'text/plain; charset=utf-8';
+          location = '';
+          body = sharedEncoder.encodeInto(errMsg);
+        } else {
+          body = sharedEncoder.encodeInto(m3u8Text);
         }
       }
       hilog.info(DOMAIN, TAG, 'proxy do=%{public}s status=%{public}d ct=%{public}s len=%{public}d',
@@ -554,8 +600,9 @@ export class LocalProxyServer {
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'handle: %{public}s', String(e));
+    } finally {
+      try { conn.close(); } catch (_) {}
     }
-    try { conn.close(); } catch (_) {}
   }
 
   /** 网盘直链代理：注入 Cookie/Referer/UA，支持 Range 透传 */
@@ -618,7 +665,15 @@ export class LocalProxyServer {
       try { conn.close(); } catch (_e) {}
       return;
     }
-    const target: string = entry.origin + path + entry.query;
+    const qi: number = path.indexOf('?');
+    const pathOnly: string = qi >= 0 ? path.substring(0, qi) : path;
+    const pathQuery: string = qi >= 0 ? path.substring(qi + 1) : '';
+    const upstreamPart: string = entry.query.startsWith('?') ? entry.query.substring(1) : entry.query;
+    let mergedQuery: string = pathQuery;
+    if (upstreamPart.length > 0) {
+      mergedQuery = mergedQuery.length > 0 ? mergedQuery + '&' + upstreamPart : upstreamPart;
+    }
+    const target: string = entry.origin + pathOnly + (mergedQuery.length > 0 ? '?' + mergedQuery : '');
     let client: http.HttpRequest | null = null;
     try {
       const header: Record<string, string> = target.indexOf('51touxiang.com') >= 0
@@ -703,7 +758,7 @@ export class LocalProxyServer {
         }
       }
       if (resp === null) throw new Error('segment request failed');
-      const r: http.HttpResponse = resp;
+      let r: http.HttpResponse = resp;
       if (r.responseCode < 200 || r.responseCode >= 300) {
         hilog.error(DOMAIN, TAG, 'segment http code=%{public}d url=%{public}s', r.responseCode, targetUrl.substring(0, Math.min(120, targetUrl.length)));
         await this.sendText(conn, httpHeader(502, 'text/plain', 2, '', '') + 'SEG');
@@ -718,8 +773,38 @@ export class LocalProxyServer {
       let body: Uint8Array = new Uint8Array(res);
       // 直连转发的也可能是 m3u8 播放列表（含根相对 /m3u8/<token>/<seg>.ts），
       // 同样需要绝对化并登记 origin，否则播放器会以 127.0.0.1:9979 为 base 请求分片
-      const isM3u8Body: boolean = ct.indexOf('mpegurl') >= 0 || ct.indexOf('m3u8') >= 0
+      let isM3u8Body: boolean = ct.indexOf('mpegurl') >= 0 || ct.indexOf('m3u8') >= 0
         || (body.length >= 7 && sharedDecoder.decodeToString(body.subarray(0, 32)).indexOf('#EXTM3U') >= 0);
+      // URL 不含 .m3u8 时上游可能按 Range 返回 206 片段；发现是播放列表后重发一次不带 Range 的完整 GET
+      if (isM3u8Body && r.responseCode === 206) {
+        try { if (client !== null) client.destroy(); } catch (_eD) {}
+        client = null;
+        const headerNoRange: Record<string, string> = {};
+        for (const hk of Object.keys(header)) {
+          if (hk.toLowerCase() !== 'range') headerNoRange[hk] = header[hk];
+        }
+        client = http.createHttp();
+        const fullResp: http.HttpResponse = await client.request(targetUrl, {
+          method: http.RequestMethod.GET,
+          header: headerNoRange,
+          expectDataType: http.HttpDataType.ARRAY_BUFFER,
+          usingCache: false,
+          connectTimeout: 20000,
+          readTimeout: 45000
+        });
+        if (fullResp.responseCode < 200 || fullResp.responseCode >= 300) {
+          await this.sendText(conn, httpHeader(502, 'text/plain', 2, '', '') + 'SEG');
+          return;
+        }
+        r = fullResp;
+        ct = String(r.header['content-type'] ?? r.header['Content-Type'] ?? 'video/mp4');
+        if (ctHint.length > 0) ct = ctHint;
+        cr = String(r.header['content-range'] ?? r.header['Content-Range'] ?? '');
+        status = r.responseCode === 200 ? 200 : r.responseCode;
+        body = new Uint8Array(r.result as ArrayBuffer);
+        isM3u8Body = ct.indexOf('mpegurl') >= 0 || ct.indexOf('m3u8') >= 0
+          || (body.length >= 7 && sharedDecoder.decodeToString(body.subarray(0, 32)).indexOf('#EXTM3U') >= 0);
+      }
       if (isM3u8Body) {
         const m3u8Text: string = sharedDecoder.decodeToString(body);
         const origin: string = originOf(targetUrl);

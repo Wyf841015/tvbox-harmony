@@ -31,6 +31,8 @@ class CatVodNodeRuntime {
   private configCache: string | null = null;
   private credsSynced: boolean = false;
   private syncing: Promise<void> | null = null;
+  /** 当前已启动 Node 使用的 .js.md5 地址；用于检测猫源线路 A→B 切换 */
+  private activeMd5Url: string = '';
 
   isCatVodApi(api: string): boolean {
     return api.startsWith(this.base + '/spider/');
@@ -59,11 +61,18 @@ class CatVodNodeRuntime {
     this.started = false;
     this.configCache = null;
     this.credsSynced = false;
+    this.activeMd5Url = '';
     AppStorage.setOrCreate<number>('runtime_version', Date.now());
   }
 
   async ensure(md5Url: string): Promise<string> {
-    if (this.started) { return this.base; }
+    if (this.started) {
+      if (this.activeMd5Url === md5Url) return this.base;
+      // 猫源线路 A→B：旧 Node 仍加载 A 的配置，必须停掉后按新地址重新启动
+      hilog.info(DOMAIN, 'CatVodNode', 'md5Url changed, restart node: %{public}s -> %{public}s',
+        this.activeMd5Url, md5Url);
+      await this.stop();
+    }
     if (this.starting !== null) { return await this.starting; }
     this.starting = this.doStart(md5Url);
     try {
@@ -119,6 +128,7 @@ class CatVodNodeRuntime {
       if (err.length > 0) { throw new Error('CatVod Node 启动失败: ' + err); }
     }
     this.started = true;
+    this.activeMd5Url = md5Url;
     await this.waitHealth();
     // Node/V8 会安装全局 SIGSEGV handler，破坏 JVM 的信号处理链；
     // 待 Node 完全就绪后恢复 JVM 启动时保存的 handler。

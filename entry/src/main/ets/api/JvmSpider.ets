@@ -58,27 +58,41 @@ const jarTasks: Map<string, Promise<string>> = new Map();
 class ConvertSemaphore {
   private limit: number = 1;
   private active: number = 0;
-  private waiters: Array<() => void> = [];
+  private waiters: Array<(ok: boolean) => void> = [];
 
   constructor(limit: number) {
     this.limit = limit;
   }
 
-  async acquire(): Promise<void> {
+  async acquire(timeoutMs: number = 0): Promise<boolean> {
     if (this.active < this.limit) {
       this.active++;
-      return;
+      return true;
     }
-    await new Promise<void>((resolve): void => {
-      this.waiters.push((): void => { resolve(); });
+    return await new Promise<boolean>((resolve): void => {
+      let settled: boolean = false;
+      const grant: (ok: boolean) => void = (_ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        resolve(true);
+      };
+      this.waiters.push(grant);
+      if (timeoutMs > 0) {
+        setTimeout((): void => {
+          if (settled) return;
+          settled = true;
+          const idx: number = this.waiters.indexOf(grant);
+          if (idx >= 0) this.waiters.splice(idx, 1);
+          resolve(false);
+        }, timeoutMs);
+      }
     });
-    // release() 直接把名额转交给等待者，active 保持不变，避免微任务间隙被新调用插队超限
   }
 
   release(): void {
-    const next: (() => void) | undefined = this.waiters.shift();
+    const next: ((ok: boolean) => void) | undefined = this.waiters.shift();
     if (next !== undefined) {
-      next();
+      next(true);
     } else if (this.active > 0) {
       this.active--;
     }
@@ -95,14 +109,23 @@ const warmTasks: Map<string, Promise<string>> = new Map();
 
 /** dex2jar 包装：记录耗时 + 180s 硬超时，避免 Zero VM 首次转换时界面永久卡住 */
 async function convertWithWatchdog(key: string, input: string, output: string): Promise<string> {
-  await convertSemaphore.acquire();
+  const acquired: boolean = await convertSemaphore.acquire(60000);
+  if (!acquired) {
+    return '{"ok":false,"error":"dex2jar busy: previous conversion still running"}';
+  }
   let timer: number = -1;
   const t0: number = Date.now();
+  let slotReleased: boolean = false;
+  const releaseSlot = (): void => {
+    if (slotReleased) return;
+    slotReleased = true;
+    convertSemaphore.release();
+  };
+  let timedOut: boolean = false;
+  const cleanupOutput = (): void => {
+    try { fileIo.unlinkSync(output); } catch (_e) {}
+  };
   try {
-    let timedOut: boolean = false;
-    const cleanupOutput = (): void => {
-      try { fileIo.unlinkSync(output); } catch (_e) {}
-    };
     const timeout: Promise<string> = new Promise<string>((resolve): void => {
       timer = setTimeout((): void => {
         timedOut = true;
@@ -122,14 +145,17 @@ async function convertWithWatchdog(key: string, input: string, output: string): 
     } else {
       nativeConv = jvm.convertAsync(input, output);
     }
-    // 超时后 native 转换可能仍在后台写 output：等它真正结束后再清掉残留 .tmp，
-    // 避免旧实现 5 秒后删除时正好撞上 native 写入，留下半成品被误判为已转换。
-    nativeConv.then((): void => {
+    // 信号量名额和临时文件都等 native 真正结束再处理；超时返回后绝不提前放行下一次转换
+    const guardedConv: Promise<string> = nativeConv.then((res: string): string => {
       if (timedOut) cleanupOutput();
-    }, (): void => {
+      releaseSlot();
+      return res;
+    }, (err: Object): string => {
       if (timedOut) cleanupOutput();
+      releaseSlot();
+      return '{"ok":false,"error":"dex2jar native rejected"}';
     });
-    const r: string = await Promise.race<string>([nativeConv, timeout]);
+    const r: string = await Promise.race<string>([guardedConv, timeout]);
     console.info('[JvmSpider] dex2jar key=' + key + ' ms=' + (Date.now() - t0) +
       ' r=' + r.substring(0, 120));
     // 修复 dex2jar FailureRecover 偶发的 class 常量池 UTF8 错位（如 ctyl.jar 的 js/ۢۦۣۦ）
@@ -142,9 +168,11 @@ async function convertWithWatchdog(key: string, input: string, output: string): 
       } catch (_e) {}
     }
     return r;
+  } catch (e) {
+    releaseSlot();
+    throw e as Error;
   } finally {
     if (timer >= 0) clearTimeout(timer);
-    convertSemaphore.release();
   }
 }
 
@@ -233,15 +261,8 @@ export function clearJvmCaches(keepWarmed: boolean = false): void {
     // 配置切换（drain + 持锁后调用）：释放 JVM 侧旧 spider 实例与 jar ClassLoader，
     // 避免多次换配置后 Java 堆里长期积累旧类/旧 ext 字符串/未关闭的 URLClassLoader。
     try { jvm.resetSpiderCaches(); } catch (_eJvmReset) {}
-    // guardWarmed 按 jarPath（含 URL 指纹）键控，同 jar 跨配置复用，
-    // 避免每次切配置重复 15~30s guardWarmup；仅清理已不存在的 jarPath。
-    for (const p of Array.from(guardWarmed)) {
-      try {
-        if (!fileIo.accessSync(p)) guardWarmed.delete(p);
-      } catch (_e) {
-        guardWarmed.delete(p);
-      }
-    }
+    // resetSpiderCaches 同时清掉了 Java 侧 GUARD_WARMED，JS 侧也必须清，否则会跳过重新预热直接走 JIT
+    guardWarmed.clear();
   } else {
     guardWarmed.clear();
   }
@@ -437,7 +458,7 @@ export class JvmSpider extends Spider {
       // 2) dex2jar 转换：Dex2jar.from(File) 可直接吃含 classes.dex 的 jar（不必先解压）
       // 写 .tmp 成功后再 rename —— 失败/OOM 留半成品 jar 会被当「已转换」永久坏掉
       SourceStage.set(this.siteKey, 'Go 原生转换 jar…');
-      const tmpJar: string = outJar + '.tmp';
+      const tmpJar: string = outJar + '.tmp.' + String(Date.now()) + String(Math.floor(Math.random() * 100000));
       try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
       const r: string = await convertWithWatchdog(key, zipPath, tmpJar);
       if (r.indexOf('"ok":true') >= 0) {
@@ -446,7 +467,10 @@ export class JvmSpider extends Spider {
         return outJar;
       }
       console.error('[JvmSpider] convert failed: ' + r);
-      try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
+      // 超时/busy 时 native 可能仍在写各自唯一 tmp；cleanup 由 convertWithWatchdog 等待 native 结束后负责
+      if (r.indexOf('dex2jar timeout') < 0 && r.indexOf('dex2jar busy') < 0) {
+        try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
+      }
       return '';
     } catch (e) {
       console.error('[JvmSpider] convertJar exception: ' + formatError(e as Object));
@@ -545,7 +569,7 @@ export class JvmSpider extends Spider {
       fileIo.accessSync(dexPath);
       // 3) dex2jar → class jar（.tmp → rename 原子落盘）
       SourceStage.set(this.siteKey, 'Go 原生转换 jar…');
-      const tmpJar: string = outJar + '.tmp';
+      const tmpJar: string = outJar + '.tmp.' + String(Date.now()) + String(Math.floor(Math.random() * 100000));
       try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
       const r: string = await convertWithWatchdog(key, dexPath, tmpJar);
       if (r.indexOf('"ok":true') >= 0) {
@@ -554,7 +578,9 @@ export class JvmSpider extends Spider {
         return outJar;
       }
       console.error('[JvmSpider] guard convert failed: ' + r);
-      try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
+      if (r.indexOf('dex2jar timeout') < 0 && r.indexOf('dex2jar busy') < 0) {
+        try { fileIo.unlinkSync(tmpJar); } catch (_e) {}
+      }
       return '';
     } catch (e) {
       console.error('[JvmSpider] convertGuardJar exception: ' + formatError(e as Object));
@@ -678,33 +704,37 @@ export class JvmSpider extends Spider {
           // 现在换配置调用 clearJvmCaches(true) 保留仍存在的 jar 预热标记；
           // 对未预热的新 jar，仍允许在 Node 活跃时执行 JVM 侧 warmup。
           const nodeBusy: boolean = getCatVodNodeRuntime().isStarted();
-          // 【B1】先查 warmTasks 并 await，再置 warmed 标记：
-          // 旧实现先 guardWarmed.add() 再查 warmTasks，并发源 B 看到 warmed=true 会直接跳过等待。
-          let wt: Promise<string> | undefined = warmTasks.get(this.jarPath);
-          if (wt === undefined) {
-            hilog.info(0x0001, 'YSC', 'JvmSpider guardWarmup jar=%{public}s nodeBusy=%{public}s',
-              this.jarPath, String(nodeBusy));
-            guardWarmed.add(this.jarPath);
-            // 【P1-2】single-flight：并发源共享同一个预热 Promise。
-            const warmP: Promise<string> = jvm.guardWarmupAsync(this.jarPath, interpMode() ? '30000' : '15000')
-              .then((warm: string): string => {
-                warmTasks.delete(this.jarPath);
-                // 预热失败要允许下次重试，别永久钉死在 warmed 集合里
-                if (warm !== 'ready' && warm !== 'cached') guardWarmed.delete(this.jarPath);
-                return warm;
-              }, (): string => {
-                warmTasks.delete(this.jarPath);
+          // 【B1/P2-13】只有预热成功/明确无 guard 结构才记 warmed；并发调用共享同一个 warm Promise
+          if (!guardWarmed.has(this.jarPath)) {
+            let wt: Promise<string> | undefined = warmTasks.get(this.jarPath);
+            if (wt === undefined) {
+              hilog.info(0x0001, 'YSC', 'JvmSpider guardWarmup jar=%{public}s nodeBusy=%{public}s',
+                this.jarPath, String(nodeBusy));
+              const warmP: Promise<string> = jvm.guardWarmupAsync(this.jarPath, interpMode() ? '30000' : '15000')
+                .then((warm: string): string => {
+                  warmTasks.delete(this.jarPath);
+                  return warm;
+                }, (): string => {
+                  warmTasks.delete(this.jarPath);
+                  return '';
+                });
+              wt = warmP;
+              warmTasks.set(this.jarPath, warmP);
+            }
+            try {
+              const warmResult: string = await (wt as Promise<string>);
+              if (warmResult === 'ready' || warmResult === 'cached'
+                || warmResult === 'no-c0f' || warmResult === 'no-inst') {
+                guardWarmed.add(this.jarPath);
+              } else {
                 guardWarmed.delete(this.jarPath);
-                return '';
-              });
-            wt = warmP;
-            warmTasks.set(this.jarPath, warmP);
-          }
-          const waitWarm: Promise<string> = wt as Promise<string>;
-          try {
-            await waitWarm;
-          } catch (_e) {
-            guardWarmed.delete(this.jarPath);
+                console.error('[JvmSpider] guardWarmup 未就绪: ' + warmResult);
+                throw new Error('JVM guard 预热失败: ' + warmResult);
+              }
+            } catch (e) {
+              guardWarmed.delete(this.jarPath);
+              throw e as Error;
+            }
           }
           SourceStage.set(this.siteKey, '加载+测试…');
           r = await this.jvmCall(jvm.callJarAsync(this.jarPath, this.guardClass, method, ext, arg1, arg2, arg3), method);

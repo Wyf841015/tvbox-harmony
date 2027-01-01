@@ -332,11 +332,21 @@ struct PanLoginPage {
       return;
     }
     const cred: PanCredential = await PanConfig.get('pan139');
-    cred.cookie = cookie;
-    cred.token = auth;
-    cred.extra = JSON.stringify({
-      'skey': skey, 'authToken': authToken, 'account': account, 'aK': aK
-    });
+    // 抓取不到字段时保留旧值，避免网页只给 Cookie 时把上次手动保存的 Authorization/extra 覆盖为空
+    if (cookie.length > 0) cred.cookie = cookie;
+    if (auth.length > 0) cred.token = auth;
+    const nextExtra: Record<string, Object> = {};
+    if (cred.extra.length > 0) {
+      try {
+        const oldExtra: Record<string, Object> = JSON.parse(cred.extra) as Record<string, Object>;
+        for (const key of Object.keys(oldExtra)) nextExtra[key] = oldExtra[key];
+      } catch (_eOld) {}
+    }
+    if (skey.length > 0) nextExtra['skey'] = skey;
+    if (authToken.length > 0) nextExtra['authToken'] = authToken;
+    if (account.length > 0) nextExtra['account'] = account;
+    if (aK.length > 0) nextExtra['aK'] = aK;
+    cred.extra = JSON.stringify(nextExtra);
     cred.ua = this.meta().ua;
     if (!(await PanConfig.set(cred))) {
       this.toast('移动云盘凭证保存失败（存储写入失败）');
