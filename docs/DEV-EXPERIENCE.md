@@ -326,9 +326,29 @@ EOF
   - `hvigor/hvigor-config.json5`：`"properties": { "ohos.pack.compressLevel": "ultimate" }`（fast=1 / standard=5 / ultimate=9，需 API≥12）；
   - 构建命令加 `-p buildMode=release`：去掉 sourceMaps、`ets/modules.abc` 9.32→5.39 MiB，并启用 `obfuscation-rules.txt` 混淆。
 - **结果**：signed **135,767,684 B（129.5 MiB）**、unsigned 135,309,300 B（129.0 MiB），较优化前 -52.8%；66 个 `.so` 变 deflate（`libnode.so` 85.45 MB→30.63 MB，`jre/lib/modules` 39.10→17.4 MB，`libmpv.so` 33.85→15.5 MB，`libjvm.so` 17.86→5.5 MB）；`ets/modules.abc`、`lmw-classes.jar`、`python312.zip`、resources 下多数 jar 仍 STORED。安装 `hdc install -r` 约 9.5 s。
-- **仍可压空间（未做）**：`python312.zip` 内层 1254 条全 STORED，重压约省 7.8 MB；`lmw-classes.jar` 11.40 MB 外层 STORED，重压约省 1.1~1.4 MB；`ets/modules.abc` 与 `kotlin-stdlib.jar`/`rhino` 等少量 jar 仍 STORED。合计再省约 9~10 MB（129.5→约 120 MiB）。
+- **仍可压空间（未做，实测）**：`python312.zip` 内层 1254 条全 STORED，deflate 重压约省 7.33 MB；`lmw-classes.jar` 虽外层 STORED，但内层 8150 条已全部 deflate（raw 22.40→comp 10.02 MiB），再压收益≈0；`ets/modules.abc` 与 `kotlin-stdlib.jar`/`rhino` 等少量 jar 仍 STORED（合计再省约 1~2 MB）。也就是 HAP 仍可再压约 7~9 MB（129.5→约 122 MiB），空间基本只剩 `python312.zip`。
 - **Release 混淆坑（务必同步维护 `entry/obfuscation-rules.txt`）**：本次首次在真机验证 release 构建，暴露三类问题（与压缩无关）：
   1. **NAPI 导出名漏 keep**：`obfuscation-rules.txt` 的 `-keep-global-name`/`-keep-property-name` 名单是手写的，新加的 native 导出未补 → release 下调用变成 `TypeError: n88/c415 is not callable`。本次补齐 `libmem_napi.so`（`getSysMem`/`readProcMeminfo`，MemoryGuard 曾整体失效）、`jvm_napi.cpp` 8 个新导出（`dumpThreadsAsync`/`fixJarUtf8`/`jvmStats`/`npeProbeAsync`/`resetSpiderCaches`/`signalBridgeStats`/`trimJvmCaches`/`utf8ProbeAsync`）、`torrent_napi.cpp` 全部 20 个导出（磁力功能曾全挂）。**新增 native 导出时必须同步两个 keep 列表**，可用「扫描 `entry/src/main/cpp/*.{c,cpp}` 中 descriptor 的 `{"name",` 与 rules 求差集」的方式自查。
   2. **持久化 JSON 字段被混淆**：`RichMediaMeta` 磁盘缓存（`rich_meta_cache_*`，`JSON.stringify(meta)` 落盘、`JSON.parse as RichMediaMeta` 读回）字段名被混淆后与旧版本（debug 或不同 release 映射）缓存键不一致，旧缓存读回全是 `undefined`，详情页 `metaHeroPoster` → `for (const p of meta.posters)` 抛 `TypeError: Cannot read property Symbol(Symbol.iterator) of undefined` 导致 `PROCESS_KILL JS_ERROR`。修复：把 `RichMediaMeta`/`RichCast`/`RichCompany`/`RichSimilar`/`RichParental` 的字段全部加入 `-keep-property-name`（同时保证跨版本缓存兼容），并在 `loadDiskCache` 校验 `title`/`posters`/`genres` 类型，异常缓存直接丢弃。
   3. **`verify_hap.py` 签名校验**：新版签名是中央目录前的 `<hap sign block>` 签名块而非 `META-INF/*.cer|p7b|sf` 条目，已改为检测签名块标记（官方 `hap-sign-tool.jar verify-app` 校验 success）。
 - **真机验证（release + 压缩）**：安装启动正常；MemoryGuard 读到内存（`当前可用 2199 MB / 总计 11592 MB`）；猫源 Node 同进程启动（`node.log` pid 与应用一致、正常处理 `Route POST` 请求、首页「豆瓣|首页」推荐/热门电影加载成功）；详情页可进入不崩；JVM 线程转储正常。另注意：如遇 `JVM 调用排队超时(6s)` 伴随线程栈停在 okhttp 读响应头，属源站/网络慢并非 release 问题。
+
+---
+
+## 17. 详情页点击播放立即跳转、解析后置到播放页
+
+- **问题**：部分源 `playerContent` 解析慢（JVM 调用排队/网盘令牌/解析接口，可达数秒~22s）。旧 `DetailPage.goPlayer` 在跳转前 `await resolvePlaybackEntry(...)`，期间详情页无任何变化，用户以为没点中而重复点击，造成重复 push / 重复拉起播放器。
+- **方案**：详情页不再阻塞解析，点击后立即进入播放页，解析与加载状态由播放页承担；详情页仅同步处理「确定不需要网络解析」的分支。
+  - `DetailPage.goPlayer` 删除 `resolvePlaybackEntry`（及 `ResolvedPlaybackEntry`）：原始 `ep.url` 本身是磁力（`magnet:?` / `copy://magnet:?`）仍走 `prepareForPlayback` 进度（元数据冷启动要 1~2 分钟，需可取消进度，保留在详情页等待）；其余直接按 `resolvePlayerEngine(ep.url)` 路由后立即跳转。
+  - `MpvPlayerPage` / `IJKPlayerPage` / `PlayerPage` 原本就支持 `resolved=false` 时页内解析：跳转时统一传 `resolved: false` + 原始 `ep.url`。`PlayerPage` 传 `directUrl: ''` 由其 `loadPlayUrl` 解析；`MpvPlayerPage` 在 `resolved !== true` 时调用 `getPlayContentWithPrefetch` 并显示缓冲浮层。
+  - **IJK 特别注意**：`IJKPlayerPage.resolveIjkSourceUrl` 原逻辑 `needSourceParse && !isDirect` 会跳过 http(s) 原始地址的源解析，但详情页的 `ep.url` 即使形如 http 也可能是仍需 `playerContent` 换直链的落地页。新增 `forceSourceParse` 启动参数（`IjkLaunchHelper.IjkLaunchParams` → `IjkPlayerParams`），详情页入口传 `true`，保证与旧版「详情页先解析」一致；其它入口（历史续播等）默认 `false` 不受影响。
+  - **预取与去重**：跳转前调用 `SourceViewModel.prefetchPlayContent(sourceKey, flag, url)`，播放页 `getPlayContentWithPrefetch` 复用同一个 pending Promise，解析与页面跳转并行且只请求一次源。手机端 mpv 走应用内路由（同 JS 运行时）可复用预取；平板/2in1 的 `:mpv` 独立进程取不到本进程静态预取，因此 `DetailPage` 用 `useInAppMpvRoute()` 判断，仅手机端预取，避免独立进程场景双倍请求源站。
+  - **防重复点击**：`DetailPage` 用 `playerLaunching`（原 `mpvLaunching`）统一覆盖 mpv / ijk / 系统 / 听书分支：点击即占位、1.5s 自动释放、跳转失败立即释放、返回详情页 `onPageShow` 复位。
+  - **磁力兜底**：源解析返回的磁力不再在详情页预判；`MpvPlayerPage` 解析结果若是 `magnet:?` 改为交给 `openMedia` 的内置磁力引擎边下边播（原先是只弹复制框）。
+  - **友好提示**：解析阶段 mpv/ijk 缓冲浮层文案显示「正在解析播放地址…」（新增 `@Local parsingSource`），解析完成/失败即恢复「缓存中…」；系统播放器 `PlayerPage` 加载浮层在 `loading` 且未进入 bufferingHint 时显示「正在加载…」。
+- **真机验证（设备 4DT0224C18033421，release+压缩包 135,767,276 B）**：
+  - 详情页（花卷|4K《无名之辈：意义非凡》）点「播放」：1s 内已进入 mpv 播放页并显示「正在解析播放地址…」+「正在启动 mpv…」，~8s 后正常起播（00:10 / 2:12:21）；返回详情页点「继续播放」再次点击同样立即跳转并续播（00:44），确认 `playerLaunching` 已复位；
+  - 默认内核切 `ijk 内核` 重复上述操作：进入 ijk 页显示「缓存中…」，~9s 后正常播放（00:57 / 2:12:38），确认 `forceSourceParse` 下 http 落地页仍会调用源解析；
+  - 默认内核切 `系统内核` 重复：1.2s 进入系统播放页并显示「正在加载…」，随后正常播放（00:11 / 01:46）；验证后已把默认播放器恢复为 `mpv 内核`；
+  - 三个内核全程同一进程（pid 不变），无 JS 崩溃/无重复 push。
+- **已知取舍**：源 `playerContent` 返回磁力但 `ep.url` 非磁力的极端场景，ijk/系统内核由播放页的复制/磁力提示兜底（mpv 已自动走内置磁力引擎）；如后续需要，可在播放页统一接入 `prepareForPlayback` 进度 UI。

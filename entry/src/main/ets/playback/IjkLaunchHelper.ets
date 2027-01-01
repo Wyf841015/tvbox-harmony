@@ -18,6 +18,8 @@ export interface IjkLaunchParams {
   headers?: Record<string, string>;
   /** 上游是否已解析出真实直链与请求头（true 时 ijk 页不再重复走 SourceViewModel） */
   resolved?: boolean;
+  /** 即使 url 形如 http(s) 也强制走源解析（详情页点击即跳转时传入，ep.url 可能是仍需解析的落地页） */
+  forceSourceParse?: boolean;
   resumeMs?: number;
   episodes?: IjkEpisodeParam[];
   epIndex?: number;
@@ -41,6 +43,7 @@ export function openIjkPlayer(uiRouter: Router, params: IjkLaunchParams, replace
   payload['title'] = params.title;
   if (params.headers !== undefined) { payload['headers'] = params.headers; }
   if (params.resolved !== undefined) { payload['resolved'] = params.resolved; }
+  if (params.forceSourceParse !== undefined) { payload['forceSourceParse'] = params.forceSourceParse; }
   if (params.resumeMs !== undefined) { payload['resumeMs'] = params.resumeMs; }
   if (params.episodes !== undefined) { payload['episodes'] = params.episodes; }
   if (params.epIndex !== undefined) { payload['epIndex'] = params.epIndex; }

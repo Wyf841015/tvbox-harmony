@@ -3,7 +3,7 @@
  * 展示视频详情、播放线路、剧集列表
  */
 import { router } from '@kit.ArkUI';
-import { openMpvPlayer } from '../utils/MpvLaunchHelper';
+import { openMpvPlayer, useInAppMpvRoute } from '../utils/MpvLaunchHelper';
 import { VodItemDataSource } from '../components/ListDataSource';
 import { promptAction } from '@kit.ArkUI';
 import { display } from '@kit.ArkUI';
@@ -81,14 +81,6 @@ interface MpvEpisodeParam {
 interface ResolvedDownload {
   url: string;
   headers: Record<string, string>;
-}
-
-/** 播放链路解析结果：命中磁力时自动转交磁力引擎，否则透传直链避免下游重复解析 */
-interface ResolvedPlaybackEntry {
-  magnet: string;
-  url: string;
-  headers: Record<string, string>;
-  resolved: boolean;
 }
 
 /** 预解析后详情页「播放线路」中单个视频文件条目对应的种子任务与文件下标 */
@@ -219,7 +211,7 @@ struct DetailPage {
   private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
   private avoidWin: window.Window | null = null;
-  private mpvLaunching: boolean = false;
+  private playerLaunching: boolean = false;
 
 
   aboutToAppear() {
@@ -240,7 +232,7 @@ struct DetailPage {
   }
 
   async onPageShow(): Promise<void> {
-    this.mpvLaunching = false;
+    this.playerLaunching = false;
     // 从播放器返回时恢复「设置-通用」的全局方向，强制方向只作用于播放页
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -1371,52 +1363,6 @@ struct DetailPage {
     await this.startDownloadChoice(flag, series, false, targetIndex);
   }
 
-  /**
-   * 解析当前剧集的播放链路：
-   * 1. ep.url 本身为磁力，直接命中；
-   * 2. 否则走与下载一致的 SourceViewModel 解析入口，playInfo.url / 规范化结果若为磁力同样命中；
-   * 3. 非磁力则把直链与请求头透传给下游播放器，避免二次解析；
-   * 4. 解析异常不阻断原播放链路，交给播放器展示既有错误提示。
-   */
-  private async resolvePlaybackEntry(flagName: string, epUrl: string): Promise<ResolvedPlaybackEntry> {
-    const raw: string = (epUrl ?? '').trim();
-    const rawMagnet: string = magnetTargetOf(raw);
-    if (rawMagnet.length > 0) {
-      return { magnet: rawMagnet, url: rawMagnet, headers: {}, resolved: true };
-    }
-    try {
-      const playInfo = await SourceViewModel.getPlayContentWithPrefetch(this.sourceKey, flagName, raw);
-      let targetUrl: string = raw;
-      const headers: Record<string, string> = {};
-      const headerMap: Map<string, string> = new Map<string, string>();
-      if (playInfo !== null && playInfo.url.length > 0) { targetUrl = playInfo.url.trim(); }
-      if (playInfo !== null) {
-        playInfo.header.forEach((v: string, k: string): void => {
-          headers[k] = v;
-          headerMap.set(k, v);
-        });
-      }
-      const playMagnet: string = magnetTargetOf(targetUrl);
-      if (playMagnet.length > 0) {
-        return { magnet: playMagnet, url: playMagnet, headers: headers, resolved: true };
-      }
-      if (isUnsafePlaybackUrl(targetUrl)) {
-        const normalized = await resolvePlaybackUrl(targetUrl, headerMap);
-        targetUrl = normalized.url.trim();
-        normalized.headers.forEach((v: string, k: string): void => {
-          headers[k] = v;
-        });
-      }
-      const normalizedMagnet: string = magnetTargetOf(targetUrl);
-      if (normalizedMagnet.length > 0) {
-        return { magnet: normalizedMagnet, url: normalizedMagnet, headers: headers, resolved: true };
-      }
-      return { magnet: '', url: targetUrl, headers: headers, resolved: true };
-    } catch (_e) {
-      return { magnet: '', url: raw, headers: {}, resolved: false };
-    }
-  }
-
   /** 统一拉起磁力本地 Range 流播放器（mpv 或系统 AVPlayer 边下边播） */
   private launchMagnetPlayer(streamUrl: string, taskId: number, epName: string, flagName: string,
     epIndex: number, resumeMs: number): void {
@@ -1571,9 +1517,10 @@ struct DetailPage {
       return;
     }
 
-    // 兜底：混合线路里非直链的磁力条目仍走 prepareForPlayback（默认从第一个视频文件播起）
-    const resolvedEntry: ResolvedPlaybackEntry = await this.resolvePlaybackEntry(flag.name, ep.url);
-    if (resolvedEntry.magnet.length > 0) {
+    // 兜底：选集地址本身即磁力时改走 prepareForPlayback（元数据冷启动可能耗时 1~2 分钟，
+    // 需在详情页展示可取消的解析进度，因此这一条仍在本页等待）
+    const rawMagnet: string = magnetTargetOf((ep.url ?? '').trim());
+    if (rawMagnet.length > 0) {
       if (this.magnetParsing) return;
       this.magnetPreDetail = false;
       this.magnetParsing = true;
@@ -1584,7 +1531,7 @@ struct DetailPage {
       this.magnetParseTotal = 1;
       this.magnetParseHint = '正在连接种子节点并获取元数据…';
       const prepare = await MagnetTaskManager.getInstance().prepareForPlayback(
-        resolvedEntry.magnet,
+        rawMagnet,
         (p: MagnetPrepareProgress): void => {
           this.magnetParseSeconds = p.waitedSec;
           this.magnetParsePeers = p.peers;
@@ -1615,6 +1562,12 @@ struct DetailPage {
       return;
     }
 
+    // 防重复点击：点击后立即占位并跳转，解析期间页面已切走；
+    // 若跳转失败会立刻释放，回到详情页 onPageShow 也会复位，1.5s 后自动兜底释放
+    if (this.playerLaunching) return;
+    this.playerLaunching = true;
+    setTimeout((): void => { this.playerLaunching = false; }, 1500);
+
     const decision = resolvePlayerEngine(ep.url);
     const episodes: MpvEpisodeParam[] = series.map((s: VodSeries): MpvEpisodeParam => ({ name: s.name, url: s.url }));
     // 登记票根失效自动刷新上下文（仅标量，不持有页面实例），供播放器解析失败时重拉详情换新鲜选集
@@ -1623,9 +1576,7 @@ struct DetailPage {
 
     // 听书/音频内容：独立 AVPlayer 播放页（参考 legado 后台音频会话 + 顶部控制窗），不走 mpv/视频页
     if (this.isAudioPlaybackTarget(flag.name, series)) {
-      if (!resolvedEntry.resolved) {
-        SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, series[epIndex].url);
-      }
+      SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, series[epIndex].url);
       router.pushUrl({
         url: 'pages/AudioPlayerPage',
         params: {
@@ -1641,17 +1592,20 @@ struct DetailPage {
           episodes: episodes
         }
       }).catch((e: Object): void => {
+        this.playerLaunching = false;
         promptAction.showToast({ message: '打开听书播放器失败：' + formatError(e) });
       });
       return;
     }
 
+    // 点击即跳播放页、后台解析：解析下放到播放器页（mpv/ijk/系统页均支持 resolved=false 在页内
+    // 解析并显示加载/缓冲浮层，失败可重试），本页先发起预取让解析与页面跳转并行，
+    // 避免解析慢时页面无反馈、用户误以为没点中而重复点击。
     if (decision.engine === ENGINE_MPV) {
-      if (this.mpvLaunching) return;
-      this.mpvLaunching = true;
       promptAction.showToast({ message: '正在启动 mpv…', duration: 1000 });
-      // 详情页已完成播放链路解析时直接透传直链与请求头，避免 mpv 侧重复解析
-      if (!resolvedEntry.resolved) {
+      // 手机端 mpv 走应用内路由（同一 JS 运行时），预取结果可被 mpv 页直接复用；
+      // 平板/2in1 的 :mpv 独立进程取不到本进程预取，交给 mpv 页自行解析，避免重复请求源站
+      if (useInAppMpvRoute()) {
         SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, ep.url);
       }
       try {
@@ -1661,10 +1615,10 @@ struct DetailPage {
           abilityName: 'MpvPlayerAbility',
           parameters: {
             returnToApp: true,
-            url: resolvedEntry.resolved ? resolvedEntry.url : ep.url,
+            url: ep.url,
             title: info.name + ' · ' + ep.name,
-            headers: resolvedEntry.resolved ? resolvedEntry.headers : EMPTY_HEADERS,
-            resolved: resolvedEntry.resolved,
+            headers: EMPTY_HEADERS,
+            resolved: false,
             epIndex: epIndex,
             resumeMs: resumeMs,
             episodes: episodes,
@@ -1677,31 +1631,30 @@ struct DetailPage {
           }
         }).then((ok: boolean): void => {
           if (!ok) {
-            this.mpvLaunching = false;
+            this.playerLaunching = false;
             promptAction.showToast({ message: '启动 mpv 失败，请重试' });
-          } else {
-            setTimeout((): void => { this.mpvLaunching = false; }, 1500);
           }
         }).catch((): void => {
-          this.mpvLaunching = false;
+          this.playerLaunching = false;
           promptAction.showToast({ message: '启动 mpv 失败，请重试' });
         });
       } catch (e) {
-        this.mpvLaunching = false;
+        this.playerLaunching = false;
         promptAction.showToast({ message: '启动 mpv 失败，请重试' });
       }
       return;
     }
     if (decision.engine === ENGINE_IJK) {
       const ijkEpisodes: IjkEpisodeParam[] = episodes.map((s: MpvEpisodeParam): IjkEpisodeParam => ({ name: s.name, url: s.url }));
-      if (!resolvedEntry.resolved) {
-        SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, ep.url);
-      }
+      SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, ep.url);
       openIjkPlayer(this.getUIContext().getRouter(), {
-        url: resolvedEntry.resolved ? resolvedEntry.url : ep.url,
+        url: ep.url,
         title: info.name + ' · ' + ep.name,
-        headers: resolvedEntry.resolved ? resolvedEntry.headers : EMPTY_HEADERS,
-        resolved: resolvedEntry.resolved,
+        headers: EMPTY_HEADERS,
+        resolved: false,
+        // 详情页拿到的 ep.url 即使形如 http 也可能是仍需 playerContent 换直链的落地页，
+        // 这里强制 ijk 页按源解析（与旧版在详情页先解析再透传的行为一致）
+        forceSourceParse: true,
         resumeMs: resumeMs,
         episodes: ijkEpisodes,
         epIndex: epIndex,
@@ -1712,16 +1665,18 @@ struct DetailPage {
         pic: info.pic,
         speed: Number(PreferencesUtil.getSync('default_play_speed', '1')) || 1
       }).then((ok: boolean): void => {
-        if (!ok) { promptAction.showToast({ message: '启动 ijk 失败，请重试' }); }
+        if (!ok) {
+          this.playerLaunching = false;
+          promptAction.showToast({ message: '启动 ijk 失败，请重试' });
+        }
       }).catch((): void => {
+        this.playerLaunching = false;
         promptAction.showToast({ message: '启动 ijk 失败，请重试' });
       });
       return;
     }
 
-    if (!resolvedEntry.resolved) {
-      SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, series[epIndex].url);
-    }
+    SourceViewModel.prefetchPlayContent(this.sourceKey, flag.name, series[epIndex].url);
     router.pushUrl({
       url: 'pages/PlayerPage',
       params: {
@@ -1734,9 +1689,12 @@ struct DetailPage {
         epUrl: series[epIndex].url,
         pic: info.pic,
         resumeMs: resumeMs,
-        directUrl: resolvedEntry.resolved ? resolvedEntry.url : '',
-        directHeaders: resolvedEntry.resolved ? resolvedEntry.headers : EMPTY_HEADERS
+        directUrl: '',
+        directHeaders: EMPTY_HEADERS
       }
+    }).catch((e: Object): void => {
+      this.playerLaunching = false;
+      promptAction.showToast({ message: '打开播放器失败：' + formatError(e) });
     });
   }
 

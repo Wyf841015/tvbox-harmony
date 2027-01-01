@@ -4076,6 +4076,11 @@ struct PlayerPage {
                   .fontSize(14)
                   .fontColor($r('app.color.media_text'))
                   .fontWeight(FontWeight.Medium)
+              } else if (this.loading) {
+                Text('正在加载…')
+                  .fontSize(14)
+                  .fontColor($r('app.color.media_text'))
+                  .fontWeight(FontWeight.Medium)
               }
             }
             .justifyContent(FlexAlign.Center)

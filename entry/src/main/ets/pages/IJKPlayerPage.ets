@@ -93,6 +93,7 @@ interface IjkPlayerParams {
   title?: string;
   headers?: Record<string, string>;
   resolved?: boolean;
+  forceSourceParse?: boolean;
   resumeMs?: number;
   episodes?: IjkEpisode[];
   epIndex?: number;
@@ -273,6 +274,8 @@ struct IJKPlayerPage {
   @Local showSpeedMenu: boolean = false;
   @Local buffering: boolean = false;
   @Local showBufferOverlay: boolean = false;
+  /** 正在页内解析播放地址（resolved=false 进入时）：浮层文案显示解析中而非缓存中 */
+  @Local parsingSource: boolean = false;
   private bufferingSince: number = -1;
   private bufferOverlayTimerId: number = -1;
   @Local bufferingPercent: number = 0;
@@ -672,7 +675,7 @@ struct IJKPlayerPage {
     this.speed = params.speed !== undefined ? params.speed : fallbackSpeed;
     this.playing = true;
     if (this.url.length === 0) { return; }
-    this.prepareAndOpen(this.url, this.headers, params.resolved !== true)
+    this.prepareAndOpen(this.url, this.headers, params.resolved !== true, params.forceSourceParse === true)
       .catch((e: Error): void => { this.showError(e.message); });
   }
 
@@ -693,25 +696,28 @@ struct IJKPlayerPage {
 
   /** 统一源地址解析门：所有播放入口（首播、历史续播、切集、手输 URL）均经此门后再交给 ijk */
   private async prepareAndOpen(
-    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean
+    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean, forceSourceParse: boolean = false
   ): Promise<void> {
     const seq: number = ++this.playRequestSeq;
     this.sourceReady = false;
     this.error = '';
     this.buffering = true;
     this.showBufferOverlay = true;
+    this.parsingSource = needSourceParse;
     const parseStartAt: number = Date.now();
     let resolved: IjkResolvedSource;
     try {
-      resolved = await this.resolveIjkSourceUrl(rawUrl, rawHeaders, needSourceParse);
+      resolved = await this.resolveIjkSourceUrl(rawUrl, rawHeaders, needSourceParse, forceSourceParse);
     } catch (e) {
       if (seq !== this.playRequestSeq || this.disposed) { return; }
+      this.parsingSource = false;
       this.buffering = false;
       this.showBufferOverlay = false;
       this.showError((e as Error).message);
       return;
     }
     if (seq !== this.playRequestSeq || this.disposed) { return; }
+    this.parsingSource = false;
     this.buffering = false;
     this.showBufferOverlay = false;
     if (resolved.copyPayload) {
@@ -741,13 +747,13 @@ struct IJKPlayerPage {
    * 再经统一 resolvePlaybackUrl 规范化网盘令牌与过长伪直链。
    */
   private async resolveIjkSourceUrl(
-    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean
+    rawUrl: string, rawHeaders: Map<string, string>, needSourceParse: boolean, forceSourceParse: boolean = false
   ): Promise<IjkResolvedSource> {
     let targetUrl: string = rawUrl;
     let targetHeaders: Map<string, string> = new Map<string, string>();
     rawHeaders.forEach((v: string, k: string): void => { targetHeaders.set(k, v); });
     const isDirect: boolean = /^https?:\/\//i.test(targetUrl.trim());
-    if (needSourceParse && !isDirect && this.sourceKey.length > 0 && this.flag.length > 0) {
+    if (needSourceParse && (forceSourceParse || !isDirect) && this.sourceKey.length > 0 && this.flag.length > 0) {
       if (this.vodId.length > 0) {
         const epName: string = (this.epIndex >= 0 && this.epIndex < this.episodes.length)
           ? this.episodes[this.epIndex].name : '';
@@ -2826,7 +2832,7 @@ struct IJKPlayerPage {
             && this.url.length > 0 && this.error.length === 0) {
             Column({ space: 10 }) {
               LoadingProgress().width(44).height(44).color($r('app.color.media_text'))
-              Text('缓存中…')
+              Text(this.parsingSource ? '正在解析播放地址…' : '缓存中…')
                 .fontSize(14).fontColor($r('app.color.media_text')).fontWeight(FontWeight.Medium)
             }
             .padding({ left: 28, right: 28, top: 20, bottom: 20 })

@@ -213,6 +213,8 @@ struct MpvPlayerPage {
   @Local showSpeedMenu: boolean = false;
   @Local buffering: boolean = false;
   @Local showBufferOverlay: boolean = false;
+  /** 正在页内解析播放地址（resolved=false 进入时）：浮层文案显示解析中而非缓存中 */
+  @Local parsingSource: boolean = false;
   private bufferingSince: number = -1;
   private bufferOverlayTimerId: number = -1;
   private openStartedAt: number = 0;
@@ -854,6 +856,7 @@ struct MpvPlayerPage {
         }
         this.buffering = true;
         this.showBufferOverlay = true;
+        this.parsingSource = true;
         try {
           const info = await this.withParseTimeout(
             SourceViewModel.getPlayContentWithPrefetch(this.sourceKey, this.flag, this.url));
@@ -873,14 +876,26 @@ struct MpvPlayerPage {
           this.showError('解析播放地址失败：' + (e as Error).message);
           return;
         } finally {
+          this.parsingSource = false;
           this.buffering = false;
           this.showBufferOverlay = false;
         }
       }
       if (seq !== this.playRequestSeq || this.disposed) { return; }
-      // 磁力链/电驴链或规则显式标记的复制内容：AVPlayer/mpv 均无法直接打开，
+      // 源解析返回磁力链：交给 openMedia 走内置磁力引擎边下边播（与详情页旧行为一致，
+      // 元数据解析中退出页面即中止），不再只弹复制框。
+      if (/^magnet:\?/i.test(playUrl.trim())) {
+        hilog.info(0x0001, 'MpvPlayerPage', 'mpv startup: parse=%{public}dms magnet=1', Date.now() - parseStartAt);
+        this.url = playUrl.trim();
+        this.headers = playHeaders;
+        this.loadVideoSkipConfig().catch((): void => {});
+        this.loadDanmaku().catch((): void => {});
+        this.openMedia(this.url, this.headers);
+        return;
+      }
+      // 电驴链或规则显式标记的复制内容：AVPlayer/mpv 均无法直接打开，
       // 明确告知用户并提供一键复制，避免只报「本地文件不存在」或 CONTAINER_ERR。
-      if (copyPayload || /^(magnet:|thunder:|ed2k:)/i.test(playUrl.trim())) {
+      if (copyPayload || /^(thunder:|ed2k:)/i.test(playUrl.trim())) {
         this.showCopyPayloadDialog(playUrl.trim());
         return;
       }
@@ -3710,7 +3725,7 @@ struct MpvPlayerPage {
                 .width(44)
                 .height(44)
                 .color($r('app.color.media_text'))
-              Text('缓存中…')
+              Text(this.parsingSource ? '正在解析播放地址…' : '缓存中…')
                 .fontSize(14)
                 .fontColor($r('app.color.media_text'))
                 .fontWeight(FontWeight.Medium)
