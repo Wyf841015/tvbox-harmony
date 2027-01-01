@@ -70,7 +70,16 @@ public final class FixJarUtf8 {
             try { tmp.delete(); } catch (Throwable ignore) {}
             return "{\"ok\":false,\"error\":\"" + escape(String.valueOf(t)) + "\"}";
         }
-        if (!src.delete() || !tmp.renameTo(src)) {
+        try {
+            try {
+                java.nio.file.Files.move(tmp.toPath(), src.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (Throwable atomicFail) {
+                java.nio.file.Files.move(tmp.toPath(), src.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Throwable moveFail) {
             try { tmp.delete(); } catch (Throwable ignore) {}
             return "{\"ok\":false,\"error\":\"replace jar failed\"}";
         }

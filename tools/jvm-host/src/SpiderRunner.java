@@ -570,7 +570,8 @@ public class SpiderRunner {
             byte[] buf = new byte[8192];
             int n;
             long total = 0;
-            while ((n = is.read(buf)) > 0) {
+            while ((n = is.read(buf)) != -1) {
+                if (n == 0) continue;
                 total += n;
                 if (total > maxBytes) {
                     throw new java.io.IOException("proxy response too large > " + maxBytes + " bytes");
@@ -658,17 +659,21 @@ public class SpiderRunner {
         final String spKey = cacheKey + "|" + spiderClass + "|" + (ext == null ? "" : ext);
             Object spider = getSpider(spKey);
             if (spider == null) {
-                injectInitContext(cl, true);
-                Class<?> c = cl.loadClass(spiderClass);
-                spider = c.getDeclaredConstructor().newInstance();
-                Method init = cachedMethod(c, "init", 2);
-                if (init != null) {
-                    init.setAccessible(true);
-                    init.invoke(spider, android.app.Application.getInstance(), ext == null ? "" : ext);
+                synchronized (SpiderRunner.class) {
+                    spider = getSpider(spKey);
+                    if (spider == null) {
+                        injectInitContext(cl, true);
+                        Class<?> c = cl.loadClass(spiderClass);
+                        spider = c.getDeclaredConstructor().newInstance();
+                        Method init = cachedMethod(c, "init", 2);
+                        if (init != null) {
+                            init.setAccessible(true);
+                            init.invoke(spider, android.app.Application.getInstance(), ext == null ? "" : ext);
+                        }
+                        injectInitContext(cl, true);
+                        putSpiderIfAbsent(spKey, spider);
+                    }
                 }
-                injectInitContext(cl, true);
-                Object prev = putSpiderIfAbsent(spKey, spider);
-                if (prev != null) spider = prev;
             } else {
                 injectInitContext(cl);
             }

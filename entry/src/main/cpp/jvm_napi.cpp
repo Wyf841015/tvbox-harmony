@@ -31,6 +31,7 @@
 #include <string>
 #include <mutex>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
@@ -414,12 +415,34 @@ napi_value napiRet(napi_env env, const std::string &s) {
 // 用钩子同步写进全局 buffer，崩溃后重进 App 也能通过 readVmLog 读到真实原因。
 static std::string g_vmLog;
 static std::string g_vmLogPath;
-static std::mutex g_vmLogMutex;
+static pthread_mutex_t g_vmLogMutex = PTHREAD_MUTEX_INITIALIZER;
+static thread_local volatile sig_atomic_t t_vmLogLocked = 0;
+struct VmLogGuard {
+    bool held;
+    VmLogGuard() {
+        pthread_mutex_lock(&g_vmLogMutex);
+        t_vmLogLocked = 1;
+        held = true;
+    }
+    ~VmLogGuard() {
+        if (held) {
+            t_vmLogLocked = 0;
+            pthread_mutex_unlock(&g_vmLogMutex);
+        }
+    }
+};
+// 若信号处理 siglongjmp 跳过了 vmLogWrite 的析构，由启动失败路径显式补解锁
+static void releaseVmLogAfterLongjmp() {
+    if (t_vmLogLocked) {
+        t_vmLogLocked = 0;
+        pthread_mutex_unlock(&g_vmLogMutex);
+    }
+}
 static FILE *g_vmLogFp = nullptr;
 static std::string g_vmLogOpenPath;
 // 同步落盘一行到 jvm_vfprintf.log（钩子在 JVM fatal 后立即 _exit，必须 fflush 立即写）
 static void vmLogWrite(const char *line) {
-    std::lock_guard<std::mutex> lk(g_vmLogMutex);
+    VmLogGuard lk;
     g_vmLog += line; g_vmLog += "\n";
     if (!g_vmLogPath.empty()) {
         // 复用常驻 FILE*（进程内可能写入很多行），不再每行 fopen/fclose
@@ -447,7 +470,7 @@ static void vmLogWrite(const char *line) {
     if (g_vmLog.size() > 16000) g_vmLog = g_vmLog.substr(g_vmLog.size() - 16000);
 }
 static void vmLogResetPath(const std::string &path) {
-    std::lock_guard<std::mutex> lk(g_vmLogMutex);
+    VmLogGuard lk;
     if (g_vmLogFp != nullptr) { fclose(g_vmLogFp); g_vmLogFp = nullptr; }
     g_vmLogOpenPath.clear();
     g_vmLogPath = path;
@@ -480,6 +503,21 @@ static volatile sig_atomic_t g_inCreate = 0;
 static volatile sig_atomic_t g_createSig = 0;
 static pid_t g_createTid = 0;
 static char g_createFail[192] = {0};
+static volatile sig_atomic_t g_faultPending = 0;
+static volatile unsigned long g_faultPc = 0;
+static volatile unsigned long g_faultLr = 0;
+static volatile unsigned long g_faultSp = 0;
+static volatile unsigned long g_faultAddr = 0;
+
+static void setCreateFailLiteral(const char *msg) {
+    if (msg == nullptr) return;
+    size_t i = 0;
+    while (msg[i] != '\0' && i + 1 < sizeof(g_createFail)) {
+        g_createFail[i] = msg[i];
+        i++;
+    }
+    g_createFail[i] = '\0';
+}
 static const int kGuardSigs[5] = {SIGSEGV, SIGILL, SIGBUS, SIGABRT, SIGFPE};
 // 用实时信号把「非启动线程 fatal」/「create 超时」转发给启动线程，
 // 由启动线程统一 siglongjmp 回收（跨线程 longjmp 是未定义行为）
@@ -508,11 +546,11 @@ static pid_t currentTid() {
 // 非启动线程发生 fatal / create 超时：把原因写进 g_createFail，再给启动线程发信号，
 // 让启动线程在 sigsetjmp 处统一回收；当前线程挂起，绝不 _exit 杀掉整个 App。
 static void forwardFatalToBootThread(const char *reason) {
-    snprintf(g_createFail, sizeof(g_createFail), "%s", reason);
+    setCreateFailLiteral(reason);
     g_createSig = 99;
     pthread_kill(g_createTid, kForwardSig);
-    while (g_inCreate) { pause(); }
-    pthread_exit(nullptr);
+    while (g_inCreate) { sched_yield(); }
+    syscall(SYS_exit, 0);
 }
 
 static bool ensureWatchdogCond() {
@@ -569,20 +607,8 @@ static void stopCreateWatchdog() {
 }
 
 // 信号现场诊断：把 PC/LR/缺页地址与所在 .so+偏移写进错误串，便于真机定位 create 期崩溃。
-static void formatCreateFaultDiag(char *out, size_t n, int sig, siginfo_t *info, void *uctx) {
-    unsigned long pc = 0, lr = 0, sp = 0, fault = 0;
-#if defined(__aarch64__)
-    ucontext_t *uc = reinterpret_cast<ucontext_t *>(uctx);
-    if (uc != nullptr) {
-        pc = reinterpret_cast<unsigned long>(uc->uc_mcontext.pc);
-        sp = reinterpret_cast<unsigned long>(uc->uc_mcontext.sp);
-        lr = reinterpret_cast<unsigned long>(uc->uc_mcontext.regs[30]);
-        fault = reinterpret_cast<unsigned long>(uc->uc_mcontext.fault_address);
-    }
-#else
-    (void)uctx;
-#endif
-    if (fault == 0 && info != nullptr) fault = reinterpret_cast<unsigned long>(info->si_addr);
+static void formatFaultValues(char *out, size_t n, int sig,
+                              unsigned long pc, unsigned long lr, unsigned long sp, unsigned long fault) {
     char pcInfo[192] = "?";
     Dl_info di{};
     if (pc != 0 && dladdr(reinterpret_cast<void *>(pc), &di) != 0 && di.dli_fname != nullptr) {
@@ -604,29 +630,46 @@ static void formatCreateFaultDiag(char *out, size_t n, int sig, siginfo_t *info,
              sig, pcInfo, lrInfo, fault, sp);
 }
 
+static void formatStoredCreateFault() {
+    if (!g_faultPending) return;
+    g_faultPending = 0;
+    formatFaultValues(g_createFail, sizeof(g_createFail), static_cast<int>(g_createSig),
+                      g_faultPc, g_faultLr, g_faultSp, g_faultAddr);
+}
+
+// 信号上下文只做异步安全操作：保存原始 PC/LR/SP/地址，格式化与 dladdr 延后到 longjmp 之后
 static void jvmCreateSigHandler(int sig, siginfo_t *info, void *uctx) {
     if (sig == kForwardSig) {
-        // 启动线程收到转发信号：统一 longjmp 回收；非启动线程忽略
         if (g_inCreate && currentTid() == g_createTid) siglongjmp(g_createJmp, 1);
         return;
     }
     if (g_inCreate && currentTid() == g_createTid) {
         g_createSig = sig;
-        formatCreateFaultDiag(g_createFail, sizeof(g_createFail), sig, info, uctx);
+#if defined(__aarch64__)
+        ucontext_t *uc = reinterpret_cast<ucontext_t *>(uctx);
+        if (uc != nullptr) {
+            g_faultPc = reinterpret_cast<unsigned long>(uc->uc_mcontext.pc);
+            g_faultSp = reinterpret_cast<unsigned long>(uc->uc_mcontext.sp);
+            g_faultLr = reinterpret_cast<unsigned long>(uc->uc_mcontext.regs[30]);
+            g_faultAddr = reinterpret_cast<unsigned long>(uc->uc_mcontext.fault_address);
+        }
+#else
+        (void)uctx;
+#endif
+        if (g_faultAddr == 0 && info != nullptr) g_faultAddr = reinterpret_cast<unsigned long>(info->si_addr);
+        g_faultPending = 1;
+        setCreateFailLiteral("fatal signal during JVM create");
         siglongjmp(g_createJmp, 1);
     }
     if (g_inCreate) {
-        // JVM 内部线程崩溃：转发给启动线程，不在这里 _exit
         forwardFatalToBootThread("fatal signal on non-boot thread during JVM create");
     }
-    // 非启动期崩溃：还原默认处理并重新抛出，保持系统原生行为
     struct sigaction sa{};
     sa.sa_handler = SIG_DFL;
     sigemptyset(&sa.sa_mask);
     sigaction(sig, &sa, nullptr);
     raise(sig);
 }
-
 static void installCreateGuards() {
     if (!g_sigGuardInstalled) {
         stack_t ss{};
@@ -665,12 +708,17 @@ static void installCreateGuards() {
 
 static void uninstallCreateGuards(bool restoreOld) {
     g_inCreate = 0;
+    g_faultPending = 0;
     stopCreateWatchdog();
-    if (restoreOld && g_sigGuardInstalled) {
-        for (int i = 0; i < 5; i++) {
-            sigaction(kGuardSigs[i], &g_oldSigAct[i], nullptr);
+    if (g_sigGuardInstalled) {
+        // 成功时由 HotSpot 接管信号，不恢复旧 handler；但标志必须复位，
+        // 否则同进程第二次 JreStart（Node→TVBox）会跳过创建期守卫安装。
+        if (restoreOld) {
+            for (int i = 0; i < 5; i++) {
+                sigaction(kGuardSigs[i], &g_oldSigAct[i], nullptr);
+            }
+            sigaction(kForwardSig, &g_oldForwardAct, nullptr);
         }
-        sigaction(kForwardSig, &g_oldForwardAct, nullptr);
         g_sigGuardInstalled = false;
     }
 }
@@ -1200,6 +1248,8 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
     const int runtimeState = g_jvmRuntimeState.load(std::memory_order_acquire);
     if (g_jvm.load(std::memory_order_acquire) != nullptr) {
         ret = "{\"ok\":true,\"msg\":\"JVM already started\"}";
+    } else if (runtimeState == JVM_STOPPING) {
+        ret = err("JVM 正在停止中，请稍后重试 restart_required");
     } else if (runtimeState == JVM_LOCKED) {
         ret = err("JVM 启动失败后需要重新打开应用 (jvm_restart_required)");
     } else {
@@ -1424,6 +1474,8 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                 if (sigsetjmp(g_createJmp, 1) == 0) {
                     rc = create(&createdVm, reinterpret_cast<void **>(&createdEnv), &vmArgs);
                 } else {
+                    releaseVmLogAfterLongjmp();
+                    formatStoredCreateFault();
                     vmLogWrite((std::string("[jvm] create aborted, recovered: ") + g_createFail).c_str());
                     rc = JNI_ERR;
                 }
@@ -1468,26 +1520,35 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     g_bootEnv = createdEnv;
                     g_jvmCreatorThread = pthread_self();
                     g_jvmCreatorValid = true;
-                    g_jvmRuntimeState.store(JVM_READY, std::memory_order_release);
-                    g_jvmGate.reopen();
                     // worker 线程 FindClass() 可能找不到主 classpath 里的 SpiderRunner：
-                    // 在启动线程先取一次并保存全局引用，异步调用统一复用。
-                    jclass localRunner = g_env->FindClass("SpiderRunner");
-                    if (localRunner != nullptr) {
+                    // 必须在开放调用闸门/发布 READY 之前用 createdEnv 取全局引用，失败则锁定不发布。
+                    jclass localRunner = createdEnv->FindClass("SpiderRunner");
+                    if (localRunner == nullptr) {
+                        createdEnv->ExceptionClear();
+                        vmLogWrite("[jvm] FindClass(SpiderRunner) failed, lock runtime");
+                        ret = err("JNI_CreateJavaVM succeeded but FindClass(SpiderRunner) failed jvm_restart_required");
+                        g_jvm.store(nullptr, std::memory_order_release);
+                        g_bootEnv = nullptr;
+                        g_jvmCreatorValid = false;
+                        g_jvmRuntimeState.store(JVM_LOCKED, std::memory_order_release);
+                    } else {
                         {
                             std::lock_guard<std::mutex> lk(g_methodCacheMutex);
-                            g_runnerClass = static_cast<jclass>(g_env->NewGlobalRef(localRunner));
+                            g_runnerClass = static_cast<jclass>(createdEnv->NewGlobalRef(localRunner));
                             g_methodCache.clear();
                         }
-                        g_env->DeleteLocalRef(localRunner);
+                        createdEnv->DeleteLocalRef(localRunner);
+                        g_jvmGen.fetch_add(1, std::memory_order_release);
+                        // 运行期崩溃诊断：JVM 起来后挂 SIGABRT 观察者（失败只记日志，不影响启动）
+                        InstallCrashTailObserver(tmpDir + "/jvm_vfprintf.log");
+                        // 同步故障信号桥：让 JIT 的隐式空检查等 SIGSEGV 语义回到 HotSpot 处理
+                        InstallJvmSignalBridge();
+                        // 全部初始化完成后再发布 READY/开放闸门，避免窗口期并发调用看到空 runnerClass/旧代际
+                        g_jvmRuntimeState.store(JVM_READY, std::memory_order_release);
+                        g_jvmGate.reopen();
+                        ret = "{\"ok\":true,\"msg\":\"JVM started\",\"preloadedSo\":" +
+                              std::to_string(preloaded) + ",\"preloadFail\":\"" + preloadFail + "\"}";
                     }
-                    g_jvmGen.fetch_add(1, std::memory_order_release);
-                    // 运行期崩溃诊断：JVM 起来后挂 SIGABRT 观察者（失败只记日志，不影响启动）
-                    InstallCrashTailObserver(tmpDir + "/jvm_vfprintf.log");
-                    // 同步故障信号桥：让 JIT 的隐式空检查等 SIGSEGV 语义回到 HotSpot 处理
-                    InstallJvmSignalBridge();
-                    ret = "{\"ok\":true,\"msg\":\"JVM started\",\"preloadedSo\":" +
-                          std::to_string(preloaded) + ",\"preloadFail\":\"" + preloadFail + "\"}";
                 }
             }
             }
@@ -2258,67 +2319,142 @@ static napi_value ConvertDexToJarNapi(napi_env env, napi_callback_info info) {
     return out;
 }
 
-/** jreStopAsync —— 切到 Node 猫源时销毁 JVM。
+/** jreStopAsync —— 切到 Node 猫源时销毁 JVM（真正异步，DestroyJavaVM 不阻塞 JS 线程）。
  * 生命周期要求：
  *  1) 先 close 调用闸门，拒绝新 JNI 调用进入；
  *  2) 仍有在途调用则 reopen 并返回 false（保持 JVM 存活）；
- *  3) 仅在创建 JVM 的线程上 DetachCurrentThread + DestroyJavaVM；
+ *  3) 当前（创建 JVM 的）线程只做 DetachCurrentThread；DestroyJavaVM 在独立 std::thread
+ *     里通过 AttachCurrentThreadAsDaemon 执行，结果用 tsfn 回传；
  *  4) 正常销毁后可重新创建（Node→TVBox 切换）；fatal 失败则锁定需重启应用。 */
+struct JvmStopJob {
+    JavaVM *vm = nullptr;
+    bool ok = false;
+    napi_deferred deferred = nullptr;
+    napi_threadsafe_function tsfn = nullptr;
+};
+using JvmStopJobPtr = std::shared_ptr<JvmStopJob>;
+
+static void jvmStopTsfnCallJs(napi_env env, napi_value js_callback, void *context, void *data) {
+    (void)js_callback; (void)context;
+    std::unique_ptr<JvmStopJobPtr> holder(static_cast<JvmStopJobPtr *>(data));
+    if (holder == nullptr || *holder == nullptr) return;
+    const JvmStopJobPtr &job = *holder;
+    napi_value out;
+    if (napi_get_boolean(env, job->ok, &out) == napi_ok) {
+        napi_resolve_deferred(env, job->deferred, out);
+    }
+}
+
+static void jvmStopTsfnFinalize(napi_env env, void *context, void *data) {
+    (void)env; (void)data;
+    delete static_cast<JvmStopJobPtr *>(context);
+}
+
 static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     (void)info;
     napi_value promise;
-    napi_deferred deferred;
+    napi_deferred deferred = nullptr;
     if (napi_create_promise(env, &deferred, &promise) != napi_ok) { return nullptr; }
 
-    std::lock_guard<std::mutex> lk(g_jvmStartMutex);
-    JavaVM *vm = g_jvm.load(std::memory_order_acquire);
-    if (vm == nullptr || g_jvmRuntimeState.load(std::memory_order_acquire) != JVM_READY) {
+    JvmStopJobPtr job = std::make_shared<JvmStopJob>();
+    job->deferred = deferred;
+    napi_value resName;
+    napi_create_string_utf8(env, "jvmStop", NAPI_AUTO_LENGTH, &resName);
+    napi_threadsafe_function tsfn = nullptr;
+    if (napi_create_threadsafe_function(env, nullptr, nullptr, resName, 0, 1,
+                                        new JvmStopJobPtr(job), jvmStopTsfnFinalize, nullptr,
+                                        jvmStopTsfnCallJs, &tsfn) != napi_ok || tsfn == nullptr) {
         napi_value out; napi_get_boolean(env, false, &out);
         napi_resolve_deferred(env, deferred, out);
         return promise;
     }
-    if (!g_jvmCreatorValid || !pthread_equal(pthread_self(), g_jvmCreatorThread)) {
-        vmLogWrite("[jvm] jreStop rejected: must be called on JVM creator thread");
-        napi_value out; napi_get_boolean(env, false, &out);
+    job->tsfn = tsfn;
+
+    auto finishEarly = [&](bool value) -> napi_value {
+        napi_value out; napi_get_boolean(env, value, &out);
         napi_resolve_deferred(env, deferred, out);
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
         return promise;
+    };
+
+    JavaVM *vm = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_jvmStartMutex);
+        vm = g_jvm.load(std::memory_order_acquire);
+        if (vm == nullptr || g_jvmRuntimeState.load(std::memory_order_acquire) != JVM_READY) {
+            return finishEarly(false);
+        }
+        if (!g_jvmCreatorValid || !pthread_equal(pthread_self(), g_jvmCreatorThread)) {
+            vmLogWrite("[jvm] jreStop rejected: must be called on JVM creator thread");
+            return finishEarly(false);
+        }
+        g_jvmGate.close();
+        if (!g_jvmGate.idle()) {
+            g_jvmGate.reopen();
+            vmLogWrite("[jvm] jreStop rejected: in-flight JNI ops active");
+            return finishEarly(false);
+        }
+        g_jvmRuntimeState.store(JVM_STOPPING, std::memory_order_release);
+        JNIEnv *jniEnv = getJniEnv();
+        if (jniEnv != nullptr && g_runnerClass != nullptr) {
+            jniEnv->DeleteGlobalRef(g_runnerClass);
+        }
+        g_runnerClass = nullptr;
+        {
+            std::lock_guard<std::mutex> mlk(g_methodCacheMutex);
+            g_methodCache.clear();
+        }
+        g_methodGen = 0;
+        g_bootEnv = nullptr;
+        g_jvm.store(nullptr, std::memory_order_release);
+        g_jvmGen.fetch_add(1, std::memory_order_release);
+        // 销毁前先停用信号桥：DestroyJavaVM 之后 HotSpot 内部状态已失效，绝不能再转发信号
+        DisableJvmSignalBridge();
+        // 当前线程是 JVM 创建线程，必须先 detach；真正的 DestroyJavaVM 交给独立线程
+        const jint detached = vm->DetachCurrentThread();
+        t_jniEnv.env = nullptr;
+        t_jniEnv.owner = nullptr;
+        t_jniEnv.gen = 0;
+        if (detached != JNI_OK) {
+            g_jvmRuntimeState.store(JVM_LOCKED, std::memory_order_release);
+            vmLogWrite("[jvm] DetachCurrentThread failed before destroy");
+            return finishEarly(false);
+        }
+        job->vm = vm;
     }
-    g_jvmGate.close();
-    if (!g_jvmGate.idle()) {
-        g_jvmGate.reopen();
-        vmLogWrite("[jvm] jreStop rejected: in-flight JNI ops active");
-        napi_value out; napi_get_boolean(env, false, &out);
-        napi_resolve_deferred(env, deferred, out);
-        return promise;
+
+    if (job->vm == nullptr) {
+        return finishEarly(false);
     }
-    g_jvmRuntimeState.store(JVM_STOPPING, std::memory_order_release);
-    JNIEnv *jniEnv = getJniEnv();
-    if (jniEnv != nullptr && g_runnerClass != nullptr) {
-        jniEnv->DeleteGlobalRef(g_runnerClass);
-    }
-    g_runnerClass = nullptr;
-    g_methodCache.clear();
-    g_methodGen = 0;
-    g_bootEnv = nullptr;
-    g_jvm.store(nullptr, std::memory_order_release);
-    g_jvmGen.fetch_add(1, std::memory_order_release);
-    // 销毁前先停用信号桥：DestroyJavaVM 之后 HotSpot 内部状态已失效，绝不能再转发信号
-    DisableJvmSignalBridge();
-    const jint detached = vm->DetachCurrentThread();
-    const jint rc = detached == JNI_OK ? vm->DestroyJavaVM() : JNI_ERR;
-    const bool ok = (rc == JNI_OK);
-    if (ok) {
-        g_jvmRuntimeState.store(JVM_FRESH, std::memory_order_release);
-        g_jvmCreatorValid = false;
-    } else {
+    try {
+        std::thread([job]() {
+            bool ok = false;
+            {
+                std::lock_guard<std::mutex> lk(g_jvmStartMutex);
+                if (g_jvmRuntimeState.load(std::memory_order_acquire) == JVM_STOPPING && job->vm != nullptr) {
+                    JNIEnv *wenv = nullptr;
+                    if (job->vm->AttachCurrentThreadAsDaemon(
+                            reinterpret_cast<void **>(&wenv), nullptr) == JNI_OK) {
+                        const jint rc = job->vm->DestroyJavaVM();
+                        ok = (rc == JNI_OK);
+                    }
+                    g_jvmRuntimeState.store(ok ? JVM_FRESH : JVM_LOCKED, std::memory_order_release);
+                    if (ok) g_jvmCreatorValid = false;
+                    vmLogWrite(ok ? "[jvm] destroyed for Node switch" : "[jvm] DestroyJavaVM failed");
+                }
+            }
+            job->ok = ok;
+            JvmStopJobPtr *holder = new JvmStopJobPtr(job);
+            if (napi_call_threadsafe_function(job->tsfn, holder, napi_tsfn_nonblocking) != napi_ok) {
+                delete holder;
+            }
+            napi_release_threadsafe_function(job->tsfn, napi_tsfn_release);
+        }).detach();
+    } catch (...) {
         g_jvmRuntimeState.store(JVM_LOCKED, std::memory_order_release);
+        vmLogWrite("[jvm] start stop worker thread failed");
+        return finishEarly(false);
     }
-    vmLogWrite(ok ? "[jvm] destroyed for Node switch"
-                  : (detached != JNI_OK ? "[jvm] DetachCurrentThread failed before destroy"
-                                        : "[jvm] DestroyJavaVM failed"));
-    napi_value out;
-    napi_get_boolean(env, ok, &out);
-    napi_resolve_deferred(env, deferred, out);
     return promise;
 }
 
