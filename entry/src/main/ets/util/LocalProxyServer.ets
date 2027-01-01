@@ -673,7 +673,10 @@ export class LocalProxyServer {
         const cookie: string = await BiliConfig.get();
         if (cookie.length > 0) header['Cookie'] = cookie;
       }
-      if (reqRange.length > 0) header['Range'] = reqRange;
+      const isM3u8Target: boolean = targetUrl.toLowerCase().indexOf('.m3u8') >= 0;
+      // m3u8 播放列表必须整份返回：若转发 Range，上游回 206 片段 playlist，
+      // 改写后 Content-Range 仍指向原始长度，播放器会把它当部分响应而只解析出 1 个分片
+      if (reqRange.length > 0 && !isM3u8Target) header['Range'] = reqRange;
       let resp: http.HttpResponse | null = null;
       for (let attempt: number = 0; attempt < 2; attempt++) {
         client = http.createHttp();
@@ -709,7 +712,8 @@ export class LocalProxyServer {
       let ct: string = String(r.header['content-type'] ?? r.header['Content-Type'] ?? 'video/mp4');
       // B站 m4s 返回 application/octet-stream，AVPlayer 认不出容器；用 MPD 里的 mimeType 覆盖
       if (ctHint.length > 0) ct = ctHint;
-      const cr: string = String(r.header['content-range'] ?? r.header['Content-Range'] ?? '');
+      let cr: string = String(r.header['content-range'] ?? r.header['Content-Range'] ?? '');
+      let status: number = r.responseCode === 200 ? 200 : r.responseCode;
       const res: ArrayBuffer = r.result as ArrayBuffer;
       let body: Uint8Array = new Uint8Array(res);
       // 直连转发的也可能是 m3u8 播放列表（含根相对 /m3u8/<token>/<seg>.ts），
@@ -725,12 +729,14 @@ export class LocalProxyServer {
           hilog.warn(DOMAIN, TAG, 'm3u8 rewritten to local proxy origin=%{public}s len=%{public}d', origin, body.length);
         }
         ct = 'application/vnd.apple.mpegurl';
+        status = 200;
+        cr = '';
       }
       hilog.info(DOMAIN, TAG, 'segment %{public}d ct=%{public}s len=%{public}d req=[%{public}s] whole=%{public}s',
-        resp.responseCode, ct, body.length, reqRange, whole ? '1' : '0');
+        status, ct, body.length, reqRange, whole ? '1' : '0');
       const head: string = whole
         ? httpHeader(200, ct, body.length, '', '')
-        : httpHeader(resp.responseCode === 200 ? 200 : resp.responseCode, ct, body.length, '', cr);
+        : httpHeader(status, ct, body.length, '', cr);
       const headBytes: Uint8Array = sharedEncoder.encode(head);
       const buf: Uint8Array = new Uint8Array(headBytes.length + body.length);
       buf.set(headBytes, 0);
