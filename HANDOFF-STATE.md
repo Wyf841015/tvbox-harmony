@@ -57,7 +57,8 @@ cd tvbox-harmony
 source /vol2/1000/DevEco/scripts/env.sh
 
 # 3. 首次必须安装依赖（oh_modules 不入库；Node 的 libnode.so 126MB 超过 GitHub 单文件限制，
-#    ohpm 按 oh-package-lock.json5 从内置镜像重新拉取；postInstall 给 node-runtime 补 phone 声明）
+#    ohpm 按 oh-package-lock.json5 从内置镜像重新拉取；postInstall 给 node-runtime 补 phone 声明，
+#    并把 libnode.so 替换为方案 A 裁剪版 85.5MB，见 scripts/fetch-node-runtime.js）
 ohpm install --all
 
 # 4. 编译（signingConfig 已配置在 build-profile，直接产出 signed HAP）
@@ -87,7 +88,7 @@ JVM 运行时资产已随仓库提交（之前被 .gitignore 排除，会导致�
 
 | 打包内容 | 仓库位置 / 获取方式 | 是否入库 | 来源与重建方式 |
 |---|---|---|---|
-| Node.js 运行时（`libnode.so`、`libc++_shared.so`） | ohpm `@fellow99/node-runtime 24.2.0` → `oh_modules` → HAP `libs/` | ❌ 不入库（`libnode.so` 126MB 超 GitHub 单文件限制） | `oh-package-lock.json5` 锁定；`ohpm install --all` 自动拉取；`postInstall` 运行 `scripts/patch-node-device-types.js` 补 phone 声明 |
+| Node.js 运行时（`libnode.so`、`libc++_shared.so`） | ohpm `@fellow99/node-runtime 24.2.0` → `oh_modules` → HAP `libs/` | ❌ 不入库（`libnode.so` 126MB 超 GitHub 单文件限制） | `oh-package-lock.json5` 锁定；`ohpm install --all` 自动拉取；`postInstall` 依次运行 `scripts/patch-node-device-types.js`（补 phone 声明）与 `scripts/fetch-node-runtime.js`（从 fork Release `v24.2.0-ohos-arm64` 下载并校验 SHA256 后替换为方案 A 裁剪版 `libnode.so`，85,453,440 B；失败保留原包）。重建方式见 `docs/DEV-EXPERIENCE.md §15` |
 | mpv 播放器（`libmpv.so`、`libmpv_wrapper.so` 等） | ohpm `@mpv-ohos/mpv-arkts 1.0.0` | ❌ 不入库（随 ohpm 依赖） | `entry/oh-package-lock.json5` 锁定；`ohpm install --all` 拉取 |
 | JVM 运行时（OpenJDK17 aarch64/musl 精简 T2b：仅 11 模块，`libjvm.so`、`lib/modules` 40.99MB） | `entry/libs/arm64-v8a/jre/`（62MB） | ✅ 已入库 | `tools/jvm-host/README.md`：ohos JDK17 zip 下载地址 + SHA256；解压后按「精简 JRE（T2b）」流程裁剪（解包类树 → `RecreateImage` strings-only 重建 `lib/modules` → 删 `bin/`、GUI/调试原生库与无关 `legal/` → `jvm-options.txt` 加 `-Djdk.system.module.finder.disableFastPath=true`） |
 | JVM host（`SpiderRunner.class`、`jvm-host/lib/*.jar`、amns shim） | `entry/src/main/resources/resfile/jvm-host/`（17MB） | ✅ 已入库 | 源码 `tools/jvm-host/src*`；`bash tools/jvm-host/build-host.sh`（默认 JDK17 `/usr/lib/jvm/java-17-openjdk-amd64`，可用 `JH=` 覆盖）；Java dex2jar 2.4 已打补丁，补丁脚本 `tools/jvm-host/dex2jar-patch/apply.sh` |
@@ -245,7 +246,7 @@ node /home/admin/.hermes/skills/project-handoff-documentation/scripts/fail-close
 
 ## 7. 已知坑（接手先看）
 
-1. **首次编译前先 `ohpm install --all`**：`oh_modules` 不入库（`libnode.so` 126MB 超 GitHub 单文件限制）；不跑会缺依赖。PostInstall 会自动补 phone 设备声明。
+1. **首次编译前先 `ohpm install --all`**：`oh_modules` 不入库（`libnode.so` 126MB 超 GitHub 单文件限制）；不跑会缺依赖。PostInstall 会自动补 phone 设备声明，并下载替换为方案 A 裁剪版 `libnode.so`（85.5MB，SHA256 校验；下载失败保留原包，可手动 `node scripts/fetch-node-runtime.js` 重试）。
 2. **设备当前未连接**：`hdc list targets` 为 `[Empty]`；无线调试端口每次重连都变，需向用户确认。
 3. **设备上装的是最新包，但未验收**：`...-loading-jit.hap` 已安装，随后 hdc 断开；不要假设已通过真机。
 4. **JIT 一次性迁移旗标**：`jvm_jit_retry_v2 = 1` 一旦写入，同版本不会再重试 JIT。若用户仍报 `JVM · 解释`，先看 hilog 中 `[JvmBoot] 重试 JIT` 和 `JIT 启动成功/失败`，不要反复装同一包指望变化。

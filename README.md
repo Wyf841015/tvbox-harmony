@@ -129,7 +129,7 @@
 ### 7. 猫源 Node 整包运行时（`.js.md5`）
 
 - 订阅地址以 `.js.md5` 结尾时走 `CatVodNodeRuntime` / `CatVodNodeSpider`，不进 TVBox JSON / JS / jar 链路；`.md5` 为 32 位十六进制校验值，真正的服务端是同目录 `index.js`（Node bundle）；
-- 内嵌 Node.js 运行时（`@fellow99/node-runtime` 的 `libnode.so`，随包按需启动），通过自编译 NAPI + fetch 垫片把 Node 源接入首页/分类/详情/搜索/播放；
+- 内嵌 Node.js 运行时（`@fellow99/node-runtime` 的 `libnode.so`，随包按需启动；构建时自动替换为方案 A 裁剪版，126.8MB → 85.5MB，导出 114,601 → 161 个符号），通过自编译 NAPI + fetch 垫片把 Node 源接入首页/分类/详情/搜索/播放；
 - 猫源与 TVBox 源可共存切换：输入猫源/切线路自动停 JVM 切 Node，反向自动启 JVM，切换过程有等待提示；首页按当前配置地址与源类型标注实际运行方式（Node.js / Python / JVM · JIT / JVM · 解释 / JVM · 海阔 / JVM · 海阔(解释)）；
 - 网盘凭证与 B 站 Cookie 从设置统一同步到猫源运行时，配置切换时保持一致；
 - 首次启动与「设置 → 通用」可独立选择「JVM 模式」（JIT / 解释，切换后自动重启）与「Node.js 模式」（JIT / 无 JIT，下次启动猫源生效）；Node 已启用 V8 JIT（去掉 `--jitless`），`NODE_ENV=production` 减少请求日志 I/O，探活改为指数退避；
@@ -241,7 +241,7 @@ ohpm install --all          # 按 oh-package-lock.json5 安装 @fellow99/node-ru
 hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-signed.hap`（约 339MB；未签名版 `entry-default-unsigned.hap` 约 333MB）。
+产物：`entry/build/default/outputs/default/entry-default-signed.hap`（约 297MB；未签名版 `entry-default-unsigned.hap` 约 293MB）。
 已实测干净克隆：`ohpm install --all` 约 8 秒，编译约 5 分钟，输出 `BUILD SUCCESSFUL`。
 
 需要验证构建时可执行：
@@ -261,6 +261,8 @@ bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回�
 > 不要用外部项目的通用构建脚本（硬编码了其他工程的路径）；本工程一律用仓库根目录的 `hvigor` 配置构建。
 
 > `@fellow99/node-runtime` 的 HAR 默认只声明 `tablet / 2in1`；根 `oh-package.json5` 的 `postInstall` 钩子会自动补上 `phone` 声明（`scripts/patch-node-device-types.js`），`ohpm install --all` 后无需手工处理。
+>
+> `postInstall` 还会调用 `scripts/fetch-node-runtime.js`，把 HAR 自带的未裁剪 `libnode.so`（126,809,264 B）替换为方案 A 裁剪版（85,453,440 B，SHA256 `f42d05a3716605447dd7e26a8e00642551a2bac39e42850af3c39dcdf1d3f4ee`），来源为 fork Release `Wyf841015/ohos-node-runtime` 标签 `v24.2.0-ohos-arm64` 的 `libnode-arm64.so`，下载后严格校验大小与 SHA256；已是裁剪版则秒跳过。离线或下载失败时只告警并保留原包（构建仍成功，HAP 大约 41MB），可稍后 `node scripts/fetch-node-runtime.js` 重试，或 `NODE_RUNTIME_LIB=<本地 libnode-arm64.so> node scripts/fetch-node-runtime.js` 离线替换；CI 可加 `--required` 让失败以非零退出。该脚本不改动 `libc++_shared.so`（必须与 HAP 内其它原生库 ABI 一致）。方案 A 的构建方式、ABI 坑与真机验证记录见 `docs/DEV-EXPERIENCE.md §15`。
 
 ### 签名
 
@@ -584,7 +586,7 @@ bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回�
 | javajive（纯 Go dex2jar 实现） | MIT | © 2026 VillanCh |
 | Go runtime（ohos_golang_go，GOOS=openharmony） | BSD-3-Clause | © 2009 The Go Authors |
 | mpv-arkts（`@mpv-ohos/mpv-arkts`，可选依赖） | MIT | © 2026 ErBW_s |
-| Node.js 运行时（`@fellow99/node-runtime`，`libnode.so`，仅猫源按需启动） | MIT | © Node.js contributors |
+| Node.js 运行时（`@fellow99/node-runtime`，`libnode.so`，仅猫源按需启动；裁剪版由 fork `Wyf841015/ohos-node-runtime` 构建） | MIT | © Node.js contributors |
 | `@fellow99/node-bridge`（NAPI 引导/宿主桥） | MIT | © 2026 fellow99 |
 | libtorrent-rasterbar 2.0.11（磁力引擎 BT 会话 / DHT / 元数据解析，静态库） | BSD-3-Clause | © 2003-2026 Arvid Norberg and contributors |
 | Boost 1.86.0（仅头文件，libtorrent 编译期依赖） | BSL-1.0 | © Boost contributors |

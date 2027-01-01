@@ -78,6 +78,8 @@ timeout 15 hdc shell hilog | grep -E "YSC|EntryAbility|..." | tail -50
 
 ### 4.2 Node.js 猫源
 - `@fellow99/node-runtime 24.2.0` + 自编译 NAPI `catvod_node_napi.c`，裸名 `dlopen("libnode.so")`。
+- `libnode.so` 使用方案 A 裁剪版（构建后由 `scripts/fetch-node-runtime.js` 自动替换，见 §15）：85,453,440 B（原 126,809,264 B，-32.6%），仅导出 161 个符号（`node::Start`、`uv_default_loop/uv_async_init/uv_async_send/uv_stop`、156 个 `napi_*`）；`libcatvod_node_napi.so` 只 `dlopen/dlsym` 前 5 个宿主符号，无其他原生库 `NEEDED libnode.so`。
+- **libc++ ABI 必须与 HAP 一致**：OHOS `libc++_shared.so` 导出 `std::__n1`（`__config_site` 定义 `_LIBCPP_ABI_NAMESPACE __n1`），而 LLVM tarball 自带 upstream libc++ 头默认生成 `std::__h`。交叉编译时必须在 `CC/CXX` 前置 `-isystem <libcxx-ndk>/.../include/libcxx-ohos/include/c++/v1`（该目录只有 `__config`/`__config_site` 覆盖头，不能用 `-nostdinc++`），否则产物 `dlopen` 必报未定义符号。
 - 手机无法申请可写代码内存权限，历史方案 `--jitless` 已移除并真机验证可启用 V8 JIT（`jitless=0` 无 SIGSYS/SIGSEGV/WASM 崩溃），保留 fetch polyfill 兜底；`NODE_ENV=production` 关闭 pino 每条请求完整 JSON 日志；`waitHealth` 改 100→200→400→500ms 指数退避。
 - 内部端口 `127.0.0.1:18988`；`CatVodNodeRuntime.ensure()` 拉 `.md5` 与 `index.js` 走 `httpGet/httpGetBytes`（已受 GitHub 代理开关覆盖），本地 `/full-config` 不走代理。
 - spider 内部 GitHub 请求：在 `catvod_fetch_polyfill.js` 的 `preload` 拦截 `node:http/https`，GET/HEAD 优先镜像、失败/错误状态/劫持 HTML 回落；带 `Authorization`/`Cookie` 保持直连；镜像重定向仅跟随 GitHub 域名。修改 JS 后必须跑 `scripts/gen-catvod-polyfill.js` 重新生成 `catvod_fetch_polyfill.inc`。
@@ -294,3 +296,22 @@ EOF
 - **不能直接改 tag 或升级版本**：49 + InterfaceMethodref → `VerifyError: Illegal type in constant pool`；52 + InterfaceMethodref 但类无 `StackMapTable` → `VerifyError: Expecting a stackmap frame at branch target`（升级必须全量重算栈图，需要完整 classpath，不可靠）。
 - **落地**：`com.tvboxhost.ClassFileCompat` 在 jar 内生成 version 52 桥接类 `com/tvboxhost/gen/IfStaticBridge`（每目标一个 `bN` 静态方法，内部 InterfaceMethodref 调用），再用 ASM 把原 class 的 `invokestatic` 改指桥接方法（Methodref 指普通类，49 版本合法）；不改原版本、不重算栈图。接入两条转换链路（`FixJarUtf8.repair`，返回 JSON 增 `"compat":N`，含 `badCount==0` 早返回）与加载兜底（`ClassFilePatcher.patchLegacyBytecode` → `SpiderRunner.jarLoader`，覆盖已缓存 jar）；幂等且结果按 `path|length|mtime` 缓存，异常吞掉不影响加载。
 - **验证**：本机最小用例（49+Methodref → 补丁后可加载可调用）+ 真机 `godex_34f18e14_78.jar` 6,186,926 B → 3,442,938 B（与本地补丁产物一致），播放第 01 集 `mpv parse gate: resolved=true`，无 ICCE。
+
+---
+
+## 15. Node.js 运行时裁剪（方案 A：`libnode.so` 126.8MB → 85.5MB）
+
+- **背景**：`@fellow99/node-runtime` 自带 `libnode.so` 126,809,264 B、导出 114,601 个符号（V8/Node 内部 C++ 全量导出），是 HAP 体积最大单项。
+- **方案 A 做法**（fork `Wyf841015/ohos-node-runtime`，分支 `trim-plan-a`，`scripts/build-node-ohos.sh` + `.github/workflows/build-libnode.yml`）：
+  - 只构建 `libnode` 目标（`make -C out BUILDTYPE=Release libnode`），不再连带编译 `node_mksnapshot` 之外的其它目标；
+  - `CONFIGURE_ARGS` 增加 `--without-npm --without-corepack`；
+  - 编译加 `-ffunction-sections -fdata-sections`，链接加 version-script（`scripts/libnode-exports.map`）只导出 `node::Start`、`uv_default_loop/uv_async_init/uv_async_send/uv_stop`、全部 `napi_*`/`node_api_*`，并配合 `--gc-sections` 回收未引用代码；`-u` 显式保留 5 个宿主符号防止被 GC 掉。
+- **ABI 坑（必记）**：首版在 CI 跑通后，产物未定义符号是 `std::__h`（`St3__h`），而 HAP 内现有 `libc++_shared.so`（node-runtime / mpv / jre / ijk 四份）全部只导出 `std::__n1`（`St4__n1`）→ `dlopen` 必失败。根因：编译器默认用 LLVM 包内 upstream libc++ 头，`_LIBCPP_ABI_NAMESPACE` 未定义；而 OHOS NDK 在 `libcxx-ndk/.../include/libcxx-ohos/include/c++/v1/__config_site` 定义 `_LIBCPP_ABI_NAMESPACE __n1`。修复：`build-node-ohos.sh` 定位该 overlay 目录并仅对交叉 `CC/CXX` 追加 `-isystem ${LIBCXX_OHOS_INC}`（不能用 `-nostdinc++`，overlay 只有 `__config`/`__config_site`，其余头仍来自工具链；host gcc 不受影响）。fork commit `187d1cf3db`。
+- **产物校验**（`verify-libnode.py` + `llvm-nm/readelf`）：85,453,440 B，SHA256 `f42d05a3716605447dd7e26a8e00642551a2bac39e42850af3c39dcdf1d3f4ee`；ET_DYN / AArch64 / stripped / 无 PT_INTERP；`NEEDED` 仅 `libc++_shared.so`、`libc.so`；SONAME `libnode.so.137`；导出 161（5 宿主符号齐全、`napi_*` 156）；未定义符号 `__h=0`、`__n1=159`；对 HAP 现有 `libc++_shared.so` + OHOS `libc.so` 未解析 0（对 jre 版 libc++ 也为 0）。
+- **静态依赖核查**：HAP 内唯一使用 `libnode.so` 的原生库是 `libcatvod_node_napi.so`（`dlopen("libnode.so")` + `dlsym`），其字符串引用的符号只有 `_ZN4node5StartEiPPc` 与 `uv_default_loop/uv_async_init/uv_async_send/uv_stop`，全部在新导出表内；无其它库 `NEEDED libnode.so`。
+- **真机验证**：
+  - 探针构建（`verify/nodetest_snippet.js` 追加进 `catvod_fetch_polyfill.js` 并 `gen-catvod-polyfill.js`）：`startNode mode=jit jitless=0`、`startNode err=` 空；输出 `node=24.2.0 v8=13.6.233.10-node.17 icu=77.1 unicode=16.0 modules=137`，T1–T15（Intl 日期/数字/货币/排序/NFKC/Emoji 正则/tr 大小写/ListFormat/RelativeTimeFormat/PluralRules/时区/Buffer 等）全正常，`WASM`、`crypto sha256+hmac`、`zlib gzip`、`worker_threads/https/fs/promises` 均 ok。
+  - **注意**：探针脚本结尾 `process.exit(0)` 在鸿蒙 appspawn 下会触发 `APPSPAWN: Unexpected call: exit(0)` → SIGABRT 闪退（`reason=Cpp Crash`），是探针自身行为而非库问题；正式版已去除探针。
+  - 正式版（非探针）切换猫源：`startNode err=` 空、`restoreJvmSignals: restored=5`、`full-config raw=20083 sites=97`、`loadHomeContent sourceKey=nodejs_douban sortList=7 videoList=18`，首页/搜索/详情请求经 127.0.0.1:18988 正常服务，进程稳定无崩溃。
+- **入库与分发**：`oh_modules/` 不入库，`oh-package.json5` 的 `hooks.postInstall` 依次执行 `patch-node-device-types.js` 与 `scripts/fetch-node-runtime.js`；后者从 fork Release `v24.2.0-ohos-arm64` 下载 `libnode-arm64.so`（18.7s），校验大小 85,453,440 与 SHA256 后替换 HAR 内 `libs/arm64-v8a/libnode.so`；已是裁剪版则跳过；失败告警并保留原包（`--required` 可改为失败退出）；`NODE_RUNTIME_LIB` 支持离线替换；不触碰 `libc++_shared.so`。
+- **本地复现（WSL2 Ubuntu-24.04，可选）**：LLVM-19 工具链 + API 26 sysroot + `libcxx-ndk`（`lib++.so` `patchelf --set-soname libc++_shared.so`）+ Node v24.2.0 源码解压到 `/root/ohos-build`，`./scripts/build-node-ohos.sh 24.2.0 arm64 /root/ohos-build/llvm-19/llvm /root/ohos-build/node-v24.2.0 /root/ohos-build/dist 5`（ccache）；同为 85,453,440 B 级别产物，用于离线重编/核对 CI。

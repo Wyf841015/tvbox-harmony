@@ -12,9 +12,10 @@
   "devDependencies": {},
   "dynamicDependencies": {},
   "scripts": {
-    "patch-node-devicetypes": "node scripts/patch-node-device-types.js"
+    "patch-node-devicetypes": "node scripts/patch-node-device-types.js",
+    "fetch-node-runtime": "node scripts/fetch-node-runtime.js"
   },
   "hooks": {
-    "postInstall": "node scripts/patch-node-device-types.js"
+    "postInstall": "node scripts/patch-node-device-types.js && node scripts/fetch-node-runtime.js"
   }
 }
