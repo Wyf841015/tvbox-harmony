@@ -37,7 +37,6 @@ struct JvmTestPage {
   @State jreHome: string = '';
   @State jreDataHome: string = '';
   @State classPath: string = '';
-  @State lightMode: boolean = false;
   @State copyHint: string = '';
   private context = getContext(this) as common.UIAbilityContext;
   @State topInset: number = 38;
@@ -403,18 +402,11 @@ struct JvmTestPage {
               this.runDiag(index);
             })
 
-          // 工具条：结果标题 + 深浅色 / 复制 / 导出（紧凑小按钮）
+          // 工具条：结果标题 + 复制 / 导出（紧凑小按钮）
           Row() {
             Text('诊断结果').fontSize(13).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.font_secondary'))
             Blank()
-            Button(this.lightMode ? '🌙 深色' : '☀️ 浅色')
-              .fontSize(12).height(32).padding({ left: 10, right: 10 })
-              .accessibilityDescription('切换深浅色')
-              .accessibilityRole(AccessibilityRoleType.BUTTON)
-              .margin({ left: 6 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
-              .onClick(() => { this.lightMode = !this.lightMode; })
             Button('📋 复制')
               .fontSize(12).height(32).padding({ left: 10, right: 10 })
               .accessibilityDescription('复制结果')
