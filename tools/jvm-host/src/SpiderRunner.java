@@ -105,7 +105,15 @@ public class SpiderRunner {
             // wexguard 的 com.wexfnw.libso.LoadNiMa 依赖 payload assets/libwex_v*.so 原生库，
             // godex_*.jar 内不含该资源，原版 <clinit> 必然 NPE。对此类走 parent-first，
             // 使用宿主内置的纯 Java 替身（见 com.wexfnw.libso.LoadNiMa）。
-            if ("com.wexfnw.libso.LoadNiMa".equals(name)) return super.loadClass(name, resolve);
+            // 【修复】com.github.catvod.spider.NativeAmns 及其 System 桥必须由系统 classloader 唯一加载：
+            // 同一绝对路径的 libawdm-v8.so 只能被一个 classloader System.load，
+            // 否则多个 jar 的 ChildFirstLoader 各自 <clinit> 会触发
+            // "Native Library ... already loaded in another classloader"。
+            if ("com.wexfnw.libso.LoadNiMa".equals(name)
+                || "com.github.catvod.spider.NativeAmns".equals(name)
+                || "com.tvbox.System".equals(name)) {
+                return super.loadClass(name, resolve);
+            }
             synchronized (getClassLoadingLock(name)) {
                 Class<?> c = findLoadedClass(name);
                 if (c == null) {

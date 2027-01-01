@@ -51,6 +51,8 @@ const DIRECT_URL_KEYS: string[] = [
   'download_url', 'downloadUrl', 'url', 'dlink', 'file_url', 'fileUrl',
   'directUrl', 'playUrl', 'play_url', 'link', 'signedURL', 'signedUrl'
 ];
+/** 139 云盘（移动云盘）Guard 令牌内嵌的已签名 CDN HLS 直链字段，按画质优先级排列 */
+const PAN139_URL_KEYS: string[] = ['ultraUrl', 'highUrl', 'normalUrl', 'fastUrl', 'lowUrl'];
 
 interface ResolvedInner {
   url: string;
@@ -411,9 +413,24 @@ async function resolveTokenObject(token: Record<string, Object>): Promise<Resolv
   const providerRaw: string = firstText(top, ['providerId', 'provider_id', 'provider', 'a'])
     || firstText(play, ['providerId', 'provider_id', 'provider']);
   const provider: string = providerRaw.toLowerCase();
-  // 已知但客户端尚无换链通道的网盘（如 139 / 189 / 123 云盘）：明确拒绝，
+  // 139 云盘（移动云盘）紧凑令牌 {"a":"pan139","b":"{shareCode,path,normalUrl,fastUrl,...}","c":"original"}
+  // 内层已带 139 签发的 CDN HLS 直链（wxkdhls.mcloud.139.com，AWS4 签名，8h 有效），
+  // 无需 139 账号登录即可直接解包播放；fast 线路优先取 fastUrl。
+  if (provider === 'pan139' || provider === '139') {
+    const keys: string[] = firstText(top, ['c']) === 'fast'
+      ? ['fastUrl', ...PAN139_URL_KEYS]
+      : PAN139_URL_KEYS;
+    for (const k of keys) {
+      const u: string = firstText(envelope, [k]) || firstText(play, [k]);
+      if (isHttpUrl(u)) {
+        return { url: u, headers: cleanHeaders(), label: '移动云盘 139 原画' };
+      }
+    }
+    throw new Error('139 云盘播放令牌未携带可用直链（可能已过期），请切换其他线路或解析接口');
+  }
+  // 已知但客户端尚无换链通道的网盘（如 189 / 123 云盘）：明确拒绝，
   // 不给 mpv 传 base64 伪直链，提示用户切换线路
-  if (provider === 'pan139' || provider === '139' || provider === 'pan189' || provider === 'pan123') {
+  if (provider === 'pan189' || provider === 'pan123') {
     throw new Error('暂不支持的网盘播放令牌（' + providerRaw + '），请切换其他线路或解析接口');
   }
   if (provider === 'quark' || provider === 'kuake' || provider === '夸克') {

@@ -156,6 +156,18 @@ function interpMode(): boolean {
 /** 连续 JVM 超时计数，达到阈值清缓存自恢复 */
 let jvmTimeoutStreak: number = 0;
 
+/** 按方法熔断状态 */
+class JvmBreakerState {
+  streak: number = 0;
+  openedUntil: number = 0;
+}
+
+/**
+ * 按方法熔断：连续超时 3 次后 20s 内快速失败，不再向 native 投递新调用。
+ * 避免死站/卡死 jar 把 4 个 JNI 槽位占满并拖垮整个播放与搜索链路。
+ */
+const jvmBreaker: Map<string, JvmBreakerState> = new Map();
+
 /** 超时后转储 Java 线程栈的限流状态：卡死期间避免每次超时都重复 dump */
 let threadDumpInFlight: boolean = false;
 let lastThreadDumpAt: number = 0;
@@ -235,6 +247,7 @@ export function clearJvmCaches(keepWarmed: boolean = false): void {
   }
   jarTasks.clear();
   warmTasks.clear();
+  jvmBreaker.clear();
 }
 /** guard 配置中心远程配置预热只对每个 jar 做一次 */
 const guardWarmed: Set<string> = new Set<string>();
@@ -365,8 +378,8 @@ export class JvmSpider extends Spider {
       } catch (_e) {
         return;
       }
-      // v3: NativeAmns 改为 HAP 内置 so 直载 shim，需重新转换旧缓存 jar
-      const key: string = 'jvmjar3_' + shortHash(jarRaw);
+      // v4: NativeAmns 统一由宿主 classpath 唯一加载（parent-first），旧缓存 jar 内含重复 shim 类需重建
+      const key: string = 'jvmjar4_' + shortHash(jarRaw);
       const outJar: string = filesDir + '/' + key + '.jar';
       // 已转换过 → 直接用
       try {
@@ -571,11 +584,24 @@ export class JvmSpider extends Spider {
   }
 
   /** JVM 调用硬超时：卡死的第三方 jar 不能无限占住 ArkTS worker。
-   *  解释模式（无 JIT）下单次调用明显更慢，超时放宽 2 倍，避免误判为死站。 */
+   *  解释模式（无 JIT）下单次调用明显更慢，超时放宽 1.5 倍，避免误判为死站。
+   *  native 侧已改为独立 std::thread + tsfn，不再占用 FFRT Qos worker；
+   *  这里再收紧超时并加按方法熔断，防止慢站堆积在途调用。 */
   private async jvmCall(p: Promise<string>, method: string): Promise<string> {
-    const interp: boolean = (AppStorage.get<string>('jvmRunMode') ?? '').indexOf('解释模式') >= 0;
-    const scale: number = interp ? 2 : 1;
-    const ms: number = (method === 'play' ? 25000 : (method === 'search' ? 16000 : 22000)) * scale;
+    const interp: boolean = interpMode();
+    const scale: number = interp ? 1.5 : 1;
+    const baseMs: number = (method === 'play' ? 15000 : (method === 'search' ? 10000 : 12000));
+    const ms: number = Math.round(baseMs * scale);
+    const now: number = Date.now();
+    let brk: JvmBreakerState | undefined = jvmBreaker.get(method);
+    if (brk === undefined) {
+      brk = new JvmBreakerState();
+      jvmBreaker.set(method, brk);
+    }
+    if (now < brk.openedUntil) {
+      const left: number = Math.ceil((brk.openedUntil - now) / 1000);
+      throw new Error('JVM 调用失败: JVM 调用熔断中(' + method + ')，' + left + 's 后重试');
+    }
     let timer: number = -1;
     let timedOut: boolean = false;
     pendingNativeJvmCalls++;
@@ -590,14 +616,23 @@ export class JvmSpider extends Spider {
       const r: string = await Promise.race<string>([p, timeoutP]);
       // 成功即清零连续超时计数，避免偶发超时累积误触发清缓存
       jvmTimeoutStreak = 0;
+      brk.streak = 0;
+      brk.openedUntil = 0;
       // Guard spider 可能在本次调用中刷新了 Wex_* 凭证，异步回读持久化（不影响返回值）
       schedulePullPanCredentials();
       return r;
     } catch (e) {
       jvmTimeoutStreak++;
-      // 仅超时才转储 Java 线程栈（native 报错/立即失败无需），限流 60s 一次，异步落盘 filesDir/jvm_threads.log
-      if (timedOut) dumpJvmThreadsOnTimeout(method);
-      if (jvmTimeoutStreak >= 12) {
+      if (timedOut) {
+        brk.streak++;
+        if (brk.streak >= 3) {
+          brk.streak = 0;
+          brk.openedUntil = Date.now() + 20000;
+          hilog.warn(0x0001, 'YSC', 'JVM %{public}s 连续超时，熔断 20s 避免拖垮 FFRT/播放链路', method);
+        }
+        dumpJvmThreadsOnTimeout(method);
+      }
+      if (jvmTimeoutStreak >= 8) {
         jvmTimeoutStreak = 0;
         pendingJvmCacheReset = true;
         if (pendingNativeJvmCalls === 0) {

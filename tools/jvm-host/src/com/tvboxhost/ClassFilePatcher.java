@@ -158,67 +158,15 @@ public final class ClassFilePatcher {
     }
 
     /**
-     * Amns 系 NativeAmns.<clinit> 把 awdm-v8.so 写到 cacheDir 后直接 System.load，
-     * 但只设了 readable、没设 executable，Harmony 上 dlopen 报 Invalid argument。
-     * 把该类对 java/lang/System 的引用改成同长度的 com/tvbox/System，
-     * 后者先 chmod +x 再交给真正的 java.lang.System.load。
+     * 【已废弃】旧实现把 amns/NativeAmns.class 与 com/tvbox/System.class 注入每个 jar，
+     * 导致每个 jar 的 ChildFirstLoader 都加载一份自己的 NativeAmns，同源 so 被不同 classloader
+     * 重复 System.load，触发 "Native Library ... already loaded in another classloader"。
+     * 现在宿主 classpath（resfile/jvm-host/amns/NativeAmns.class）是唯一权威实现，
+     * SpiderRunner.ChildFirstLoader 对 NativeAmns/com.tvbox.System 走 parent-first，
+     * 因此这里不再改写 jar，保留空方法以兼容既有调用点。
      */
     public static synchronized void patchNativeAmnsLoad(String jarPath) {
-        if (jarPath == null || jarPath.length() == 0) return;
-        File file = new File(jarPath);
-        if (!file.isFile() || file.length() <= 0) return;
-        ZipFile zf = null;
-        try {
-            zf = new ZipFile(file);
-            ZipEntry e = zf.getEntry(NATIVE_AMNS_ENTRY);
-            if (e == null) return;
-            byte[] raw = readAll(zf.getInputStream(e));
-            byte[] shimClass = null;
-            InputStream shimStream = ClassLoader.getSystemResourceAsStream("amns/NativeAmns.class");
-            if (shimStream != null) {
-                try { shimClass = readAll(shimStream); } finally { shimStream.close(); }
-            }
-            // 优先用 HAP 内置 shim：静态块直接加载 libawdm-v8.so，不再联网下载 woshinidie.jar
-            byte[] patched = shimClass != null ? shimClass : replaceOnce(raw, FROM, TO);
-            if (patched == null && contains(raw, TO)) patched = raw;  // 已 patch 过也要补 shim 类
-            if (patched == null) return;
-            File tmp = new File(jarPath + ".amnspatch");
-            ZipOutputStream out = new ZipOutputStream(new FileOutputStream(tmp));
-            try {
-                Enumeration<? extends ZipEntry> en = zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry ze = en.nextElement();
-                    // 用 jar 内版本覆盖系统 classpath 的 com.tvbox.System：
-                    // JNI_OnLoad 的 FindClass 用加载 System.load 调用者的 classloader，
-                    // 必须是加载 NativeAmns 的 child-first loader，否则找不到 NativeAmns。
-                    if ("com/tvbox/System.class".equals(ze.getName())) continue;
-                    ZipEntry ne = new ZipEntry(ze.getName());
-                    if (ze.getTime() >= 0) ne.setTime(ze.getTime());
-                    out.putNextEntry(ne);
-                    if (NATIVE_AMNS_ENTRY.equals(ze.getName())) out.write(patched);
-                    else if (!ze.isDirectory()) {
-                        InputStream in = zf.getInputStream(ze);
-                        try { copy(in, out); } finally { in.close(); }
-                    }
-                    out.closeEntry();
-                }
-                InputStream shim = ClassLoader.getSystemResourceAsStream("com/tvbox/System.class");
-                if (shim != null) {
-                    try {
-                        out.putNextEntry(new ZipEntry("com/tvbox/System.class"));
-                        copy(shim, out);
-                        out.closeEntry();
-                    } finally { shim.close(); }
-                }
-            } finally { out.close(); }
-            zf.close(); zf = null;
-            try { Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING); }
-            catch (Throwable t) { if (tmp.exists() && !tmp.delete()) { /* ignore */ } }
-        } catch (Throwable ignore) {
-            // 补丁失败不影响原 jar
-        } finally {
-            if (zf != null) { try { zf.close(); } catch (Throwable ignore) {} }
-        }
+        // intentionally no-op: host classpath shim + parent-first loader guarantee single load
     }
 
     private static boolean contains(byte[] src, byte[] needle) {

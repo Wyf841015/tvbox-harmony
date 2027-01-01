@@ -45,6 +45,8 @@ extern "C" void FreeString(char *p);
 #include <atomic>
 #include <climits>
 #include <condition_variable>
+#include <chrono>
+#include <thread>
 
 // JVM 启动崩溃由 HotSpot 自己的信号处理器接管；此前预留的 sigsetjmp 包装从未安装，
 // 且 siglongjmp 跨 JNI 不安全，已移除以免误导。
@@ -96,15 +98,20 @@ private:
 };
 static InvocationGate g_jvmGate;
 
-/** JNI 异步调用并发闸：限制同时在跑的 JVM 调用数，避免 12 路并发源把 FFRT 线程池和 JVM 堆打满。
- *  JS 侧 Promise.race 超时不会取消 native JNI，因此必须在 native 层限制在途数量。 */
+/** JNI 异步调用并发闸：限制同时在跑的 JVM 调用数，避免并发源把 JVM 堆与 JNI 槽位打满。
+ *  JS 侧 Promise.race 超时不会取消 native JNI，因此必须在 native 层限制在途数量。
+ *  排队也有硬上限：排队超过 6s 立即失败，避免调用方超时后仍有大量僵尸任务排队进 JVM。 */
 class JniCallLimiter {
 public:
-    explicit JniCallLimiter(int maximum) : maximum_(maximum) {}
-    void acquire() {
+    explicit JniCallLimiter(int maximum, int waitMs = 6000) : maximum_(maximum), waitMs_(waitMs) {}
+    bool acquire() {
         std::unique_lock<std::mutex> lk(mu_);
-        cv_.wait(lk, [this]() { return active_ < maximum_; });
+        if (!cv_.wait_for(lk, std::chrono::milliseconds(waitMs_),
+                          [this]() { return active_ < maximum_; })) {
+            return false;
+        }
         ++active_;
+        return true;
     }
     void release() {
         std::lock_guard<std::mutex> lk(mu_);
@@ -116,8 +123,9 @@ private:
     std::condition_variable cv_;
     int active_ = 0;
     const int maximum_;
+    const int waitMs_;
 };
-static JniCallLimiter g_jniCallLimiter(8);
+static JniCallLimiter g_jniCallLimiter(4, 6000);
 
 /** 每次异步 JNI 调用建立局部引用帧，退出统一释放，避免异常/早退路径泄露局部引用。 */
 class JniLocalFrame {
@@ -1709,14 +1717,18 @@ napi_value GuardWarmup(napi_env env, napi_callback_info info) {
 // ===== 异步 NAPI：callAsync / callJarAsync / convertAsync =====
 // 同步 NAPI 会阻塞 JS 主线程（dex2jar 转换数十秒 + 每个 spider 的网络调用），
 // 鸿蒙会把长时间无响应的应用杀掉（现场只有 jvm_boot.log，无 fatal 日志）。
-// 用 napi_create_async_work 把 JNI 调用放到 worker 线程，ArkTS 侧 await Promise。
+// 【FFRT 隔离】旧实现用 napi_create_async_work，底层占用 libuv/FFRT Qos worker；
+// 卡死 16~25s 的 JVM spider 调用会把 FFRT worker 栈长期钉在 libjvm.so，拖垮 UI/网络任务
+// 并出现 FFRT 5s/30s 超时。现在改为独立 std::thread 执行 JNI + napi_threadsafe_function 回传结果，
+// 彻底不占 FFRT 线程池；JS 侧 await Promise 语义不变。
 struct JvmAsyncJob {
     int kind;  // 0=call 1=callJar 2=convert 3=guardWarmup 4=callProxy 5=setPanCredentials 6=getPanCredentials
     std::string args[7];
     std::string result;
-    napi_async_work work = nullptr;
     napi_deferred deferred = nullptr;
+    napi_threadsafe_function tsfn = nullptr;
 };
+using JvmAsyncJobPtr = std::shared_ptr<JvmAsyncJob>;
 
 static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args) {
     bool localClass = false;
@@ -1860,9 +1872,7 @@ static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args)
     return out;
 }
 
-static void jvmAsyncExecute(napi_env env, void *data) {
-    (void)env;
-    JvmAsyncJob *job = static_cast<JvmAsyncJob *>(data);
+static void jvmAsyncWork(JvmAsyncJob *job) {
     // RAII 闸门：确保任何 return 路径都自动释放；JVM 销毁期间新调用会被拒绝。
     InvocationGate::Use gateUse(g_jvmGate);
     if (!gateUse) {
@@ -1876,7 +1886,12 @@ static void jvmAsyncExecute(napi_env env, void *data) {
     // 限制同时在跑的 JNI 调用；等待期间已持有 gate，jreStop 会拒绝销毁，不会悬空。
     // 例外：kind=7 线程栈转储是超时诊断，即使所有 JNI 槽位都被卡死也必须能进 JVM 抓栈。
     const bool useLimiter = (job->kind != 7);
-    if (useLimiter) g_jniCallLimiter.acquire();
+    if (useLimiter) {
+        if (!g_jniCallLimiter.acquire()) {
+            job->result = err("JVM 调用排队超时(6s)，请稍后重试");
+            return;
+        }
+    }
     struct LimitRelease {
         bool active;
         explicit LimitRelease(bool a) : active(a) {}
@@ -1893,14 +1908,22 @@ static void jvmAsyncExecute(napi_env env, void *data) {
     job->result = jvmAsyncInvoke(je, job->kind, job->args);
 }
 
-static void jvmAsyncComplete(napi_env env, napi_status status, void *data) {
-    (void)status;
-    JvmAsyncJob *job = static_cast<JvmAsyncJob *>(data);
+/** JS 主线程回调：把 native 线程的结果 resolve 回 ArkTS Promise */
+static void jvmTsfnCallJs(napi_env env, napi_value js_callback, void *context, void *data) {
+    (void)js_callback; (void)context;
+    std::unique_ptr<JvmAsyncJobPtr> holder(static_cast<JvmAsyncJobPtr *>(data));
+    if (holder == nullptr || *holder == nullptr) return;
+    const JvmAsyncJobPtr &job = *holder;
     napi_value v;
-    napi_create_string_utf8(env, job->result.c_str(), job->result.size(), &v);
-    napi_resolve_deferred(env, job->deferred, v);
-    napi_delete_async_work(env, job->work);
-    delete job;
+    if (napi_create_string_utf8(env, job->result.c_str(), job->result.size(), &v) == napi_ok) {
+        napi_resolve_deferred(env, job->deferred, v);
+    }
+}
+
+/** tsfn 销毁回调：释放 context 侧共享引用，保证 job 在任意路径都不泄漏 */
+static void jvmTsfnFinalize(napi_env env, void *context, void *data) {
+    (void)env; (void)data;
+    delete static_cast<JvmAsyncJobPtr *>(context);
 }
 
 static napi_value jvmAsyncStart(napi_env env, napi_callback_info info, int kind, size_t nargs) {
@@ -1910,7 +1933,7 @@ static napi_value jvmAsyncStart(napi_env env, napi_callback_info info, int kind,
     napi_value promise;
     napi_deferred deferred = nullptr;
     napi_create_promise(env, &deferred, &promise);
-    JvmAsyncJob *job = new(std::nothrow) JvmAsyncJob();
+    JvmAsyncJobPtr job = std::make_shared<JvmAsyncJob>();
     if (job == nullptr) {
         napi_value msg;
         napi_create_string_utf8(env, "alloc async job failed", NAPI_AUTO_LENGTH, &msg);
@@ -1924,21 +1947,34 @@ static napi_value jvmAsyncStart(napi_env env, napi_callback_info info, int kind,
     }
     napi_value resName;
     napi_create_string_utf8(env, "jvmAsync", NAPI_AUTO_LENGTH, &resName);
-    if (napi_create_async_work(env, nullptr, resName, jvmAsyncExecute, jvmAsyncComplete,
-                               job, &job->work) != napi_ok || job->work == nullptr) {
+    // initial_thread_count=1：native 线程执行完后调用 napi_release_threadsafe_function 归零
+    napi_threadsafe_function tsfn = nullptr;
+    if (napi_create_threadsafe_function(env, nullptr, nullptr, resName, 0, 1,
+                                        new JvmAsyncJobPtr(job), jvmTsfnFinalize, nullptr,
+                                        jvmTsfnCallJs, &tsfn) != napi_ok || tsfn == nullptr) {
         napi_value msg;
-        napi_create_string_utf8(env, "create async work failed", NAPI_AUTO_LENGTH, &msg);
-        napi_reject_deferred(env, job->deferred, msg);
-        delete job;
+        napi_create_string_utf8(env, "create threadsafe function failed", NAPI_AUTO_LENGTH, &msg);
+        napi_reject_deferred(env, deferred, msg);
         return promise;
     }
-    if (napi_queue_async_work(env, job->work) != napi_ok) {
+    job->tsfn = tsfn;
+    try {
+        // 独立 std::thread 执行 JNI，不占用 libuv/FFRT Qos worker；
+        // JvmAsyncJobPtr 按值捕获，保证线程启动时 tsfn 与 deferred 仍有效。
+        std::thread([job]() {
+            jvmAsyncWork(job.get());
+            // 即使 tsfn 已关闭（退出过程），finalize 仍会释放 context 侧引用
+            JvmAsyncJobPtr *holder = new JvmAsyncJobPtr(job);
+            if (napi_call_threadsafe_function(job->tsfn, holder, napi_tsfn_nonblocking) != napi_ok) {
+                delete holder;
+            }
+            napi_release_threadsafe_function(job->tsfn, napi_tsfn_release);
+        }).detach();
+    } catch (...) {
         napi_value msg;
-        napi_create_string_utf8(env, "queue async work failed", NAPI_AUTO_LENGTH, &msg);
-        napi_reject_deferred(env, job->deferred, msg);
-        napi_delete_async_work(env, job->work);
-        delete job;
-        return promise;
+        napi_create_string_utf8(env, "start jvm worker thread failed", NAPI_AUTO_LENGTH, &msg);
+        napi_reject_deferred(env, deferred, msg);
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
     }
     return promise;
 }
