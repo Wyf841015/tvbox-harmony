@@ -133,6 +133,8 @@ struct HomePage {
   /** 运行环境标签刷新序号：丢弃异步读取 JVM 模式时的过期结果，避免覆盖 py/Node 标签 */
   private runtimeLabelSeq: number = 0;
   @StorageLink('runtime_version') @Watch('onRuntimeVersion') runtimeVersion: number = 0;
+  /** 在线源更新应用序号：设置页手动更新或首页启动更新弹窗应用后立即刷新首页 */
+  @StorageLink('onlineConfigUpdatedSeq') @Watch('onOnlineConfigUpdated') onlineConfigUpdatedSeq: number = 0;
   /** 设置页激活海阔独立线路期间：首页立即清旧数据并显示 loading，避免误读老数据 */
   @StorageLink('hiker_line_switching') @Watch('onHikerLineSwitching') hikerLineSwitching: boolean = false;
   @State lineSwitchPending: boolean = false;
@@ -245,6 +247,22 @@ struct HomePage {
 
   onRuntimeVersion(): void {
     this.refreshRuntimeLabel();
+  }
+
+  /** 在线源更新已应用：无论发生在设置页还是首页自身更新弹窗，立即按新配置刷新首页 */
+  onOnlineConfigUpdated(): void {
+    this.lastOnlineConfigSeq = this.onlineConfigUpdatedSeq;
+    const config = getApiConfig();
+    const key: string = config.getHomeSourceKey();
+    const bean = config.getHomeSource();
+    hilog.info(0x0001, 'YSC', 'online config updated seq=%{public}d, reload home key=%{public}s',
+      this.onlineConfigUpdatedSeq, key);
+    this.sourceKey = key;
+    this.sourceName = bean ? bean.name : '';
+    this.hasHomeSource = bean !== null || key.length > 0;
+    this.refreshSourceMenuList();
+    this.clearStaleHomeData('正在加载数据，请稍候…');
+    this.loadHomeWithRuntimeGate().catch((_e: Object): void => {});
   }
 
   /** 线路切换信号：进入时立即清掉旧源列表并强制 loading；结束时交给 onPageShow 拉新源数据 */

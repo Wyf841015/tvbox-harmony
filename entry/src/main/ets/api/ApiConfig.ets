@@ -2453,9 +2453,19 @@ export class ApiConfig {
         }
         for (const o of fetched) objs.push(o);
       }
-      const remoteJson: string = JSON.stringify(this.mergeConfigObjs(objs));
-      const localDigest: string = await sha256Hex(stableConfigString(JSON.parse(localJson) as Object));
-      const remoteDigest: string = await sha256Hex(stableConfigString(JSON.parse(remoteJson) as Object));
+      const remoteMerged: Record<string, Object> = this.mergeConfigObjs(objs);
+      const remoteJson: string = JSON.stringify(remoteMerged);
+      // 本地 config_json 存在两种历史格式：单地址线路 loadConfig 写入的是原始配置 JSON，
+      // 在线源更新/多地址 loadConfigs 写入的是 mergeConfigObjs 合并后的 JSON（补齐 jarCache/homepage/
+      // lives 等字段并注入 site.jar）。两者字段集合不同，直接比指纹会对同一份配置恒判为「有更新」，
+      // 导致每次启动都弹更新框、点更新也感觉没生效。这里先把本地配置按同一套 mergeConfigObjs 归一化，
+      // 再与远端合并结果比稳定指纹（对已归一化的本地配置是幂等的，兼容旧数据与备份恢复的配置）。
+      const localParsed: Object = JSON.parse(localJson) as Object;
+      const localCanonical: Object = Array.isArray(localParsed)
+        ? localParsed
+        : this.mergeConfigObjs([localParsed as Record<string, Object>]);
+      const localDigest: string = await sha256Hex(stableConfigString(localCanonical));
+      const remoteDigest: string = await sha256Hex(stableConfigString(remoteMerged));
       const hasUpdate: boolean = localDigest !== remoteDigest;
       hilog.info(0x0001, 'YSC',
         'checkConfigUpdate: urls=%{public}d hasUpdate=%{public}d local=%{public}s remote=%{public}s',

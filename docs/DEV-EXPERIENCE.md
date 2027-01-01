@@ -364,3 +364,21 @@ EOF
   - 默认内核切 `系统内核` 重复：1.2s 进入系统播放页并显示「正在加载…」，随后正常播放（00:11 / 01:46）；验证后已把默认播放器恢复为 `mpv 内核`；
   - 三个内核全程同一进程（pid 不变），无 JS 崩溃/无重复 push。
 - **已知取舍**：源 `playerContent` 返回磁力但 `ep.url` 非磁力的极端场景，ijk/系统内核由播放页的复制/磁力提示兜底（mpv 已自动走内置磁力引擎）；如后续需要，可在播放页统一接入 `prepareForPlayback` 进度 UI。
+
+---
+
+## 18. 在线源更新每次启动误弹「在线源有更新」/ 感觉更新未持久化
+
+- **现象**：用户反馈在线源更新后似乎没有持久化，每次重启仍弹出「在线源有更新」。实测并非 `loadConfigs` 写入失败，而是检测逻辑恒判有更新。
+- **根因：`config_json` 存在两种历史写入格式，检测时与远端归一化结果直接比对**
+  - `ApiConfig.loadConfig(url)`（切换线路、设置页加载、备份恢复后重载等单地址路径）：单配置源直接把远端解析结果 `JSON.stringify(checkRoot)` 原样写入 `config_json`（例如 aowu 原始 key 集 `spider/logo/danmaku/wallpaper/sites/lives/parses/doh/rules`，13798 B；aiwex 16653 B）。
+  - `ApiConfig.loadConfigs(urls)`（在线源更新/多地址路径）：先 `mergeConfigObjs(objs)` 再序列化写入（统一补齐 `jarCache/homepage/lives/parses/flags/hosts/ads/rules`，并为缺失 `jar` 的 site 注入配置级 `spider`，重复 key 改 `key#2`，如 aiwex 合并后 28688 B）。
+  - `checkConfigUpdate()` 拉远端后用 `mergeConfigObjs` 合并再算稳定指纹，而本地直接对 `config_json` 原始文本算指纹 → 只要最近一次是 `loadConfig` 写入，同一份配置两种格式的字段集合/结构不同，指纹必不相等，恒判 `hasUpdate=1`：`checkConfigUpdate: urls=1 hasUpdate=1 local=431488c11f remote=0c6356d10c`（aowu），重启即弹窗；点「更新后加载」后 `loadConfigs` 把本地改成合并格式，下次启动 `hasUpdate=0`（`local=remote=26ce5aaec2`）；一旦再切线路/重载走 `loadConfig`，旧格式写回，弹窗复现 → 用户体感「更新没保存、总弹框」。
+- **修复**：
+  1. `ApiConfig.checkConfigUpdate()` 在比对前把本地 `JSON.parse(localJson)` 按同一套 `mergeConfigObjs([localParsed])` 归一化（数组形式保持原样），再与远端 `remoteMerged` 比较 `stableConfigString` 指纹。对已经是合并格式的本地配置是幂等的，兼容旧数据和备份恢复的配置；两条写入路径与 `config_json` 落盘格式保持不变。
+  2. `HomePage` 新增 `@StorageLink('onlineConfigUpdatedSeq') @Watch('onOnlineConfigUpdated')`：首页启动弹窗点「更新后加载」成功或设置页手动更新应用后，立即（不等 `onPageShow`）清空旧首页数据并按新配置 `loadHomeWithRuntimeGate()`，同步 `lastOnlineConfigSeq` 避免从设置页返回时重复重载。`OnlineSourceUpdate` 成功分支原已递增 `onlineConfigUpdatedSeq`，无需改动。
+- **真机验证（设备 4DT0224C18033421）**：
+  - 复现态设备 `config_url=https://9763.kstore.vip/aowu.json`、`config_json` 为 `loadConfig` 写入的原始格式 13798 B → 安装新包冷启动：`checkConfigUpdate: urls=1 hasUpdate=0 local=0c6356d10c remote=0c6356d10c`，界面无「在线源有更新」弹窗，首页正常加载「为你推荐」。
+  - 设置页 → 播放源 → 检查在线源更新：日志 `hasUpdate=0`，无弹窗。
+  - 通过线路面板切到 aiwex（`loadConfig` 写入原始格式 16653 B）后重启：`checkConfigUpdate: urls=1 hasUpdate=0 local=26ce5aaec2 remote=26ce5aaec2`，无弹窗。注意 `checkConfigUpdate` 在首页首次内容加载完成后才发起，若首页源较慢（aiwex 本次约 16 s）日志会相应延后出现。
+  - 验证后已切回 aowu 线路恢复设备原状态；`verify_hap.py` 9 PASS。
