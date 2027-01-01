@@ -80,7 +80,7 @@ sha256sum entry/build/default/outputs/default/entry-default-signed.hap
 
 JVM 运行时资产已随仓库提交（之前被 .gitignore 排除，会导致干净克隆编译缺 `-ljvm`、
 运行缺 `jre`/`jvm-host`）：
-- `entry/libs/arm64-v8a/jre/`（107MB，含 `libjvm.so`、`lib/modules` 等）
+- `entry/libs/arm64-v8a/jre/`（62MB，T2b 精简版：仅 11 个模块，含 `lib/server/libjvm.so`、`lib/modules` 40.99MB 等；built from ohos JDK17 17.0.19，重建方法见 `tools/jvm-host/README.md`）
 - `entry/src/main/resources/resfile/jvm-host/`（17MB，含 `SpiderRunner.class` 和 jar）
 
 ### 打包依赖清单（每一项都已明确来源/是否需要重建）
@@ -89,7 +89,7 @@ JVM 运行时资产已随仓库提交（之前被 .gitignore 排除，会导致�
 |---|---|---|---|
 | Node.js 运行时（`libnode.so`、`libc++_shared.so`） | ohpm `@fellow99/node-runtime 24.2.0` → `oh_modules` → HAP `libs/` | ❌ 不入库（`libnode.so` 126MB 超 GitHub 单文件限制） | `oh-package-lock.json5` 锁定；`ohpm install --all` 自动拉取；`postInstall` 运行 `scripts/patch-node-device-types.js` 补 phone 声明 |
 | mpv 播放器（`libmpv.so`、`libmpv_wrapper.so` 等） | ohpm `@mpv-ohos/mpv-arkts 1.0.0` | ❌ 不入库（随 ohpm 依赖） | `entry/oh-package-lock.json5` 锁定；`ohpm install --all` 拉取 |
-| JVM 运行时（OpenJDK17 aarch64/musl，含 `libjvm.so`、`lib/modules`） | `entry/libs/arm64-v8a/jre/`（107MB） | ✅ 已入库 | `tools/jvm-host/README.md`：ohos JDK17 zip 下载地址 + SHA256；解压复制到 `jre/` |
+| JVM 运行时（OpenJDK17 aarch64/musl 精简 T2b：仅 11 模块，`libjvm.so`、`lib/modules` 40.99MB） | `entry/libs/arm64-v8a/jre/`（62MB） | ✅ 已入库 | `tools/jvm-host/README.md`：ohos JDK17 zip 下载地址 + SHA256；解压后按「精简 JRE（T2b）」流程裁剪（解包类树 → `RecreateImage` strings-only 重建 `lib/modules` → 删 `bin/`、GUI/调试原生库与无关 `legal/` → `jvm-options.txt` 加 `-Djdk.system.module.finder.disableFastPath=true`） |
 | JVM host（`SpiderRunner.class`、`jvm-host/lib/*.jar`、amns shim） | `entry/src/main/resources/resfile/jvm-host/`（17MB） | ✅ 已入库 | 源码 `tools/jvm-host/src*`；`bash tools/jvm-host/build-host.sh`（默认 JDK17 `/usr/lib/jvm/java-17-openjdk-amd64`，可用 `JH=` 覆盖）；Java dex2jar 2.4 已打补丁，补丁脚本 `tools/jvm-host/dex2jar-patch/apply.sh` |
 | Go dex2jar（`libgo_dex2jar.so`，纯 Go `classes.dex → jar`） | `entry/libs/arm64-v8a/libgo_dex2jar.so`（6.7MB） | ✅ 已入库 | 复用桥接壳在 `tools/go-dex2jar/`（`main.go`/`go.mod`/`go.sum`/`build.sh`/`ohos-cc.sh`）；依赖 `javajive` v1.4.1（commit `cda6154…`）+ `ohos_golang_go` go1.26.7；`bash tools/go-dex2jar/build.sh` 已验证可重建；当前二进制由仓库外 `/vol2/1000/DevEco/tools/javajive` 编译 |
 | dexvm 原生桥（`libdexvm_bridge.so`） | `entry/src/main/cpp/third_party/dexvm/lib/arm64-v8a/` | ✅ 已入库 | Rust 源码 `scripts/dexvm-poc`；交叉编译命令见 `scripts/dexvm-poc/README.md` |

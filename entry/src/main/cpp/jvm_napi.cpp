@@ -560,8 +560,43 @@ static void stopCreateWatchdog() {
     if (needJoin) pthread_join(tid, nullptr);
 }
 
+// 信号现场诊断：把 PC/LR/缺页地址与所在 .so+偏移写进错误串，便于真机定位 create 期崩溃。
+static void formatCreateFaultDiag(char *out, size_t n, int sig, siginfo_t *info, void *uctx) {
+    unsigned long pc = 0, lr = 0, sp = 0, fault = 0;
+#if defined(__aarch64__)
+    ucontext_t *uc = reinterpret_cast<ucontext_t *>(uctx);
+    if (uc != nullptr) {
+        pc = reinterpret_cast<unsigned long>(uc->uc_mcontext.pc);
+        sp = reinterpret_cast<unsigned long>(uc->uc_mcontext.sp);
+        lr = reinterpret_cast<unsigned long>(uc->uc_mcontext.regs[30]);
+        fault = reinterpret_cast<unsigned long>(uc->uc_mcontext.fault_address);
+    }
+#else
+    (void)uctx;
+#endif
+    if (fault == 0 && info != nullptr) fault = reinterpret_cast<unsigned long>(info->si_addr);
+    char pcInfo[192] = "?";
+    Dl_info di{};
+    if (pc != 0 && dladdr(reinterpret_cast<void *>(pc), &di) != 0 && di.dli_fname != nullptr) {
+        unsigned long off = pc - reinterpret_cast<unsigned long>(di.dli_fbase);
+        if (di.dli_sname != nullptr) {
+            snprintf(pcInfo, sizeof(pcInfo), "%s+0x%lx(%s+0x%lx)", di.dli_fname, off,
+                     di.dli_sname, pc - reinterpret_cast<unsigned long>(di.dli_saddr));
+        } else {
+            snprintf(pcInfo, sizeof(pcInfo), "%s+0x%lx", di.dli_fname, off);
+        }
+    }
+    char lrInfo[192] = "?";
+    Dl_info di2{};
+    if (lr != 0 && dladdr(reinterpret_cast<void *>(lr), &di2) != 0 && di2.dli_fname != nullptr) {
+        unsigned long off2 = lr - reinterpret_cast<unsigned long>(di2.dli_fbase);
+        snprintf(lrInfo, sizeof(lrInfo), "%s+0x%lx", di2.dli_fname, off2);
+    }
+    snprintf(out, n, "fatal signal %d during JVM create pc=%s lr=%s addr=0x%lx sp=0x%lx",
+             sig, pcInfo, lrInfo, fault, sp);
+}
+
 static void jvmCreateSigHandler(int sig, siginfo_t *info, void *uctx) {
-    (void) info; (void) uctx;
     if (sig == kForwardSig) {
         // 启动线程收到转发信号：统一 longjmp 回收；非启动线程忽略
         if (g_inCreate && currentTid() == g_createTid) siglongjmp(g_createJmp, 1);
@@ -569,7 +604,7 @@ static void jvmCreateSigHandler(int sig, siginfo_t *info, void *uctx) {
     }
     if (g_inCreate && currentTid() == g_createTid) {
         g_createSig = sig;
-        snprintf(g_createFail, sizeof(g_createFail), "fatal signal %d during JVM create", sig);
+        formatCreateFaultDiag(g_createFail, sizeof(g_createFail), sig, info, uctx);
         siglongjmp(g_createJmp, 1);
     }
     if (g_inCreate) {
@@ -1347,6 +1382,7 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                 g_vmLog.clear();
                 if (!extraOpts.empty()) vmLogWrite(("[jvm] jvm-options.txt: " + std::to_string(extraOpts.size()) + " opts").c_str());
                 vmLogResetPath(tmpDir + "/jvm_vfprintf.log");  // 关闭旧 fd 并清空上次
+                vmLogWrite(("[preload] ok=" + std::to_string(preloaded) + " fail=" + preloadFail).c_str());
                 // jadx经验：JVM stderr 也重定向到文件（双保险）
                 std::string logPath = tmpDir + "/jvm_boot.log";
                 int savedOut = dup(1), savedErr = dup(2);

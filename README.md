@@ -61,6 +61,7 @@
 
 - JVM 以 `.so` 形式随 HAP 分发，通过 NAPI 在进程内 `JNI_CreateJavaVM` 启动，不 fork/exec；
 - 内嵌 JVM 为 OpenJDK 17.0.19（ARM64）HotSpot，支持 JIT（`-Xshare:off`）与 `-Xint` 纯解释两种模式：首次运行弹出模式选择并记忆，JIT 需要可执行内存权限，失败或闪退后自动回落解释模式（设置 → 通用 → 「JVM 模式」也可手动切换，切换后自动重启）；`libffi.so.8` 随 JRE 一起分发；
+- 精简内嵌 JRE（T2b）：`lib/modules` 仅保留 11 个模块（`java.base java.logging java.management java.transaction.xa java.xml java.sql jdk.charsets jdk.crypto.ec jdk.localedata jdk.management jdk.unsupported`），删除 `bin/`、`ct.sym`、`classlist`、GUI/调试/工具原生库与无关模块 `legal/`，JRE 体积 106MB → 62MB（HAP 未签名 404.7MB → 368.0MB）；重建镜像用自写 `RecreateImage`（`ImageFileCreator.recreateJimage` + `DirArchive`）由 OHOS 17.0.19 解包类树生成，采用 strings-only 压缩（`lib/modules` 40.99MB，zip 压缩方案因 `libjimage.so` 内部裸名 `dlopen("libzip.so")` 在真机失败），并加 `-Djdk.system.module.finder.disableFastPath=true` 避免镜像内旧 `SystemModulesMap` 产生幽灵模块；
 - 启动固定加 `-Xverify:none`：站点 jar 大量由 dex 转 class，字节码不规范，默认验证器会误报 `VerifyError`；
 - 站点 jar 运行时 `dex2jar`（classes.dex → class jar），child-first `URLClassLoader` 优先加载站点类；
 - 修复 dex2jar 2.4 对 R8 优化 dex 的两处错误（匿名类/`TypeToken` 被错误实例化）；

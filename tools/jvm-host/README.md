@@ -55,9 +55,22 @@ cp lib/*.jar <resfile>/jvm-host/lib/
 
 ## 已知边界
 
-- HAP 体积 179MB（完整 JRE）；可用 jlink 裁剪到 ~50MB，但需在 arm64 机器上跑 jlink
+- 仓库内 JRE 已裁剪为 T2b（11 个模块，约 62MB；原完整 OHOS JDK17 约 106MB），详见下节「精简 JRE（T2b）」
 - 花卷 category/detail 需要正确的网盘 ext 配置（继承 Pan 类），home 已验证
 - 53% 的 spider 能在纯 JVM 跑（emby-tvbox 实测），其余依赖 Android UI 类
+
+## 精简 JRE（T2b）
+
+保留模块（11 个）：`java.base java.logging java.management java.transaction.xa java.xml java.sql jdk.charsets jdk.crypto.ec jdk.localedata jdk.management jdk.unsupported`。
+
+- 删除：`bin/`（启动器）、`lib/ct.sym`、`lib/classlist`、`lib/jfr/`、`lib/jvm.lib`、`lib/tzmappings`、GUI/调试/工具/网络服务等原生库（awt/fontmanager/freetype/jdwp/attach/instrument/agent/rmi/jaas/prefs 等）、无关模块 `legal/`；
+- 保留：`conf/`、`lib/security/cacerts`、`lib/tzdb.dat`、`lib/jspawnhelper`、`libjsig.so`、`libffi.so.8`、`libc++_shared.so`、`libjimage.so`、`libzip.so`；
+- `lib/modules` 由 OHOS 17.0.19 原镜像解包类树重建（**不能用 jlink**：宿主 JDK 的 `jmods` 会把类替换成 17.0.2，且 `jimage` 只有 extract/list/verify 没有 create）：
+  1. `jimage extract <ohos jre>/lib/modules` 解包，按 11 个模块复制平铺类树到 `t2b_src`；
+  2. 用宿主 JDK 17 编译运行 `tools/jvm-host/jimage-tool/RecreateImage.java`（`ImageFileCreator.recreateJimage` + `DirArchive`，内部 API 需 `--add-exports`，编译/运行命令见文件头注释），压缩级别取 `"1"` = strings-only（`lib/modules` 40,995,733 字节；`"2"` = strings+zip 为 24.9MB 但真机 `JNI_CreateJavaVM` 崩在 `libjimage.so` 的 `ZipDecompressor::decompress_resource`，原因是 `libjimage.so` 内部 `dlopen("libzip.so")` 裸名在 `moduleNs_default` 找不到，故只能用 strings-only）；
+  3. 替换 `jre/lib/modules`，`legal/` 只保留 11 个模块目录，`release` 写 `JAVA_VERSION="17.0.19"` 与 `MODULES="..."`；
+  4. `jvm-options.txt` 必须加 `-Djdk.system.module.finder.disableFastPath=true`：镜像内未重建的 `SystemModules$all/SystemModulesMap` 仍描述裁剪前全部模块，会被当成「存在但缺类」的幽灵模块（如 `jdk.management.jfr`），导致 `ManagementFactory`/ServiceLoader 报 Provider not found；关掉快路径后按镜像内 `module-info.class` 重新解析。
+- 真机验证（解释模式与 JIT 模式均通过）：诊断页 12 项全绿（含 ⑧ `jdk.management` 运行时状态、① 花卷 home 19220 字、⑩ 信号桥、⑪ UTF-8）；`[JvmBoot] JIT 启动成功`、`boot result=true`。
 
 
 ## dex2jar 补丁（必须）
