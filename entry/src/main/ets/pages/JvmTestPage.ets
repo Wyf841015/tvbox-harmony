@@ -16,6 +16,24 @@ import { PageNav } from '../components/PageNav';
 @Component
 struct JvmTestPage {
   @State result: string = '未开始';
+  /** 当前下拉框选中的诊断项下标；-1 表示尚未执行过任何一项 */
+  @State selectedIndex: number = -1;
+  @State selectedText: string = '选择诊断项目并执行（共 12 项）';
+  @State running: boolean = false;
+  private diagOptions: SelectOption[] = [
+    { value: '⓪ 探测 RWX + 运行模式（先测这个）' },
+    { value: '① 启动 JVM + 跑花卷 home（JIT 优先）' },
+    { value: '② 强制 -Xint（仅诊断，不改启动流程）' },
+    { value: '③ 读 JVM 启动/致命日志 (vfprintf/hs_err)' },
+    { value: '④ 列出已加载 .so (诊断依赖)' },
+    { value: '⑤ 探测 JRE 文件可读性 (modules/libjvm)' },
+    { value: '⑥ jar 缓存诊断（jar → dex → Go 转换产物）' },
+    { value: '⑦ Go dex2jar 自测（用已缓存 classes.dex）' },
+    { value: '⑧ JVM 运行时状态（堆/线程/缓存）' },
+    { value: '⑨ 转储 Java 线程栈（filesDir/jvm_threads.log）' },
+    { value: '⑩ 空指针隐式检查探针（验证信号桥）' },
+    { value: '⑪ UTF-8/emoji 往返探针（JNI 字符串编码）' }
+  ];
   @State jreHome: string = '';
   @State jreDataHome: string = '';
   @State classPath: string = '';
@@ -248,6 +266,90 @@ struct JvmTestPage {
     }
   }
 
+  /** 下拉框选中即执行对应诊断项 */
+  private runDiag(index: number): void {
+    switch (index) {
+      case 0: this.diagProbeRwx(); break;
+      case 1: this.runTest(0); break;
+      case 2: this.runTest(1); break;
+      case 3: this.diagReadLogs(); break;
+      case 4: this.diagListSo(); break;
+      case 5: this.result = 'JRE 真实路径探测:\n' + this.probeRealJre(); break;
+      case 6: this.result = this.probeJarCache(); break;
+      case 7: this.testGoDex2Jar(); break;
+      case 8: this.diagJvmStats(); break;
+      case 9: this.diagDumpThreads(); break;
+      case 10: this.diagNpeProbe(); break;
+      case 11: this.diagUtf8Probe(); break;
+      default: break;
+    }
+  }
+
+  private diagProbeRwx(): void {
+    try {
+      const raw: string = String(jvm.probeExecMem());
+      AppStorage.setOrCreate<string>('jvmProbe', raw);
+      this.result = 'RWX 探测: ' + raw +
+        '\n当前运行模式: ' + (AppStorage.get<string>('jvmRunMode') ?? '未知') +
+        '\n说明: 探测通过则启动 JIT，失败自动回落 -Xint';
+    } catch (e) { this.result = 'RWX 探测异常: ' + JSON.stringify(e); }
+  }
+
+  private diagReadLogs(): void {
+    try { this.result = 'JVM 致命/启动日志（读取 jvm_vfprintf.log，回退 jvm_boot.log；非 hs_err_pid 文件）:\n' + jvm.readCrashLog(); }
+    catch (e) { this.result = '读日志异常: ' + JSON.stringify(e); }
+  }
+
+  private diagListSo(): void {
+    try { this.result = '已加载 .so: ' + jvm.diagSoList(); }
+    catch (e) { this.result = '列so异常: ' + JSON.stringify(e); }
+  }
+
+  private diagJvmStats(): void {
+    try { this.result = 'JVM 运行时状态:\n' + String(jvm.jvmStats()); }
+    catch (e) { this.result = 'JVM 状态读取异常: ' + JSON.stringify(e); }
+  }
+
+  private diagDumpThreads(): void {
+    this.running = true;
+    this.result = '正在转储 Java 线程栈...';
+    const p: Promise<string> = jvm.dumpThreadsAsync();
+    p.then((r: string): void => {
+      this.running = false;
+      this.result = 'Java 线程栈转储:\n' + r + '\n文件: filesDir/jvm_threads.log';
+    }, (e: Object): void => {
+      this.running = false;
+      this.result = 'Java 线程栈转储失败: ' + JSON.stringify(e);
+    });
+  }
+
+  private diagNpeProbe(): void {
+    this.running = true;
+    this.result = '正在进行空指针隐式检查探针...';
+    const p: Promise<string> = jvm.npeProbeAsync('50000');
+    p.then((r: string): void => {
+      this.running = false;
+      const stats: string = String(jvm.signalBridgeStats());
+      this.result = '空指针隐式检查探针:\n' + r + '\n信号桥: ' + stats;
+    }, (e: Object): void => {
+      this.running = false;
+      this.result = '空指针隐式检查探针失败: ' + JSON.stringify(e);
+    });
+  }
+
+  private diagUtf8Probe(): void {
+    this.running = true;
+    this.result = '正在进行 UTF-8/emoji 往返探针...';
+    const p: Promise<string> = jvm.utf8ProbeAsync('A😀中文𠀀B');
+    p.then((r: string): void => {
+      this.running = false;
+      this.result = 'UTF-8/emoji 往返探针:\n' + r;
+    }, (e: Object): void => {
+      this.running = false;
+      this.result = 'UTF-8/emoji 往返探针失败: ' + JSON.stringify(e);
+    });
+  }
+
   // 统一页面转场：淡入淡出替代系统默认滑动，消除大屏切换跳切感
   // HarmonyOS 7 标准页面转场：新页淡入并轻微上移，返回时加速淡出
   pageTransition() {
@@ -263,128 +365,74 @@ struct JvmTestPage {
     Stack() {
       PageNav({ hideTitleBar: true, showBack: false }) {
         Column() {
-          Text('JVM Spider 诊断').fontSize(24).fontWeight(FontWeight.Bold).margin({ bottom: 16 })
-          Text('侧载专用 · 验证内嵌 JVM 能否跑 TVBox spider')
-            .fontSize(14).fontColor($r('app.color.font_secondary')).margin({ bottom: 20 })
+          // 标题区压缩为一行：标题 + 运行状态徽标，把纵向空间尽量留给结果区
+          Row() {
+            Column() {
+              Text('JVM Spider 诊断').fontSize(20).fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.font_primary'))
+              Text('侧载专用 · 验证内嵌 JVM 能否跑 TVBox spider')
+                .fontSize(12).fontColor($r('app.color.font_secondary')).margin({ top: 2 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
 
-          Button('⓪ 探测 RWX + 运行模式（先测这个）')
-            .accessibilityDescription('⓪ 探测 RWX + 运行模式（先测这个）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              try {
-                const raw: string = String(jvm.probeExecMem());
-                AppStorage.setOrCreate<string>('jvmProbe', raw);
-                this.result = 'RWX 探测: ' + raw +
-                  '\n当前运行模式: ' + (AppStorage.get<string>('jvmRunMode') ?? '未知') +
-                  '\n说明: 探测通过则启动 JIT，失败自动回落 -Xint';
-              } catch (e) { this.result = 'RWX 探测异常: ' + JSON.stringify(e); }
+            Text(this.running ? '执行中…' : '就绪')
+              .fontSize(12)
+              .fontColor(this.running ? $r('app.color.warning') : $r('app.color.success'))
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .backgroundColor($r('app.color.comp_background_chip'))
+              .borderRadius(10)
+          }
+          .width('100%').alignItems(VerticalAlign.Center).margin({ bottom: 10 })
+
+          // 所有诊断项收进一个下拉框：选中即执行，不再一排按钮挤压结果区
+          Select(this.diagOptions)
+            .id('jvmDiagSelect')
+            .accessibilityDescription('选择诊断项目，选中即执行')
+            .selected(this.selectedIndex >= 0 ? this.selectedIndex : 0)
+            .value(this.selectedText)
+            .font({ size: 15 })
+            .optionFont({ size: 14 })
+            .width('100%')
+            .height(44)
+            .enabled(!this.running)
+            .margin({ bottom: 8 })
+            .onSelect((index: number, value: string): void => {
+              this.selectedIndex = index;
+              this.selectedText = value;
+              this.runDiag(index);
             })
 
-          Button('① 启动 JVM + 跑花卷 home（JIT 优先）')
-            .accessibilityDescription('① 启动 JVM + 跑花卷 home（JIT 优先）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.runTest(0))
+          // 工具条：结果标题 + 深浅色 / 复制 / 导出（紧凑小按钮）
+          Row() {
+            Text('诊断结果').fontSize(13).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.font_secondary'))
+            Blank()
+            Button(this.lightMode ? '🌙 深色' : '☀️ 浅色')
+              .fontSize(12).height(32).padding({ left: 10, right: 10 })
+              .accessibilityDescription('切换深浅色')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .margin({ left: 6 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+              .onClick(() => { this.lightMode = !this.lightMode; })
+            Button('📋 复制')
+              .fontSize(12).height(32).padding({ left: 10, right: 10 })
+              .accessibilityDescription('复制结果')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .margin({ left: 6 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+              .onClick(() => this.copyResult())
+            Button('📤 导出')
+              .fontSize(12).height(32).padding({ left: 10, right: 10 })
+              .accessibilityDescription('导出诊断')
+              .accessibilityRole(AccessibilityRoleType.BUTTON)
+              .margin({ left: 6 })
+              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } })
+              .onClick(() => this.exportDiag())
+          }
+          .width('100%').alignItems(VerticalAlign.Center)
 
-          Button('② 强制 -Xint（仅诊断，不改启动流程）')
-            .accessibilityDescription('② 强制 -Xint（仅诊断，不改启动流程）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.runTest(1))
-
-          Button('③ 读 JVM 启动/致命日志 (vfprintf/hs_err)')
-            .accessibilityDescription('③ 读 JVM 启动/致命日志 (vfprintf/hs_err)')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              try { this.result = 'JVM 致命/启动日志（读取 jvm_vfprintf.log，回退 jvm_boot.log；非 hs_err_pid 文件）:\n' + jvm.readCrashLog(); }
-              catch (e) { this.result = '读日志异常: ' + JSON.stringify(e); }
-            })
-
-          Button('④ 列出已加载 .so (诊断依赖)')
-            .accessibilityDescription('④ 列出已加载 .so (诊断依赖)')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              try { this.result = '已加载 .so: ' + jvm.diagSoList(); }
-              catch (e) { this.result = '列so异常: ' + JSON.stringify(e); }
-            })
-
-          Button('⑤ 探测 JRE 文件可读性 (modules/libjvm)')
-            .accessibilityDescription('⑤ 探测 JRE 文件可读性 (modules/libjvm)')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              this.result = 'JRE 真实路径探测:\n' + this.probeRealJre();
-            })
-
-          Button('⑥ jar 缓存诊断（jar → dex → Go 转换产物）')
-            .accessibilityDescription('⑥ jar 缓存诊断（jar → dex → Go 转换产物）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              this.result = this.probeJarCache();
-            })
-
-          Button('⑦ Go dex2jar 自测（用已缓存 classes.dex）')
-            .accessibilityDescription('⑦ Go dex2jar 自测（用已缓存 classes.dex）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.testGoDex2Jar())
-
-          Button('⑧ JVM 运行时状态（堆/线程/缓存）')
-            .accessibilityDescription('⑧ JVM 运行时状态（堆/线程/缓存）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => {
-              try { this.result = 'JVM 运行时状态:\n' + String(jvm.jvmStats()); }
-              catch (e) { this.result = 'JVM 状态读取异常: ' + JSON.stringify(e); }
-            })
-
-          Button('⑨ 转储 Java 线程栈（filesDir/jvm_threads.log）')
-            .accessibilityDescription('⑨ 转储 Java 线程栈（filesDir/jvm_threads.log）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick((): void => {
-              this.result = '正在转储 Java 线程栈...';
-              const p: Promise<string> = jvm.dumpThreadsAsync();
-              p.then((r: string): void => {
-                this.result = 'Java 线程栈转储:\n' + r + '\n文件: filesDir/jvm_threads.log';
-              }, (e: Object): void => {
-                this.result = 'Java 线程栈转储失败: ' + JSON.stringify(e);
-              });
-            })
-
-          Button('⑩ 空指针隐式检查探针（验证信号桥）')
-            .accessibilityDescription('⑩ 空指针隐式检查探针（验证信号桥）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick((): void => {
-              this.result = '正在进行空指针隐式检查探针...';
-              const p: Promise<string> = jvm.npeProbeAsync('50000');
-              p.then((r: string): void => {
-                const stats: string = String(jvm.signalBridgeStats());
-                this.result = '空指针隐式检查探针:\n' + r + '\n信号桥: ' + stats;
-              }, (e: Object): void => {
-                this.result = '空指针隐式检查探针失败: ' + JSON.stringify(e);
-              });
-            })
-
-          Button('⑪ UTF-8/emoji 往返探针（JNI 字符串编码）')
-            .accessibilityDescription('⑪ UTF-8/emoji 往返探针（JNI 字符串编码）')
-            .accessibilityRole(AccessibilityRoleType.BUTTON)
-            .width('100%').height(44).margin({ bottom: 12 })
-            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick((): void => {
-              this.result = '正在进行 UTF-8/emoji 往返探针...';
-              const p: Promise<string> = jvm.utf8ProbeAsync('A😀中文𠀀B');
-              p.then((r: string): void => {
-                this.result = 'UTF-8/emoji 往返探针:\n' + r;
-              }, (e: Object): void => {
-                this.result = 'UTF-8/emoji 往返探针失败: ' + JSON.stringify(e);
-              });
-            })
-
+          // 结果区占满剩余全部高度
           Scroll() {
             Text(this.result)
               .fontSize(12).fontFamily('monospace')
@@ -393,35 +441,17 @@ struct JvmTestPage {
               .fontColor($r('app.color.diagnostic_text_primary'))
           }
           .width('100%').layoutWeight(1)
+          .align(Alignment.TopStart)
+          .scrollBar(BarState.Auto)
           .backgroundColor($r('app.color.diagnostic_bg'))
           .padding(12)
-          .margin({ top: 8 })
+          .margin({ top: 6 })
           .border({ width: 1, color: $r('app.color.diagnostic_border'), radius: 6 })
 
-          Row() {
-            Button(this.lightMode ? '🌙 深色' : '☀️ 浅色')
-              .fontSize(12).height(44).layoutWeight(1)
-              .accessibilityDescription('切换深浅色')
-              .accessibilityRole(AccessibilityRoleType.BUTTON)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-              .margin({ right: 6 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => { this.lightMode = !this.lightMode; })
-            Button('📋 复制结果')
-              .fontSize(12).height(44).layoutWeight(1)
-              .accessibilityDescription('📋 复制结果')
-              .accessibilityRole(AccessibilityRoleType.BUTTON)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-              .margin({ right: 6 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.copyResult())
-            Button('📤 导出诊断')
-              .fontSize(12).height(44).layoutWeight(1)
-              .accessibilityDescription('📤 导出诊断')
-              .accessibilityRole(AccessibilityRoleType.BUTTON)
-              .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
-              .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick(() => this.exportDiag())
-          }
-          .width('100%').margin({ top: 8 })
-          Text(this.copyHint).fontSize(12).fontColor($r('app.color.success')).height(16)
+          Text(this.copyHint)
+            .fontSize(12).fontColor($r('app.color.success'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%').height(18).margin({ top: 4 })
         }
         .width('100%').height('100%')
         .padding({ top: this.topInset, bottom: this.bottomInset, left: 16 + this.leftInset, right: 16 + this.rightInset })
