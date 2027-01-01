@@ -15,6 +15,8 @@
 # 关闭 perfdata / attach，减少后台线程与共享内存开销
 -XX:-UsePerfData
 -XX:+DisableAttachMechanism
+# Log4Shell 加固：运行时加载的第三方 spider jar 可能自带 log4j-core 2.x
+-Dlog4j2.formatMsgNoLookups=true
 # OHOS 线程栈 guard page 可能分配失败导致随机崩溃
 -XX:+DisablePrimordialThreadGuardPages
 # OHOS 沙箱 /dev/random 可能阻塞，走 getrandom 路径
