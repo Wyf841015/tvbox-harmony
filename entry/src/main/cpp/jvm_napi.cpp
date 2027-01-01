@@ -32,6 +32,7 @@
 #include <pthread.h>
 #include <sys/syscall.h>
 #include <time.h>
+#include <ucontext.h>
 
 // 纯 Go dex2jar（javajive, MIT）——用 openharmony-sig ohos_golang_go fork 编的
 // c-shared 库，TLSDESC 动态 TLS，musl 可 dlopen。绕过 Zero VM 解释器。
@@ -570,6 +571,138 @@ static void WriteRuntimeFatalMarker(const char *reason) {
     close(fd);
 }
 
+// ===== 【AMCL 借鉴】SIGABRT 观察者 + signal-safe crash-tail =====
+// OHOS 信号走平台专用链：用 libc 导出的 add_special_signal_handler 挂观察者，
+// 只把「SIGABRT 现场摘要 + jvm_vfprintf.log 最后 24KiB」写入 filesDir/jvm_crash_tail.log，
+// 然后 return false 交回平台/原有 owner，不改变原有 abort 语义。
+// handler 内只调用 open/lseek/read/write/close，无分配、无锁、无 stdio。
+struct JvmSignalChainAction {
+    bool (*sca_sigaction)(int, siginfo_t *, void *);
+    sigset_t sca_mask;
+    int sca_flags;
+};
+using AddSpecialSignalHandlerFn = void (*)(int, JvmSignalChainAction *);
+
+static int g_crashTailFd = -1;
+static std::atomic<bool> g_crashObserverReady{false};
+static std::atomic_flag g_crashHandlerEntered = ATOMIC_FLAG_INIT;
+static char g_crashSourceLog[512] = {0};
+
+static void crashWriteBytes(const char *data, size_t length) {
+    if (g_crashTailFd < 0 || data == nullptr || length == 0) return;
+    size_t written = 0;
+    while (written < length) {
+        const ssize_t n = write(g_crashTailFd, data + written, length - written);
+        if (n <= 0) break;
+        written += static_cast<size_t>(n);
+    }
+}
+
+static void crashWriteLiteral(const char *text) {
+    if (text == nullptr) return;
+    size_t len = 0;
+    while (text[len] != '\0') ++len;
+    crashWriteBytes(text, len);
+}
+
+static void crashWriteHex(const char *label, unsigned long value) {
+    char line[96];
+    size_t pos = 0;
+    if (label != nullptr) {
+        while (*label != '\0' && pos + 20 < sizeof(line)) line[pos++] = *label++;
+    }
+    line[pos++] = '0';
+    line[pos++] = 'x';
+    char tmp[20];
+    int n = 0;
+    if (value == 0) tmp[n++] = '0';
+    while (value != 0 && n < 20) {
+        const unsigned digit = static_cast<unsigned>(value & 0xF);
+        tmp[n++] = static_cast<char>(digit < 10 ? '0' + digit : 'a' + (digit - 10));
+        value >>= 4;
+    }
+    while (n > 0 && pos + 2 < sizeof(line)) line[pos++] = tmp[--n];
+    if (pos + 1 < sizeof(line)) line[pos++] = '\n';
+    crashWriteBytes(line, pos);
+}
+
+static void crashAppendTailFromLog() {
+    if (g_crashSourceLog[0] == '\0') return;
+    const int input = open(g_crashSourceLog, O_RDONLY | O_CLOEXEC);
+    if (input < 0) return;
+    const off_t tailSize = 24 * 1024;
+    const off_t end = lseek(input, 0, SEEK_END);
+    if (end < 0) { close(input); return; }
+    const off_t start = end > tailSize ? end - tailSize : 0;
+    if (lseek(input, start, SEEK_SET) < 0) { close(input); return; }
+    static char buffer[24 * 1024];
+    const ssize_t count = read(input, buffer, sizeof(buffer));
+    close(input);
+    if (count > 0) {
+        crashWriteLiteral("\n===== jvm_vfprintf.log tail (signal-safe) =====\n");
+        crashWriteBytes(buffer, static_cast<size_t>(count));
+        crashWriteLiteral("\n===== tail end =====\n");
+    }
+}
+
+static bool crashTailAbortObserver(int sig, siginfo_t *info, void *ctx) {
+    (void) info;
+    const int savedErrno = errno;
+    if (!g_crashObserverReady.load(std::memory_order_acquire)) return false;
+    if (g_crashHandlerEntered.test_and_set(std::memory_order_acquire)) {
+        errno = savedErrno;
+        return false;
+    }
+    crashWriteLiteral("\n===== SIGABRT observer (signal-safe) =====\n");
+    crashWriteHex("SIGNAL=", static_cast<unsigned long>(sig));
+    if (ctx != nullptr) {
+#if defined(__aarch64__)
+        const ucontext_t *uc = static_cast<const ucontext_t *>(ctx);
+        crashWriteHex("PC=", static_cast<unsigned long>(uc->uc_mcontext.pc));
+        crashWriteHex("FP=", static_cast<unsigned long>(uc->uc_mcontext.regs[29]));
+        crashWriteHex("LR=", static_cast<unsigned long>(uc->uc_mcontext.regs[30]));
+#endif
+    }
+    crashAppendTailFromLog();
+    crashWriteLiteral("===== SIGABRT observer end =====\n");
+    // 不 clear：OHOS abort 链可能对同一次崩溃二次投递 SIGABRT，保留标记保证只写一份现场；
+    // 进程随后终止，不需要为下一次崩溃复位。
+    errno = savedErrno;
+    return false;
+}
+
+static void InstallCrashTailObserver(const std::string &sourceLogPath) {
+    if (g_crashObserverReady.load(std::memory_order_acquire)) return;
+    if (g_filesDir.empty()) return;
+    if (sourceLogPath.size() >= sizeof(g_crashSourceLog)) return;
+    memcpy(g_crashSourceLog, sourceLogPath.c_str(), sourceLogPath.size() + 1);
+    if (g_crashTailFd >= 0) close(g_crashTailFd);
+    const std::string tailPath = g_filesDir + "/jvm_crash_tail.log";
+    g_crashTailFd = open(tailPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (g_crashTailFd < 0) {
+        vmLogWrite(("[crash-tail] open failed errno=" + std::to_string(errno)).c_str());
+        return;
+    }
+    crashWriteLiteral("TVBOX_JVM_CRASH_TAIL_V1\n");
+    AddSpecialSignalHandlerFn addSpecial =
+        reinterpret_cast<AddSpecialSignalHandlerFn>(dlsym(RTLD_DEFAULT, "add_special_signal_handler"));
+    if (addSpecial == nullptr) {
+        vmLogWrite("[crash-tail] add_special_signal_handler unavailable, observer skipped");
+        return;
+    }
+    static JvmSignalChainAction action{};
+    if (sigemptyset(&action.sca_mask) != 0) {
+        vmLogWrite("[crash-tail] sigemptyset failed");
+        return;
+    }
+    action.sca_flags = 0;
+    action.sca_sigaction = &crashTailAbortObserver;
+    g_crashHandlerEntered.clear(std::memory_order_release);
+    g_crashObserverReady.store(true, std::memory_order_release);
+    addSpecial(SIGABRT, &action);
+    vmLogWrite("[crash-tail] SIGABRT observer installed");
+}
+
 // jadx 源码：exit/abort 钩子必须记录；启动期改为 siglongjmp 回收，运行期写致命标记后仍 _exit。
 // 运行期先写标记再做日志：崩溃上下文里日志的 mutex/分配可能死锁，标记必须最先落盘。
 static void JNICALL VmExit(jint code) {
@@ -1040,6 +1173,8 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                         g_env->DeleteLocalRef(localRunner);
                     }
                     g_jvmGen.fetch_add(1, std::memory_order_release);
+                    // 运行期崩溃诊断：JVM 起来后挂 SIGABRT 观察者（失败只记日志，不影响启动）
+                    InstallCrashTailObserver(tmpDir + "/jvm_vfprintf.log");
                     ret = "{\"ok\":true,\"msg\":\"JVM started\",\"preloadedSo\":" +
                           std::to_string(preloaded) + ",\"preloadFail\":\"" + preloadFail + "\"}";
                 }
