@@ -872,6 +872,23 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                 int savedOut = dup(1), savedErr = dup(2);
                 int logFd = open(logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
                 if (logFd >= 0) { dup2(logFd, 1); dup2(logFd, 2); }
+                // 【AMCL 借鉴】musl/HarmonyOS 沙箱默认 C locale 可能是 ASCII，HotSpot 在
+                // JNI_CreateJavaVM 期间会读环境变量决定 native 层编码，中文路径/classpath 可能被
+                // 编坏（-Dfile.encoding / -Dsun.jnu.encoding 只覆盖 Java 层，属双保险）。
+                // 必须在 create 之前设置；不依赖 setlocale，libc 层改环境即可。
+                {
+                    const char *oldLang = getenv("LANG");
+                    const char *oldLcAll = getenv("LC_ALL");
+                    std::string locLog = std::string("[jvm] locale before create: LANG=")
+                        + (oldLang ? oldLang : "(null)") + " LC_ALL="
+                        + (oldLcAll ? oldLcAll : "(null)");
+                    if (setenv("LC_ALL", "en_US.UTF-8", 1) != 0 ||
+                        setenv("LANG", "en_US.UTF-8", 1) != 0) {
+                        vmLogWrite((locLog + " setenv failed errno=" + std::to_string(errno)).c_str());
+                    } else {
+                        vmLogWrite((locLog + " -> LANG/LC_ALL=en_US.UTF-8").c_str());
+                    }
+                }
                 // 启动期守卫：JVM fatal(exit/abort 钩子或致命信号)只跳出本次启动，不杀进程
                 installCreateGuards();
                 g_jvmRuntimeState.store(JVM_CLAIMING, std::memory_order_release);
