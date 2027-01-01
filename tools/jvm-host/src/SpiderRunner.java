@@ -211,6 +211,20 @@ public class SpiderRunner {
             o.put("heapTotalMb", total / (1024 * 1024));
             o.put("heapMaxMb", max / (1024 * 1024));
             o.put("threads", Thread.activeCount());
+            // 诊断用：JVM 实时感知到的核数（受沙箱 sched_getaffinity 与 -XX:ActiveProcessorCount 影响）
+            o.put("processors", rt.availableProcessors());
+            // 诊断用：VM 创建时固化的核数与据此推导的 ParallelGC 线程数（和实时 processors 对照，
+            // 可发现启动期采样偏差：processors=8 但 parallelGcThreads=1）
+            try {
+                com.sun.management.HotSpotDiagnosticMXBean hs =
+                    java.lang.management.ManagementFactory.getPlatformMXBean(
+                        com.sun.management.HotSpotDiagnosticMXBean.class);
+                if (hs != null) {
+                    o.put("activeProcessorCount", hs.getVMOption("ActiveProcessorCount").getValue());
+                    o.put("parallelGcThreads", hs.getVMOption("ParallelGCThreads").getValue());
+                }
+            } catch (Throwable ignore) {}
+            o.put("gcThreads", countNativeThreads("GC Thread"));
             try {
                 o.put("loadedClasses", java.lang.management.ManagementFactory.getClassLoadingMXBean()
                     .getLoadedClassCount());
@@ -225,6 +239,31 @@ public class SpiderRunner {
             while (u.getCause() != null) u = u.getCause();
             return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + "}";
         }
+    }
+
+    /** 统计 /proc/self/task 下名称以指定前缀开头的原生线程数（含 VM 内部线程，仅诊断用）。 */
+    private static int countNativeThreads(String namePrefix) {
+        int n = 0;
+        try {
+            java.io.File[] tasks = new java.io.File("/proc/self/task").listFiles();
+            if (tasks == null) return 0;
+            for (java.io.File t : tasks) {
+                java.io.InputStream in = null;
+                try {
+                    in = new java.io.FileInputStream(new java.io.File(t, "comm"));
+                    byte[] buf = new byte[32];
+                    int len = in.read(buf);
+                    if (len > 0) {
+                        String name = new String(buf, 0, len, "UTF-8").trim();
+                        if (name.startsWith(namePrefix)) n++;
+                    }
+                } catch (Throwable ignore) {
+                } finally {
+                    if (in != null) try { in.close(); } catch (Throwable ignore) {}
+                }
+            }
+        } catch (Throwable ignore) {}
+        return n;
     }
 
     /** 运行期内存压力时释放部分缓存：只丢弃可重建的 spider/method 引用，不关闭在途 ClassLoader。 */
