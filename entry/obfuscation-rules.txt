@@ -47,6 +47,18 @@
     build
     pageTransition
 
+# ==== 保留 Want 启动参数名 ====
+# 说明：EntryAbility 通过 want.parameters?.['key'] 读取启动参数，key 是字符串字面量属性名。
+# 开启 -enable-string-property-obfuscation 后，这些字面量会被混淆成随机名，而系统 aa start /
+# wantAgent 传入的 Want 参数仍是原键名，导致 Release 下读取失败：
+#   - searchKeyword：mpv 播放失败页「搜索」冷启动打开搜索页（Release 失效）
+#   - playerParams：mpv 播放失败页「用系统内核播放」冷启动/复用拉起（Release 失效）
+#   - poc：自动化验证入口（--ps poc python/settings/... 直达对应页）
+-keep-property-name
+    poc
+    searchKeyword
+    playerParams
+
 # ==== 保留所有 JSON/网络协议字段（TVBox / cat 源 / 网盘 API / m3u / xml） ====
 # 属性名混淆和字符串字面量属性名混淆都要保留这些名字
 -keep-property-name
