@@ -24,6 +24,7 @@
 #include <signal.h>
 #include <setjmp.h>
 #include <cstdarg>
+#include <cstdint>
 #include <new>
 #include <fstream>
 #include <jni.h>
@@ -480,7 +481,16 @@ static struct sigaction g_oldSigAct[5];
 static struct sigaction g_oldForwardAct;
 static bool g_sigGuardInstalled = false;
 static unsigned char g_altStackBuf[65536];
-static volatile sig_atomic_t g_watchdogActive = 0;
+// 【AMCL 借鉴】看门狗改为「条件变量 + 单调时钟 + 代际隔离 + join 收尾」。
+// 旧实现是 pthread_detach + 200ms nanosleep 轮询 g_watchdogActive：进程内先 DestroyJavaVM 再
+// 重建 JVM（Node↔TVBox 切换）时，旧看门狗可能没来得及看到 g_inCreate=0，跨到新一轮 create
+// 上按自己的 30s 倒数向新 g_createTid 发 kForwardSig 造成误超时（叠加 JVM_LOCKED 会锁死会话）。
+static pthread_mutex_t g_watchdogMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_watchdogCond;
+static bool g_watchdogCondReady = false;
+static bool g_watchdogStarted = false;
+static bool g_watchdogStop = false;
+static unsigned long long g_createGen = 0;  // 受 g_watchdogMutex 保护；仅当前代看门狗可触发超时
 static pthread_t g_watchdogTid;
 
 static pid_t currentTid() {
@@ -497,21 +507,57 @@ static void forwardFatalToBootThread(const char *reason) {
     pthread_exit(nullptr);
 }
 
-/** 启动看门狗：JNI_CreateJavaVM 卡住 30s 时唤醒启动线程返回错误，避免弹窗永久等待 */
-static void *jvmCreateWatchdog(void *) {
-    struct timespec ts{};
-    ts.tv_sec = 0;
-    ts.tv_nsec = 200 * 1000 * 1000; // 200ms
-    for (int i = 0; i < kCreateTimeoutSec * 5 && g_watchdogActive; i++) {
-        if (!g_inCreate) return nullptr;
-        nanosleep(&ts, nullptr);
+static bool ensureWatchdogCond() {
+    if (g_watchdogCondReady) return true;
+    pthread_condattr_t attr;
+    if (pthread_condattr_init(&attr) != 0) return false;
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    const int rc = pthread_cond_init(&g_watchdogCond, &attr);
+    pthread_condattr_destroy(&attr);
+    g_watchdogCondReady = (rc == 0);
+    return g_watchdogCondReady;
+}
+
+/** 启动看门狗：JNI_CreateJavaVM 卡住 30s 时唤醒启动线程返回错误，避免弹窗永久等待。
+ *  arg = 本次 create 的代际号；只有 g_createGen 仍等于它且仍在 create 中才触发超时。 */
+static void *jvmCreateWatchdog(void *arg) {
+    const unsigned long long gen = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(arg));
+    struct timespec deadline{};
+    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return nullptr;
+    deadline.tv_sec += kCreateTimeoutSec;
+    pthread_mutex_lock(&g_watchdogMutex);
+    while (!g_watchdogStop && g_createGen == gen) {
+        const int rc = pthread_cond_timedwait(&g_watchdogCond, &g_watchdogMutex, &deadline);
+        if (rc == ETIMEDOUT) {
+            if (!g_watchdogStop && g_createGen == gen && g_inCreate) {
+                snprintf(g_createFail, sizeof(g_createFail),
+                         "JNI_CreateJavaVM timeout after %ds", kCreateTimeoutSec);
+                g_createSig = 98;
+                pthread_mutex_unlock(&g_watchdogMutex);
+                pthread_kill(g_createTid, kForwardSig);
+                return nullptr;
+            }
+            break;
+        }
     }
-    if (g_watchdogActive && g_inCreate) {
-        snprintf(g_createFail, sizeof(g_createFail), "JNI_CreateJavaVM timeout after %ds", kCreateTimeoutSec);
-        g_createSig = 98;
-        pthread_kill(g_createTid, kForwardSig);
-    }
+    pthread_mutex_unlock(&g_watchdogMutex);
     return nullptr;
+}
+
+/** 停止并 join 上一轮看门狗（广播后会立即醒来，不会阻塞到 30s）；不允许 join 自己 */
+static void stopCreateWatchdog() {
+    pthread_t tid{};
+    bool needJoin = false;
+    pthread_mutex_lock(&g_watchdogMutex);
+    g_watchdogStop = true;
+    if (g_watchdogCondReady) pthread_cond_broadcast(&g_watchdogCond);
+    if (g_watchdogStarted) {
+        tid = g_watchdogTid;
+        g_watchdogStarted = false;
+        needJoin = !pthread_equal(tid, pthread_self());
+    }
+    pthread_mutex_unlock(&g_watchdogMutex);
+    if (needJoin) pthread_join(tid, nullptr);
 }
 
 static void jvmCreateSigHandler(int sig, siginfo_t *info, void *uctx) {
@@ -555,19 +601,28 @@ static void installCreateGuards() {
         sigaction(kForwardSig, &sa, &g_oldForwardAct);
         g_sigGuardInstalled = true;
     }
+    stopCreateWatchdog();  // 收尾上一轮（正常不会残留，防御）
     g_createSig = 0;
     g_createFail[0] = '\0';
     g_createTid = currentTid();
     g_inCreate = 1;
-    g_watchdogActive = 1;
-    if (pthread_create(&g_watchdogTid, nullptr, jvmCreateWatchdog, nullptr) == 0) {
-        pthread_detach(g_watchdogTid);
+    pthread_mutex_lock(&g_watchdogMutex);
+    g_watchdogStop = false;
+    g_createGen += 1;
+    const unsigned long long gen = g_createGen;
+    pthread_mutex_unlock(&g_watchdogMutex);
+    if (ensureWatchdogCond() &&
+        pthread_create(&g_watchdogTid, nullptr, jvmCreateWatchdog,
+                       reinterpret_cast<void *>(static_cast<uintptr_t>(gen))) == 0) {
+        pthread_mutex_lock(&g_watchdogMutex);
+        g_watchdogStarted = true;
+        pthread_mutex_unlock(&g_watchdogMutex);
     }
 }
 
 static void uninstallCreateGuards(bool restoreOld) {
     g_inCreate = 0;
-    g_watchdogActive = 0;
+    stopCreateWatchdog();
     if (restoreOld && g_sigGuardInstalled) {
         for (int i = 0; i < 5; i++) {
             sigaction(kGuardSigs[i], &g_oldSigAct[i], nullptr);
