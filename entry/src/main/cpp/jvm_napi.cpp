@@ -1012,13 +1012,15 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                         fatalDetail = " fatal=" + std::string(g_createFail[0] != '\0' ? g_createFail : "unknown");
                         if (g_createSig != 0) fatalDetail += " sig=" + std::to_string(static_cast<int>(g_createSig));
                     }
-                    ret = err("JNI_CreateJavaVM failed rc=" + std::to_string(rc) + fatalDetail);
+                    ret = err("JNI_CreateJavaVM failed rc=" + std::to_string(rc) + fatalDetail +
+                              " jvm_restart_required");
                     g_jvm.store(nullptr, std::memory_order_release);
                     g_bootEnv = nullptr;
-                    // fatal 后 HotSpot 可能半初始化/残留线程：禁止同进程再次创建；
-                    // 非 fatal（如无 JIT 权限）保留 JIT→解释模式回落能力。
-                    g_jvmRuntimeState.store(createFatal ? JVM_LOCKED : JVM_FRESH,
-                                            std::memory_order_release);
+                    // 【AMCL RuntimeOnce】一旦进入 JNI_CreateJavaVM 就锁定：HotSpot 只保证每进程
+                    // 一个 JavaVM，创建失败后（哪怕无 fatal 标记）也可能已半初始化，
+                    // 同进程再次尝试会崩；必须重启应用（JvmBoot 见 jvm_restart_required 不再重试）。
+                    // 未进入 create 的失败（参数校验/RWX 探测）不会走到这里，仍可回落解释模式。
+                    g_jvmRuntimeState.store(JVM_LOCKED, std::memory_order_release);
                 } else {
                     g_jvm.store(createdVm, std::memory_order_release);
                     g_bootEnv = createdEnv;

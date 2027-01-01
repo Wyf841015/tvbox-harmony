@@ -301,7 +301,10 @@ async function startJvmCore(ctx: common.UIAbilityContext, mode: string, persist:
       r = env.tryStart('zero');
       ok = r.indexOf('"ok":true') >= 0;
       if (!ok && !isJvmFatalError(r)) {
-        console.error('[JvmBoot] 解释模式首次失败，重试一次: ' + r);
+        // 仅未进入 create 的失败（参数校验失败等）允许重试一次；
+        // 已进入 JNI_CreateJavaVM 的失败 native 会带 jvm_restart_required 并被 isJvmFatalError 拦住，
+        // 必须重启应用（AMCL RuntimeOnce：一进程只允许尝试创建一次 JVM）。
+        console.error('[JvmBoot] 解释模式未进入 create 即失败，重试一次: ' + r);
         r = env.tryStart('zero');
         ok = r.indexOf('"ok":true') >= 0;
       }
