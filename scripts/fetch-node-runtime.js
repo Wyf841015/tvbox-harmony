@@ -23,6 +23,7 @@ const EXPECTED_SHA256 = 'f42d05a3716605447dd7e26a8e00642551a2bac39e42850af3c39dc
 const EXPECTED_SIZE = 85453440;
 const DOWNLOAD_URL =
   'https://github.com/Wyf841015/ohos-node-runtime/releases/download/v24.2.0-ohos-arm64/libnode-arm64.so';
+const DOWNLOAD_URL_PROXY = 'https://gh-proxy.com/' + DOWNLOAD_URL;
 const REL_TARGET = path.join('libs', 'arm64-v8a', 'libnode.so');
 const MAX_ATTEMPTS = 3;
 
@@ -141,7 +142,7 @@ async function main() {
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
           log('downloading trimmed libnode.so (attempt ' + attempt + '/' + MAX_ATTEMPTS + ')');
-          await download(DOWNLOAD_URL, tmp, 5);
+          await download(attempt === 1 ? DOWNLOAD_URL : DOWNLOAD_URL_PROXY, tmp, 5);
           lastErr = null;
           break;
         } catch (e) {

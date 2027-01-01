@@ -8,6 +8,7 @@
 借鉴 ohos_mpvMediaPlayer 的 verify_hap.py 思路：编译成功后直接对 HAP 内容做断言，
 防止漏打包原生库、ABI 错配、jvm-host 类或第三方 jar 缺失等只在真机才暴露的问题。
 """
+import io
 import json
 import re
 import sys
@@ -93,6 +94,31 @@ with zipfile.ZipFile(HAP) as z:
             if sym.encode("ascii") not in blob:
                 missing_syms.append(so + ":" + sym)
     check("关键原生符号存在", len(missing_syms) == 0, f"缺失 {missing_syms}")
+
+    # 3b. 瘦身/关键运行时资产断言（防止 libnode 回退未裁剪版、JRE/python 资产损坏）
+    node_entry = "libs/arm64-v8a/libnode.so"
+    if node_entry in names:
+        node_size = z.getinfo(node_entry).file_size
+        check("libnode.so 为裁剪版（85,453,440 B）", node_size == 85453440,
+              f"实际 {node_size} B（未裁剪版约 126,809,264 B）")
+    jre_modules = [n for n in names if n.endswith("/jre/lib/modules")]
+    modules_size = z.getinfo(jre_modules[0]).file_size if len(jre_modules) == 1 else 0
+    check("JRE jre/lib/modules 存在且完整", len(jre_modules) == 1 and modules_size >= 30 * 1024 * 1024,
+          f"entries={jre_modules}, size={modules_size}")
+    py_entries = [n for n in names if n.endswith("python312.zip")]
+    py_ok = False
+    py_detail = ""
+    if len(py_entries) == 1:
+        try:
+            with zipfile.ZipFile(io.BytesIO(z.read(py_entries[0]))) as pz:
+                py_names = pz.namelist()
+                py_ok = pz.testzip() is None and len(py_names) >= 1000
+                py_detail = f"entries={len(py_names)}"
+        except Exception as e:
+            py_detail = str(e)
+    else:
+        py_detail = f"entries={py_entries}"
+    check("python312.zip 存在且可解压", py_ok, py_detail)
 
     # 4. jvm-host 类与第三方 jar
     hiker_classes = [n for n in names if n.startswith("resources/resfile/jvm-host/hiker/") and n.endswith(".class")]

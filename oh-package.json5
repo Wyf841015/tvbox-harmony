@@ -16,6 +16,6 @@
     "fetch-node-runtime": "node scripts/fetch-node-runtime.js"
   },
   "hooks": {
-    "postInstall": "node scripts/patch-node-device-types.js && node scripts/fetch-node-runtime.js"
+    "postInstall": "node scripts/patch-node-device-types.js && node scripts/fetch-node-runtime.js --required"
   }
 }
