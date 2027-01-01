@@ -342,6 +342,20 @@ struct JvmTestPage {
               catch (e) { this.result = 'JVM 状态读取异常: ' + JSON.stringify(e); }
             })
 
+          Button('⑨ 转储 Java 线程栈（filesDir/jvm_threads.log）')
+            .accessibilityDescription('⑨ 转储 Java 线程栈（filesDir/jvm_threads.log）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .width('100%').height(44).margin({ bottom: 12 })
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick((): void => {
+              this.result = '正在转储 Java 线程栈...';
+              const p: Promise<string> = jvm.dumpThreadsAsync();
+              p.then((r: string): void => {
+                this.result = 'Java 线程栈转储:\n' + r + '\n文件: filesDir/jvm_threads.log';
+              }, (e: Object): void => {
+                this.result = 'Java 线程栈转储失败: ' + JSON.stringify(e);
+              });
+            })
+
           Scroll() {
             Text(this.result)
               .fontSize(12).fontFamily('monospace')

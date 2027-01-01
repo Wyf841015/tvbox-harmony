@@ -156,6 +156,30 @@ function interpMode(): boolean {
 /** 连续 JVM 超时计数，达到阈值清缓存自恢复 */
 let jvmTimeoutStreak: number = 0;
 
+/** 超时后转储 Java 线程栈的限流状态：卡死期间避免每次超时都重复 dump */
+let threadDumpInFlight: boolean = false;
+let lastThreadDumpAt: number = 0;
+
+function dumpJvmThreadsOnTimeout(method: string): void {
+  const now: number = Date.now();
+  if (threadDumpInFlight || now - lastThreadDumpAt < 60000) return;
+  threadDumpInFlight = true;
+  lastThreadDumpAt = now;
+  try {
+    const p: Promise<string> = jvm.dumpThreadsAsync();
+    p.then((r: string): void => {
+      hilog.warn(0x0001, 'YSC', 'JVM 超时(%{public}s) 已转储线程栈: %{public}s', method, r);
+      threadDumpInFlight = false;
+    }, (e: Object): void => {
+      hilog.warn(0x0001, 'YSC', 'JVM 超时(%{public}s) 线程栈转储失败: %{public}s', method, String(e));
+      threadDumpInFlight = false;
+    });
+  } catch (e) {
+    threadDumpInFlight = false;
+    hilog.warn(0x0001, 'YSC', 'JVM 超时线程栈转储异常: %{public}s', String(e));
+  }
+}
+
 /** 仍在 native 中执行的 JVM Promise 数（Promise.race 超时不会取消 native 调用）。 */
 let pendingNativeJvmCalls: number = 0;
 let pendingJvmCacheReset: boolean = false;
@@ -553,10 +577,14 @@ export class JvmSpider extends Spider {
     const scale: number = interp ? 2 : 1;
     const ms: number = (method === 'play' ? 25000 : (method === 'search' ? 16000 : 22000)) * scale;
     let timer: number = -1;
+    let timedOut: boolean = false;
     pendingNativeJvmCalls++;
     p.then((): void => { onNativeJvmCallSettled(); }, (): void => { onNativeJvmCallSettled(); });
     const timeoutP: Promise<string> = new Promise<string>((_resolve, reject): void => {
-      timer = setTimeout((): void => { reject(new Error('JVM 调用超时(' + ms / 1000 + 's)')); }, ms);
+      timer = setTimeout((): void => {
+        timedOut = true;
+        reject(new Error('JVM 调用超时(' + ms / 1000 + 's)'));
+      }, ms);
     });
     try {
       const r: string = await Promise.race<string>([p, timeoutP]);
@@ -567,6 +595,8 @@ export class JvmSpider extends Spider {
       return r;
     } catch (e) {
       jvmTimeoutStreak++;
+      // 仅超时才转储 Java 线程栈（native 报错/立即失败无需），限流 60s 一次，异步落盘 filesDir/jvm_threads.log
+      if (timedOut) dumpJvmThreadsOnTimeout(method);
       if (jvmTimeoutStreak >= 12) {
         jvmTimeoutStreak = 0;
         pendingJvmCacheReset = true;

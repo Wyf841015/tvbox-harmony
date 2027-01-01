@@ -1363,6 +1363,18 @@ static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args)
         if (je->ExceptionCheck()) { out = err(withJniDetail("SpiderRunner.getPanCredentials threw exception", je)); }
         else { out = res != nullptr ? jstringToStd(je, res) : "{\"ok\":false,\"error\":\"null result\"}"; }
         if (res != nullptr) je->DeleteLocalRef(res);
+    } else if (kind == 7) {
+        // dumpThreads：调用超时诊断，把 Java 线程栈写到 filesDir/jvm_threads.log
+        jmethodID mid = cachedMethod("dumpThreads", "(Ljava/lang/String;)Ljava/lang/String;");
+        if (mid == nullptr) { je->ExceptionClear(); if (localClass) je->DeleteLocalRef(runner); return err("GetStaticMethodID dumpThreads failed"); }
+        const std::string dumpPath = (g_filesDir.empty() ? "/data/storage/el1/base/cache" : g_filesDir)
+            + "/jvm_threads.log";
+        jstring jPath = stdToJstring(je, dumpPath);
+        jstring res = static_cast<jstring>(je->CallStaticObjectMethod(runner, mid, jPath));
+        if (je->ExceptionCheck()) { out = err(withJniDetail("SpiderRunner.dumpThreads threw exception", je)); }
+        else { out = res != nullptr ? jstringToStd(je, res) : err("SpiderRunner.dumpThreads returned null"); }
+        je->DeleteLocalRef(jPath);
+        if (res != nullptr) je->DeleteLocalRef(res);
     } else if (kind == 4) {
         // callProxy(jarPath, paramsJson)：代理/HLS 请求不再阻塞 ArkTS 事件循环
         jmethodID mid = cachedMethod("callProxy", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
@@ -1402,10 +1414,14 @@ static void jvmAsyncExecute(napi_env env, void *data) {
         return;
     }
     // 限制同时在跑的 JNI 调用；等待期间已持有 gate，jreStop 会拒绝销毁，不会悬空。
-    g_jniCallLimiter.acquire();
+    // 例外：kind=7 线程栈转储是超时诊断，即使所有 JNI 槽位都被卡死也必须能进 JVM 抓栈。
+    const bool useLimiter = (job->kind != 7);
+    if (useLimiter) g_jniCallLimiter.acquire();
     struct LimitRelease {
-        ~LimitRelease() { g_jniCallLimiter.release(); }
-    } limiterRelease;
+        bool active;
+        explicit LimitRelease(bool a) : active(a) {}
+        ~LimitRelease() { if (active) g_jniCallLimiter.release(); }
+    } limiterRelease(useLimiter);
     // worker 线程按线程缓存 JNIEnv（首次 Attach，线程退出时由 JniEnvHolder 析构 Detach），
     // 避免每个 async job 都 AttachCurrentThread/DetachCurrentThread。
     JNIEnv *je = getJniEnv();
@@ -1474,6 +1490,7 @@ napi_value GuardWarmupAsync(napi_env env, napi_callback_info info) { return jvmA
 napi_value CallProxyAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 4, 2); }
 napi_value SetPanCredentialsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 5, 1); }
 napi_value GetPanCredentialsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 6, 0); }
+napi_value DumpThreadsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 7, 0); }
 
 napi_value Version(napi_env env, napi_callback_info info) {
     napi_value out;
@@ -1887,6 +1904,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"setPanCredentials", nullptr, SetPanCredentials, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setPanCredentialsAsync", nullptr, SetPanCredentialsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getPanCredentialsAsync", nullptr, GetPanCredentialsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"dumpThreadsAsync", nullptr, DumpThreadsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callProxy", nullptr, CallProxy, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callAsync", nullptr, CallAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callJarAsync", nullptr, CallJarAsync, nullptr, nullptr, nullptr, napi_default, nullptr},

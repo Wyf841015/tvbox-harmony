@@ -266,6 +266,43 @@ public class SpiderRunner {
         return n;
     }
 
+    /** 超时/卡死诊断：把全部 Java 线程的栈写入 path（UTF-8，超长截断），返回 JSON。 */
+    public static String dumpThreads(String path) {
+        try {
+            final java.util.Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
+            final int maxChars = 262144;
+            StringBuilder sb = new StringBuilder(16384);
+            sb.append("time=").append(System.currentTimeMillis())
+                .append(" threads=").append(all.size()).append('\n');
+            int dumped = 0;
+            for (java.util.Map.Entry<Thread, StackTraceElement[]> e : all.entrySet()) {
+                if (sb.length() >= maxChars) break;
+                Thread t = e.getKey();
+                sb.append('"').append(t.getName()).append("\" state=").append(t.getState())
+                    .append(" daemon=").append(t.isDaemon()).append('\n');
+                for (StackTraceElement s : e.getValue()) {
+                    if (sb.length() >= maxChars) break;
+                    sb.append("    at ").append(String.valueOf(s)).append('\n');
+                }
+                dumped++;
+            }
+            if (sb.length() >= maxChars) sb.append("... (truncated)\n");
+            java.io.Writer w = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(path, false), "UTF-8");
+            try {
+                w.write(sb.toString());
+            } finally {
+                w.close();
+            }
+            return "{\"ok\":true,\"path\":" + quote(path) + ",\"threads\":" + dumped
+                + ",\"totalThreads\":" + all.size() + ",\"chars\":" + sb.length() + "}";
+        } catch (Throwable t) {
+            Throwable u = t;
+            while (u.getCause() != null) u = u.getCause();
+            return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + "}";
+        }
+    }
+
     /** 运行期内存压力时释放部分缓存：只丢弃可重建的 spider/method 引用，不关闭在途 ClassLoader。 */
     public static String trimRuntimeCaches() {
         try {
