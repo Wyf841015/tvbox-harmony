@@ -274,8 +274,67 @@ std::string jstringToStd(JNIEnv *env, jstring s) {
     return out;
 }
 
+// 【AMCL 借鉴】标准 UTF-8 → JNI Modified UTF-8（CESU-8 变体）。
+// NewStringUTF 要求 MUTF-8，不是标准 UTF-8：BMP（含中文）两者同形，但
+//  1) 增补平面（U+10000+，如 emoji）标准是 4 字节，MUTF-8 须拆成 UTF-16 代理对、各编 3 字节（共 6 字节）；
+//  2) U+0000 须编成 0xC0 0x80，不能出现串内 NUL。
+// 把 4 字节标准 UTF-8 直接喂 NewStringUTF 属未定义行为（debug 版 HotSpot 会 abort，release 产坏串）。
+// 非法字节不透传（对 NewStringUTF 同样是 UB），逐字节替换为 '?'。
+static std::string toModifiedUtf8(const std::string &in) {
+    std::string out;
+    out.reserve(in.size() + 8);
+    const unsigned char *s = reinterpret_cast<const unsigned char *>(in.data());
+    const size_t n = in.size();
+    size_t i = 0;
+    while (i < n) {
+        const unsigned char b0 = s[i];
+        const bool cont1 = (i + 1 < n) && ((s[i + 1] & 0xC0U) == 0x80U);
+        const bool cont2 = (i + 2 < n) && ((s[i + 2] & 0xC0U) == 0x80U);
+        const bool cont3 = (i + 3 < n) && ((s[i + 3] & 0xC0U) == 0x80U);
+        if (b0 < 0x80U) {
+            if (b0 == 0x00U) {
+                out.push_back(static_cast<char>(0xC0));
+                out.push_back(static_cast<char>(0x80));
+            } else {
+                out.push_back(static_cast<char>(b0));
+            }
+            i += 1;
+        } else if ((b0 & 0xE0U) == 0xC0U && cont1) {
+            out.append(reinterpret_cast<const char *>(s + i), 2);
+            i += 2;
+        } else if ((b0 & 0xF0U) == 0xE0U && cont1 && cont2) {
+            out.append(reinterpret_cast<const char *>(s + i), 3);
+            i += 3;
+        } else if ((b0 & 0xF8U) == 0xF0U && cont1 && cont2 && cont3) {
+            const unsigned cp = (static_cast<unsigned>(b0 & 0x07U) << 18)
+                              | (static_cast<unsigned>(s[i + 1] & 0x3FU) << 12)
+                              | (static_cast<unsigned>(s[i + 2] & 0x3FU) << 6)
+                              | static_cast<unsigned>(s[i + 3] & 0x3FU);
+            if (cp >= 0x10000U && cp <= 0x10FFFFU) {
+                const unsigned v = cp - 0x10000U;
+                const unsigned hi = 0xD800U + (v >> 10);
+                const unsigned lo = 0xDC00U + (v & 0x3FFU);
+                out.push_back(static_cast<char>(0xE0U | (hi >> 12)));
+                out.push_back(static_cast<char>(0x80U | ((hi >> 6) & 0x3FU)));
+                out.push_back(static_cast<char>(0x80U | (hi & 0x3FU)));
+                out.push_back(static_cast<char>(0xE0U | (lo >> 12)));
+                out.push_back(static_cast<char>(0x80U | ((lo >> 6) & 0x3FU)));
+                out.push_back(static_cast<char>(0x80U | (lo & 0x3FU)));
+            } else {
+                out.push_back('?');
+            }
+            i += 4;
+        } else {
+            out.push_back('?');
+            i += 1;
+        }
+    }
+    return out;
+}
+
 jstring stdToJstring(JNIEnv *env, const std::string &s) {
-    return env->NewStringUTF(s.c_str());
+    const std::string mutf8 = toModifiedUtf8(s);
+    return env->NewStringUTF(mutf8.c_str());
 }
 
 std::string escapeJson(const std::string &msg) {
@@ -1675,6 +1734,16 @@ static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args)
         else { out = res != nullptr ? jstringToStd(je, res) : err("SpiderRunner.npeProbe returned null"); }
         je->DeleteLocalRef(jArg);
         if (res != nullptr) je->DeleteLocalRef(res);
+    } else if (kind == 9) {
+        // utf8Probe：验证 stdToJstring 的 MUTF-8 转换（emoji / 增补平面字符）
+        jmethodID mid = cachedMethod("utf8Probe", "(Ljava/lang/String;)Ljava/lang/String;");
+        if (mid == nullptr) { je->ExceptionClear(); if (localClass) je->DeleteLocalRef(runner); return err("GetStaticMethodID utf8Probe failed"); }
+        jstring jArg = stdToJstring(je, args[0]);
+        jstring res = static_cast<jstring>(je->CallStaticObjectMethod(runner, mid, jArg));
+        if (je->ExceptionCheck()) { out = err(withJniDetail("SpiderRunner.utf8Probe threw exception", je)); }
+        else { out = res != nullptr ? jstringToStd(je, res) : err("SpiderRunner.utf8Probe returned null"); }
+        je->DeleteLocalRef(jArg);
+        if (res != nullptr) je->DeleteLocalRef(res);
     } else if (kind == 4) {
         // callProxy(jarPath, paramsJson)：代理/HLS 请求不再阻塞 ArkTS 事件循环
         jmethodID mid = cachedMethod("callProxy", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
@@ -1792,6 +1861,7 @@ napi_value SetPanCredentialsAsync(napi_env env, napi_callback_info info) { retur
 napi_value GetPanCredentialsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 6, 0); }
 napi_value DumpThreadsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 7, 0); }
 napi_value NpeProbeAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 8, 1); }
+napi_value Utf8ProbeAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 9, 1); }
 
 /** 信号桥诊断计数（纯读取 native 原子量，不进 JVM、不加锁） */
 napi_value SignalBridgeStats(napi_env env, napi_callback_info info) {
@@ -2223,6 +2293,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"getPanCredentialsAsync", nullptr, GetPanCredentialsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"dumpThreadsAsync", nullptr, DumpThreadsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"npeProbeAsync", nullptr, NpeProbeAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"utf8ProbeAsync", nullptr, Utf8ProbeAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"signalBridgeStats", nullptr, SignalBridgeStats, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callProxy", nullptr, CallProxy, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callAsync", nullptr, CallAsync, nullptr, nullptr, nullptr, napi_default, nullptr},

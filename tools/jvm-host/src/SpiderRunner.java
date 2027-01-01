@@ -343,6 +343,29 @@ public class SpiderRunner {
             + ",\"ms\":" + (System.currentTimeMillis() - t0) + "}";
     }
 
+    /**
+     * 诊断：验证 native→Java 方向的 JNI 字符串编码。传入含 emoji/增补平面字符的字符串，
+     * 返回 Java 视角的 UTF-16 码元长度、码点数、码元十六进制与码点列表。
+     * native 端 stdToJstring 必须把标准 UTF-8 转成 Modified UTF-8（代理对各 3 字节），
+     * 若直接喂 4 字节标准 UTF-8 给 NewStringUTF，Java 收到的字符数/码点会对不上。
+     */
+    public static String utf8Probe(String s) {
+        if (s == null) return "{\"ok\":false,\"error\":\"null\"}";
+        final int length = s.length();
+        final int cpCount = s.codePointCount(0, length);
+        StringBuilder units = new StringBuilder();
+        for (int i = 0; i < length && i < 64; i++) {
+            units.append(String.format("%04x", (int) s.charAt(i)));
+        }
+        StringBuilder cps = new StringBuilder();
+        for (int i = 0, limit = Math.min(cpCount, 16); i < limit; i++) {
+            if (i > 0) cps.append(',');
+            cps.append(Integer.toHexString(s.codePointAt(s.offsetByCodePoints(0, i))));
+        }
+        return "{\"ok\":true,\"utf16Len\":" + length + ",\"codePoints\":" + cpCount
+            + ",\"units\":\"" + units + "\",\"cps\":\"" + cps + "\"}";
+    }
+
     /** 运行期内存压力时释放部分缓存：只丢弃可重建的 spider/method 引用，不关闭在途 ClassLoader。 */
     public static String trimRuntimeCaches() {
         try {

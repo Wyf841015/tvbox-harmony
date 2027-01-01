@@ -371,6 +371,20 @@ struct JvmTestPage {
               });
             })
 
+          Button('⑪ UTF-8/emoji 往返探针（JNI 字符串编码）')
+            .accessibilityDescription('⑪ UTF-8/emoji 往返探针（JNI 字符串编码）')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+            .width('100%').height(44).margin({ bottom: 12 })
+            .stateStyles({ pressed: { opacity: 0.6 }, disabled: { opacity: 0.4 } }).onClick((): void => {
+              this.result = '正在进行 UTF-8/emoji 往返探针...';
+              const p: Promise<string> = jvm.utf8ProbeAsync('A😀中文𠀀B');
+              p.then((r: string): void => {
+                this.result = 'UTF-8/emoji 往返探针:\n' + r;
+              }, (e: Object): void => {
+                this.result = 'UTF-8/emoji 往返探针失败: ' + JSON.stringify(e);
+              });
+            })
+
           Scroll() {
             Text(this.result)
               .fontSize(12).fontFamily('monospace')
