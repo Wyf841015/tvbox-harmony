@@ -44,7 +44,7 @@ const PREF_KEY_CONFIG_URL: string = 'config_url';
 export struct LineSwitchSheet {
   /** 关闭面板（不切换） */
   onClose: () => void = (): void => {};
-  /** 切换开始：宿主页可立即清空旧数据进入 loading 态 */
+  /** 切换开始：宿主页应立即关闭面板并清空旧数据进入 loading 态（不等切换/加载完成） */
   onSwitchStart: () => void = (): void => {};
   /** 切换已应用（成功或失败后恢复）：宿主页关闭面板并按当前线路重新加载 */
   onSwitched: () => void = (): void => {};

@@ -2603,6 +2603,9 @@ struct HomePage {
             this.showLineSwitchSheet = false;
           },
           onSwitchStart: (): void => {
+            // 选中线路后立即收起面板并进入切换加载界面，不等网络/配置加载完成，
+            // 避免面板停留在屏幕上让用户误以为点击未生效
+            this.showLineSwitchSheet = false;
             this.onLineSwitchStart();
           },
           onSwitched: (): void => {
