@@ -318,7 +318,7 @@ EOF
 
 ---
 
-## 16. HAP 体积优化：Release 压缩原生库（282.9 MiB → 129.5 MiB）
+## 16. HAP 体积优化：Release 压缩原生库 + 重压 python312.zip（282.9 MiB → 122.1 MiB）
 
 - **现状（优化前 debug 包）**：signed 296,604,419 B（282.9 MiB），640 个条目全部 ZIP STORED 未压缩；含 `ets/sourceMaps.map` 4.46 MB；大项 `libnode.so` 85.45 MB、`jre/lib/modules` 39.10 MB、`libmpv.so` 33.85 MB、`libjvm.so` 17.86 MB、`libavcodec.so` 11.98 MB、`lmw-classes.jar` 11.40 MB、`python312.zip` 10.19 MB、`ets/modules.abc` 9.32 MB 等；无重复文件。
 - **优化开关**：
@@ -326,11 +326,18 @@ EOF
   - `hvigor/hvigor-config.json5`：`"properties": { "ohos.pack.compressLevel": "ultimate" }`（fast=1 / standard=5 / ultimate=9，需 API≥12）；
   - 构建命令加 `-p buildMode=release`：去掉 sourceMaps、`ets/modules.abc` 9.32→5.39 MiB，并启用 `obfuscation-rules.txt` 混淆。
 - **结果**：signed **135,767,684 B（129.5 MiB）**、unsigned 135,309,300 B（129.0 MiB），较优化前 -52.8%；66 个 `.so` 变 deflate（`libnode.so` 85.45 MB→30.63 MB，`jre/lib/modules` 39.10→17.4 MB，`libmpv.so` 33.85→15.5 MB，`libjvm.so` 17.86→5.5 MB）；`ets/modules.abc`、`lmw-classes.jar`、`python312.zip`、resources 下多数 jar 仍 STORED。安装 `hdc install -r` 约 9.5 s。
-- **仍可压空间（未做，实测）**：`python312.zip` 内层 1254 条全 STORED，deflate 重压约省 7.33 MB；`lmw-classes.jar` 虽外层 STORED，但内层 8150 条已全部 deflate（raw 22.40→comp 10.02 MiB），再压收益≈0；`ets/modules.abc` 与 `kotlin-stdlib.jar`/`rhino` 等少量 jar 仍 STORED（合计再省约 1~2 MB）。也就是 HAP 仍可再压约 7~9 MB（129.5→约 122 MiB），空间基本只剩 `python312.zip`。
+- **第二阶段：重压 `python312.zip`（129.5 → 122.1 MiB）**：
+  - 根因：`entry/src/main/resources/rawfile/python/lib/python3.12/python312.zip` 内 1254 条目全部 `ZIP_STORED`（10,688,871 B 全是明文标准库），而 rawfile 在 HAP 中本身也是 STORED，等于 10 MB 原样进包。
+  - 做法：用 Python `zipfile` 逐条读原条目（保留文件名顺序、`date_time`/`external_attr`/`create_system`/`extra`），目录项仍 STORED、文件改 `ZIP_DEFLATED` level=9 重写；**逐条内容与 CRC 完全一致**（1254/1254 无差异）。产物 **2,993,666 B**（-7,695,205 B ≈ 7.34 MiB），直接替换入库（无额外构建脚本，离线/CI 行为一致）。
+  - 运行时兼容：`PythonRuntime.extractRawZip` 把 zip 整体释放到沙箱后作为 `PYTHONPATH` 交给 zipimport；CPython zipimport 原生支持 DEFLATE（需 `zlib` C 扩展，`libs/arm64-v8a/zlib.cpython-312-aarch64-linux-gnu.so` 已在 `PYTHONPATH` 尾部）。且释放带内容 SHA256 标记，升级安装后自动重写沙箱旧 zip。
+  - **结果**：signed **128,070,942 B（122.1 MiB）**、unsigned 127,614,455 B（121.7 MiB），较优化前 debug 包 -56.8%，较第一阶段再省 7.34 MiB。
+  - **仍可压空间（已实测，基本见底）**：`entry/src/main/resources/resfile/jvm-host/lib/*.jar`（`lmw-classes.jar`/`kotlin-stdlib.jar`/`rhino-1.7.13.jar`/`okhttp.jar` 等）外层虽 STORED，但内层条目**已全部 deflate**，重压收益≈0；`ets/modules.abc` 无法在打包前预压。结论：HAP 内层可优化空间已耗尽，无需再折腾。
+- **真机验证（重压 python312.zip）**：`hdc install -r` 升级安装 → `aa start ... --ps poc python` 进 `PythonTestPage` 自动跑 PoC，沙箱 `python312.zip` 已更新为 2,993,666 B；结果全绿：`Py_Initialize 成功`、`version=3.12.15`、stdlib `json`/`re`、`ssl=OpenSSL 3.0.15`、`https=200`、`requests=2.34.2`、并发隔离/异常隔离/3 路重叠 502→508ms/5 路受 3 并发约束 1020ms 全过，`PySpider 全方法自测`（home/category/detail/search/play）全部返回正常。
 - **Release 混淆坑（务必同步维护 `entry/obfuscation-rules.txt`）**：本次首次在真机验证 release 构建，暴露三类问题（与压缩无关）：
   1. **NAPI 导出名漏 keep**：`obfuscation-rules.txt` 的 `-keep-global-name`/`-keep-property-name` 名单是手写的，新加的 native 导出未补 → release 下调用变成 `TypeError: n88/c415 is not callable`。本次补齐 `libmem_napi.so`（`getSysMem`/`readProcMeminfo`，MemoryGuard 曾整体失效）、`jvm_napi.cpp` 8 个新导出（`dumpThreadsAsync`/`fixJarUtf8`/`jvmStats`/`npeProbeAsync`/`resetSpiderCaches`/`signalBridgeStats`/`trimJvmCaches`/`utf8ProbeAsync`）、`torrent_napi.cpp` 全部 20 个导出（磁力功能曾全挂）。**新增 native 导出时必须同步两个 keep 列表**，可用「扫描 `entry/src/main/cpp/*.{c,cpp}` 中 descriptor 的 `{"name",` 与 rules 求差集」的方式自查。
   2. **持久化 JSON 字段被混淆**：`RichMediaMeta` 磁盘缓存（`rich_meta_cache_*`，`JSON.stringify(meta)` 落盘、`JSON.parse as RichMediaMeta` 读回）字段名被混淆后与旧版本（debug 或不同 release 映射）缓存键不一致，旧缓存读回全是 `undefined`，详情页 `metaHeroPoster` → `for (const p of meta.posters)` 抛 `TypeError: Cannot read property Symbol(Symbol.iterator) of undefined` 导致 `PROCESS_KILL JS_ERROR`。修复：把 `RichMediaMeta`/`RichCast`/`RichCompany`/`RichSimilar`/`RichParental` 的字段全部加入 `-keep-property-name`（同时保证跨版本缓存兼容），并在 `loadDiskCache` 校验 `title`/`posters`/`genres` 类型，异常缓存直接丢弃。
   3. **`verify_hap.py` 签名校验**：新版签名是中央目录前的 `<hap sign block>` 签名块而非 `META-INF/*.cer|p7b|sf` 条目，已改为检测签名块标记（官方 `hap-sign-tool.jar verify-app` 校验 success）。
+  4. **Want 字符串属性名被混淆**：`EntryAbility` 用 `want.parameters?.['key']` 读取启动参数；`-enable-string-property-obfuscation` 会把 `'poc'`/`'searchKeyword'`/`'playerParams'` 等字面量键名改写成随机名，而 `aa start` / `wantAgent` 传入的 Want 仍是原键名，导致 **Release 下读取全为 `undefined`**：`--ps poc python` 进不了测试页、mpv 失败页「搜索」冷启动不跳搜索页、「用系统内核播放」冷启动不生效。修复：把这三个键加入 `-keep-property-name`。**新增 `want.parameters` 字符串键时必须同步 keep**（验证方式：`hdc shell aa start -a EntryAbility -b com.wyf.tvbox --ps searchKeyword 测试` 应直接进搜索页并填入关键词）。
 - **真机验证（release + 压缩）**：安装启动正常；MemoryGuard 读到内存（`当前可用 2199 MB / 总计 11592 MB`）；猫源 Node 同进程启动（`node.log` pid 与应用一致、正常处理 `Route POST` 请求、首页「豆瓣|首页」推荐/热门电影加载成功）；详情页可进入不崩；JVM 线程转储正常。另注意：如遇 `JVM 调用排队超时(6s)` 伴随线程栈停在 okhttp 读响应头，属源站/网络慢并非 release 问题。
 
 ---
