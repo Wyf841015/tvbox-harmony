@@ -12,6 +12,7 @@
  *   baidu:// / pan.baidu.com/s               -> BaiduClient
  *   guangyapan.com/s / guangya://            -> GuangYaClient
  *   pan.wo.cn/s / wopan://                   -> WopanClient
+ *   yun.139.com / caiyun.139.com / pan139:// -> Pan139Client
  */
 import { PanClient, PanResolveResult, emptyResolveResult, singleResolveResult } from './PanTypes';
 import { decodePlaybackToken, resolvePlaybackUrl } from '../../utils/PlaybackUrlResolver';
@@ -21,6 +22,7 @@ import { S115Client } from './S115Client';
 import { BaiduClient } from './BaiduClient';
 import { GuangYaClient } from './GuangYaClient';
 import { WopanClient } from './WopanClient';
+import { Pan139Client } from './Pan139Client';
 import { AListClient } from './AListClient';
 import { WebDavClient } from './WebDavClient';
 
@@ -36,6 +38,7 @@ function getClients(): PanClient[] {
   list.push(new BaiduClient());
   list.push(new GuangYaClient());
   list.push(new WopanClient());
+  list.push(new Pan139Client());
   list.push(new AListClient());
   list.push(new WebDavClient());
   clientsCache = list;

@@ -6,7 +6,7 @@ import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { PanConfig, PanCredential, PanKind, PanCredentialSource, emptyCredential } from '../utils/PanConfig';
-import { syncCredentialToBackend, syncUcTvTokensToBackend } from '../util/BackendSync';
+import { syncCredentialToBackend, syncRawCredentialToBackend, syncUcTvTokensToBackend } from '../util/BackendSync';
 import { Palette } from '../utils/ThemeManager';
 import { GlassScene, blurStyleFor, blurOptions, tintFor, materialFor } from '../utils/MaterialSpec';
 import { VerticalBreakpoint, getTopSafeAreaVp, getTopSafeAreaSync, getBottomSafeAreaVp, getLeftSafeAreaVp, getRightSafeAreaVp, getBreakpoint, Breakpoint, BP_SM } from '../utils/ScreenAdapter';
@@ -44,6 +44,7 @@ struct PanConfigPage {
   @State baidu: PanCredential = emptyCredential('baidu');
   @State guangya: PanCredential = emptyCredential('guangya');
   @State wopan: PanCredential = emptyCredential('wopan');
+  @State pan139: PanCredential = emptyCredential('pan139');
   @State alistBase: string = '';
   @State alistToken: string = '';
   @State alistPassword: string = '';
@@ -61,6 +62,7 @@ struct PanConfigPage {
   @State showRawBaidu: boolean = false;
   @State showRawGuangya: boolean = false;
   @State showRawWopan: boolean = false;
+  @State showRawPan139: boolean = false;
   @State sourceAli: PanCredentialSource = 'app';
   @State sourceQuark: PanCredentialSource = 'app';
   @State sourceUc: PanCredentialSource = 'app';
@@ -68,6 +70,7 @@ struct PanConfigPage {
   @State sourceBaidu: PanCredentialSource = 'app';
   @State sourceGuangya: PanCredentialSource = 'app';
   @State sourceWopan: PanCredentialSource = 'app';
+  @State sourcePan139: PanCredentialSource = 'app';
   /** avoidAreaChange 回调引用：匿名回调无法 off，会导致监听随进出页面累积并钉住整个页面实例 */
   private avoidCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   /** 注册监听时用的窗口实例，供 aboutToDisappear 里 off 用 */
@@ -155,6 +158,7 @@ struct PanConfigPage {
     this.baidu = await PanConfig.get('baidu');
     this.guangya = await PanConfig.get('guangya');
     this.wopan = await PanConfig.get('wopan');
+    this.pan139 = await PanConfig.get('pan139');
     const netDrive: NetDriveConfigData = await NetDriveConfig.get();
     this.alistBase = netDrive.alistBase;
     this.alistToken = netDrive.alistToken;
@@ -171,6 +175,7 @@ struct PanConfigPage {
     this.sourceBaidu = await PanConfig.getCredentialSource('baidu');
     this.sourceGuangya = await PanConfig.getCredentialSource('guangya');
     this.sourceWopan = await PanConfig.getCredentialSource('wopan');
+    this.sourcePan139 = await PanConfig.getCredentialSource('pan139');
   }
 
   private toast(msg: string): void {
@@ -185,7 +190,8 @@ struct PanConfigPage {
     if (kind === 's115') return this.sourceS115;
     if (kind === 'baidu') return this.sourceBaidu;
     if (kind === 'guangya') return this.sourceGuangya;
-    return this.sourceWopan;
+    if (kind === 'wopan') return this.sourceWopan;
+    return this.sourcePan139;
   }
 
   private setSourceByKind(kind: PanKind, source: PanCredentialSource): void {
@@ -195,7 +201,8 @@ struct PanConfigPage {
     else if (kind === 's115') this.sourceS115 = source;
     else if (kind === 'baidu') this.sourceBaidu = source;
     else if (kind === 'guangya') this.sourceGuangya = source;
-    else this.sourceWopan = source;
+    else if (kind === 'wopan') this.sourceWopan = source;
+    else this.sourcePan139 = source;
   }
 
   private async changeSource(kind: PanKind, source: PanCredentialSource): Promise<void> {
@@ -212,7 +219,8 @@ struct PanConfigPage {
     if (kind === 's115') return this.s115;
     if (kind === 'baidu') return this.baidu;
     if (kind === 'guangya') return this.guangya;
-    return this.wopan;
+    if (kind === 'wopan') return this.wopan;
+    return this.pan139;
   }
 
   private setStateByKind(kind: PanKind, cred: PanCredential): void {
@@ -222,7 +230,8 @@ struct PanConfigPage {
     else if (kind === 's115') this.s115 = cred;
     else if (kind === 'baidu') this.baidu = cred;
     else if (kind === 'guangya') this.guangya = cred;
-    else this.wopan = cred;
+    else if (kind === 'wopan') this.wopan = cred;
+    else this.pan139 = cred;
   }
 
   private async saveAlistConfig(): Promise<void> {
@@ -284,7 +293,7 @@ struct PanConfigPage {
     const cred: PanCredential = await PanConfig.get(kind);
     const src: PanCredential = this.getStateByKind(kind);
     cred.cookie = normalizeManualCookie(src.cookie);
-    if (kind === 'uc') cred.token = src.token.trim();
+    if (kind === 'uc' || kind === 'pan139') cred.token = src.token.trim();
     cred.ua = src.ua.trim();
     if (!(await PanConfig.set(cred))) { this.toast('保存失败（存储写入失败，请缩短 Cookie 后重试）'); return; }
     this.setStateByKind(kind, cred);
@@ -292,12 +301,16 @@ struct PanConfigPage {
     await syncPanCredentialsToJvm();
     await syncCatVodCredentials();
     let suffix: string = '';
-    if (this.getSourceByKind(kind) === 'app' && cred.cookie.length > 0) {
-      const synced: boolean = await syncCredentialToBackend(kind, cred.cookie);
+    if (this.getSourceByKind(kind) === 'app' && (cred.cookie.length > 0 || (kind === 'pan139' && cred.token.length > 0))) {
+      const valueToSync: string = cred.cookie.length > 0 ? cred.cookie : cred.token;
+      const synced: boolean = await syncCredentialToBackend(kind, valueToSync);
       suffix = synced ? '，已同步后端' : '';
     }
     if (kind === 'uc' && cred.token.length > 0) {
       await syncUcTvTokensToBackend(cred);
+    }
+    if (kind === 'pan139' && cred.token.length > 0) {
+      await syncRawCredentialToBackend('pan139', 'pan139_authorization', cred.token);
     }
     this.toast(PanConfig.kindLabel(kind) + '已保存' + suffix);
   }
@@ -313,6 +326,7 @@ struct PanConfigPage {
   private isLogged(kind: PanKind): boolean {
     const c: PanCredential = this.getStateByKind(kind);
     if (kind === 'ali') return c.token.trim().length > 0;
+    if (kind === 'pan139') return c.cookie.trim().length > 0 || c.token.trim().length > 0;
     return c.cookie.trim().length > 0;
   }
 
@@ -338,7 +352,8 @@ struct PanConfigPage {
     if (kind === 's115') return this.showRawS115;
     if (kind === 'baidu') return this.showRawBaidu;
     if (kind === 'guangya') return this.showRawGuangya;
-    return this.showRawWopan;
+    if (kind === 'wopan') return this.showRawWopan;
+    return this.showRawPan139;
   }
 
   private toggleShowRaw(kind: PanKind): void {
@@ -348,7 +363,8 @@ struct PanConfigPage {
     else if (kind === 's115') this.showRawS115 = !this.showRawS115;
     else if (kind === 'baidu') this.showRawBaidu = !this.showRawBaidu;
     else if (kind === 'guangya') this.showRawGuangya = !this.showRawGuangya;
-    else this.showRawWopan = !this.showRawWopan;
+    else if (kind === 'wopan') this.showRawWopan = !this.showRawWopan;
+    else this.showRawPan139 = !this.showRawPan139;
   }
 
   private goBack(): void {
@@ -378,6 +394,7 @@ struct PanConfigPage {
               this.CookieSection('baidu', '百度网盘', '登录 pan.baidu.com 后复制含 BDUSS/STOKEN 的 Cookie')
               this.CookieSection('guangya', '光鸭云盘', '登录 guangyapan.com 后复制 Cookie 或 accessToken（支持分享解析）')
               this.CookieSection('wopan', '联通云盘', '登录 pan.wo.cn 后复制 Cookie 或 accessToken（分享直链需登录态）')
+              this.CookieSection('pan139', '移动云盘 139', '登录 yun.139.com 或 mail.10086.cn 抓取 Cookie；Authorization Basic 令牌可选，用于分享直链解析')
               this.AListSection()
               this.WebDavSection()
               this.BiliSection()
@@ -465,6 +482,12 @@ struct PanConfigPage {
             })
             if (kind === 'uc') {
               this.LabeledInput('TV Token（可选）', this.getStateByKind(kind).token, (v: string): void => {
+                const cred: PanCredential = this.getStateByKind(kind);
+                cred.token = v;
+              })
+            }
+            if (kind === 'pan139') {
+              this.LabeledInput('Authorization（Basic 令牌，可选）', this.getStateByKind(kind).token, (v: string): void => {
                 const cred: PanCredential = this.getStateByKind(kind);
                 cred.token = v;
               })

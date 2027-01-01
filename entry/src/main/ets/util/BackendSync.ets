@@ -33,6 +33,7 @@ function envKey(kind: PanKind): string {
   if (kind === 's115') return '115_cookie';
   if (kind === 'guangya') return 'guangya_cookie';
   if (kind === 'wopan') return 'wopan_cookie';
+  if (kind === 'pan139') return 'pan139_cookie';
   return '';
 }
 

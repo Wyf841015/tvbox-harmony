@@ -31,6 +31,7 @@ import { S115Client } from '../api/pan/S115Client';
 import { QuarkClient } from '../api/pan/QuarkClient';
 import { GuangYaClient } from '../api/pan/GuangYaClient';
 import { WopanClient } from '../api/pan/WopanClient';
+import { Pan139Client } from '../api/pan/Pan139Client';
 
 /** POSIX PATH_MAX 为 4096，留足余量；超过此长度的远程非直链/超长地址不再直接交给播放器 */
 export const MAX_PLAYBACK_URL_LEN: number = 3072;
@@ -388,6 +389,11 @@ async function resolveOtherProvider(
     client = new WopanClient();
     if (shareId.length > 0) shareUrl = 'wopan://' + shareId + (fileId.length > 0 ? '@' + fileId : '')
       + (pwd.length > 0 ? '?pwd=' + encodeURIComponent(pwd) : '');
+  } else if (p === 'pan139' || p === '139' || p === '移动云盘') {
+    client = new Pan139Client();
+    if (shareId.length > 0) {
+      shareUrl = 'pan139://' + shareId + (pwd.length > 0 ? '@' + encodeURIComponent(pwd) : '');
+    }
   }
   if (client !== null && shareUrl.length > 0) {
     const res: PanResolveResult = await client.resolve(shareUrl);
@@ -397,7 +403,7 @@ async function resolveOtherProvider(
     if (res.error.length > 0) throw new Error(res.error);
   }
   throw new Error('暂不支持的网盘播放令牌（providerId=' + provider
-    + '；目前支持夸克/UC/阿里/百度/115/光鸭/我盘），请切换其他线路');
+    + '；目前支持夸克/UC/阿里/百度/115/光鸭/联通/移动云盘 139），请切换其他线路');
 }
 
 async function resolveTokenObject(token: Record<string, Object>): Promise<ResolvedInner> {
@@ -425,6 +431,27 @@ async function resolveTokenObject(token: Record<string, Object>): Promise<Resolv
       if (isHttpUrl(u)) {
         return { url: u, headers: cleanHeaders(), label: '移动云盘 139 原画' };
       }
+    }
+    // 令牌未内嵌签名直链：用已配置的移动云盘 139 Cookie/Authorization 换链
+    const shareCode: string = firstText(envelope, ['shareCode', 'linkID', 'linkId'])
+      || firstText(play, ['shareCode', 'linkID', 'linkId']);
+    const filePath: string = firstText(envelope, ['path', 'coPath', 'filePath'])
+      || firstText(play, ['path', 'coPath', 'filePath']);
+    if (shareCode.length > 0 && filePath.length > 0) {
+      const passCode: string = firstText(envelope, ['passCode', 'passwd'])
+        || firstText(play, ['passCode', 'passwd']);
+      try {
+        const url139: string = await new Pan139Client().resolveByShare(shareCode, filePath, passCode);
+        if (isHttpUrl(url139)) {
+          return { url: url139, headers: cleanHeaders(), label: '移动云盘 139 原画' };
+        }
+      } catch (e) {
+        throw new Error('139 云盘换取直链失败：' + (e as Error).message);
+      }
+    }
+    const cred139: PanCredential = await PanConfig.get('pan139');
+    if (!PanConfig.isConfigured(cred139)) {
+      throw new Error('139 云盘播放令牌未携带可用直链，请先在【设置】→【Cookie 配置】登录移动云盘 139');
     }
     throw new Error('139 云盘播放令牌未携带可用直链（可能已过期），请切换其他线路或解析接口');
   }

@@ -20,6 +20,10 @@ export function detectPanByFlag(flag: string): PanHit | null {
   if (f.indexOf('阿里') >= 0 || f.toLowerCase().indexOf('ali') >= 0) return { kind: 'ali', label: '阿里云盘' };
   if (f.indexOf('百度') >= 0 || f.toLowerCase().indexOf('baidu') >= 0) return { kind: 'baidu', label: '百度网盘' };
   if (f.indexOf('115') >= 0) return { kind: 's115', label: '115 网盘' };
+  if (f.indexOf('移动云盘') >= 0 || f.indexOf('中国移动云盘') >= 0
+    || f.toLowerCase().indexOf('pan139') >= 0 || f.indexOf('139云盘') >= 0) {
+    return { kind: 'pan139', label: '移动云盘 139' };
+  }
   return null;
 }
 
@@ -32,6 +36,10 @@ export function detectPanByUrl(url: string): PanHit | null {
   if (u.startsWith('uc://') || u.indexOf('drive.uc.cn') >= 0 || u.indexOf('pc-api.uc.cn') >= 0) return { kind: 'uc', label: 'UC 网盘' };
   if (u.startsWith('baidu://') || u.indexOf('pan.baidu.com') >= 0 || u.indexOf('yun.baidu.com') >= 0) return { kind: 'baidu', label: '百度网盘' };
   if (u.startsWith('115://') || u.indexOf('115.com') >= 0) return { kind: 's115', label: '115 网盘' };
+  // 只匹配分享页/令牌域名；wxkdhls.mcloud.139.com 是已签名 CDN 直链，无需登录态
+  if (u.startsWith('pan139://') || u.indexOf('yun.139.com') >= 0 || u.indexOf('caiyun.139.com') >= 0) {
+    return { kind: 'pan139', label: '移动云盘 139' };
+  }
   return null;
 }
 

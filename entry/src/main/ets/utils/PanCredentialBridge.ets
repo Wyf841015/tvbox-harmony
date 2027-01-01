@@ -131,6 +131,9 @@ async function panFilesFor(kind: PanKind, cred: PanCredential): Promise<Record<s
   } else if (kind === 'wopan') {
     // 内嵌 jar 还没有联通 spider，先写文件凭证，待 jar 支持后可直接消费
     files['wopan.txt'] = jsonText({ 'cookie': cookie, 'token': cred.token });
+  } else if (kind === 'pan139') {
+    // 移动云盘 139：同时保存 Cookie 与 Authorization（Basic 令牌），供 Guard/内嵌 jar 读取
+    files['pan139.txt'] = jsonText({ 'cookie': cookie, 'authorization': cred.token.trim() });
   }
   return files;
 }
@@ -143,7 +146,8 @@ const JVM_PREF_KEYS: Record<PanKind, string> = {
   's115': 'Wex_pan115_cookie',
   'baidu': 'Wex_baidu_cookie',
   'guangya': 'Wex_guangya_cookie',
-  'wopan': 'Wex_wopan_cookie'
+  'wopan': 'Wex_wopan_cookie',
+  'pan139': 'Wex_pan139_cookie'
 };
 
 const JVM_KEY_TO_KIND: Record<string, PanKind> = {
@@ -153,7 +157,9 @@ const JVM_KEY_TO_KIND: Record<string, PanKind> = {
   'Wex_pan115_cookie': 's115',
   'Wex_baidu_cookie': 'baidu',
   'Wex_guangya_cookie': 'guangya',
-  'Wex_wopan_cookie': 'wopan'
+  'Wex_wopan_cookie': 'wopan',
+  'Wex_pan139_cookie': 'pan139',
+  'Wex_139_cookie': 'pan139'
 };
 
 let lastSynced: string = '';

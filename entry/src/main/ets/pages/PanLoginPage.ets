@@ -1,8 +1,9 @@
 /**
  * PanLoginPage - 内嵌 WebView 登录页（方案 A + C）
  * 用户在该页完成对应网盘登录，登录成功后：
- *  - 方案 A（夸克/UC/115/百度）：从 WebCookieManager 抓取域下 Cookie 写回 PanConfig；
+ *  - 方案 A（夸克/UC/115/百度/光鸭/联通/移动139）：从 WebCookieManager 抓取域下 Cookie 写回 PanConfig；
  *  - 方案 C（阿里）：登录成功后从 localStorage 中读 refresh_token 写回 PanConfig。
+ *  移动云盘 139 额外从 Cookie/localStorage 提取 Authorization / skey / auth_token 等鉴权字段。
  *
  * 通过 router.pushUrl 传入参数：
  *   kind: PanKind
@@ -13,7 +14,7 @@ import { window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { PanConfig, PanCredential, PanKind, PanCredentialSource } from '../utils/PanConfig';
-import { syncCredentialToBackend } from '../util/BackendSync';
+import { syncCredentialToBackend, syncRawCredentialToBackend } from '../util/BackendSync';
 import { Palette } from '../utils/ThemeManager';
 import { GlassScene, blurStyleFor, blurOptions, tintFor, materialFor } from '../utils/MaterialSpec';
 import { getTopSafeAreaVp, getTopSafeAreaSync, getBottomSafeAreaVp, getLeftSafeAreaVp, getRightSafeAreaVp } from '../utils/ScreenAdapter';
@@ -75,6 +76,16 @@ const META: Record<string, KindMeta> = {
     cookieDomains: ['https://pan.wo.cn', 'https://panservice.mail.wo.cn'],
     ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     finishHints: ['/home', '/disk', 'index']
+  },
+  'pan139': {
+    // 移动云盘 139：yun.139.com 主站可扫码登录；mail.10086.cn 的 Os_SSo_Sid/RMKEY 也可快速登录
+    loginUrl: 'https://yun.139.com/',
+    cookieDomains: [
+      'https://yun.139.com', 'https://mail.10086.cn', 'https://caiyun.139.com',
+      'https://share-kd-njs.yun.139.com', 'https://user-njs.yun.139.com'
+    ],
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    finishHints: ['/w/', '/disk', 'index']
   }
 };
 
@@ -113,7 +124,8 @@ struct PanLoginPage {
   aboutToAppear(): void {
     const p = router.getParams() as RouteParams;
     const raw: string = p && typeof p.kind === 'string' ? p.kind : 'ali';
-    if (raw === 'ali' || raw === 'quark' || raw === 'uc' || raw === 's115' || raw === 'baidu' || raw === 'guangya' || raw === 'wopan') {
+    if (raw === 'ali' || raw === 'quark' || raw === 'uc' || raw === 's115' || raw === 'baidu'
+      || raw === 'guangya' || raw === 'wopan' || raw === 'pan139') {
       this.kind = raw as PanKind;
     }
     this.initSafeArea();
@@ -263,10 +275,96 @@ struct PanLoginPage {
     return '';
   }
 
+  /** 解析 Cookie 头为小写键 -> 值（自动 decodeURIComponent） */
+  private parseCookieMap(cookie: string): Map<string, string> {
+    const out: Map<string, string> = new Map();
+    const parts: string[] = cookie.split(';');
+    for (const part of parts) {
+      const eq: number = part.indexOf('=');
+      if (eq <= 0) continue;
+      const k: string = part.substring(0, eq).trim().toLowerCase();
+      let v: string = part.substring(eq + 1).trim();
+      try { v = decodeURIComponent(v); } catch (_e) {}
+      if (k.length > 0 && v.length > 0) out.set(k, v);
+    }
+    return out;
+  }
+
+  /** 读取移动云盘网页端 localStorage/sessionStorage 中的鉴权字段 */
+  private async fetchPan139Storage(): Promise<Record<string, string>> {
+    const js: string = '(function(){try{var out={};var pat=/auth|skey|token|account|ud_id|a_k/i;'
+      + 'var stores=[localStorage,sessionStorage];for(var s=0;s<stores.length;s++){var st=stores[s];'
+      + 'var all=Object.keys(st);for(var i=0;i<all.length;i++){var k=all[i];if(pat.test(k)){'
+      + 'var v=st.getItem(k);if(v&&v.length<2048)out[k]=v;}}}return JSON.stringify(out);}'
+      + 'catch(e){return "{}";}})();';
+    try {
+      const r: string = this.normalizeJsString(await this.controller.runJavaScript(js));
+      if (r.length === 0) return {};
+      return JSON.parse(r) as Record<string, string>;
+    } catch (_e) {
+      return {};
+    }
+  }
+
+  /** 移动云盘 139：抓取 Cookie + Authorization Basic 令牌 + skey/auth_token 等鉴权字段 */
+  private async doCapturePan139(): Promise<void> {
+    const cookie: string = normalizeManualCookie(await this.collectCookies());
+    const jar: Map<string, string> = this.parseCookieMap(cookie);
+    const storage: Record<string, string> = await this.fetchPan139Storage();
+    const pick = (names: string[]): string => {
+      for (const n of names) {
+        const fromJar: string | undefined = jar.get(n.toLowerCase());
+        if (fromJar !== undefined && fromJar.length > 0) return fromJar;
+        const keys: string[] = Object.keys(storage);
+        for (const k of keys) {
+          if (k.toLowerCase() === n.toLowerCase() && storage[k].length > 0) return storage[k];
+        }
+      }
+      return '';
+    };
+    const auth: string = pick(['authorization', 'Authorization']);
+    const skey: string = pick(['skey', 'mcloud-skey']);
+    const authToken: string = pick(['auth_token', 'x-m4c-token']);
+    const account: string = pick(['ORCHES-I-ACCOUNT-ENCRYPT', 'x-m4c-account', 'ud_id']);
+    const aK: string = pick(['a_k']);
+    if (cookie.length === 0 && auth.length === 0 && skey.length === 0) {
+      this.toast('未抓到移动云盘 Cookie，请先在 yun.139.com 或 mail.10086.cn 完成登录');
+      return;
+    }
+    const cred: PanCredential = await PanConfig.get('pan139');
+    cred.cookie = cookie;
+    cred.token = auth;
+    cred.extra = JSON.stringify({
+      'skey': skey, 'authToken': authToken, 'account': account, 'aK': aK
+    });
+    cred.ua = this.meta().ua;
+    if (!(await PanConfig.set(cred))) {
+      this.toast('移动云盘凭证保存失败（存储写入失败）');
+      return;
+    }
+    resetPanCredentialSync();
+    await syncPanCredentialsToJvm();
+    await syncCatVodCredentials();
+    this.captured = true;
+    const source: PanCredentialSource = await PanConfig.getCredentialSource('pan139');
+    if (source === 'app') {
+      const synced: boolean = await syncCredentialToBackend('pan139', cookie.length > 0 ? cookie : auth);
+      if (auth.length > 0) await syncRawCredentialToBackend('pan139', 'pan139_authorization', auth);
+      this.toast('移动云盘 139 Cookie 已保存' + (synced ? '并同步后端' : '')
+        + (auth.length > 0 ? '（含 Authorization）' : ''));
+    } else {
+      this.toast('移动云盘 139 Cookie 已保存（后端优先，不覆盖后端配置）');
+    }
+  }
+
   private async doCapture(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
+      if (this.kind === 'pan139') {
+        await this.doCapturePan139();
+        return;
+      }
       if (this.kind === 'ali') {
         const rt: string = await this.fetchAliRefreshToken();
         if (rt.length === 0) {

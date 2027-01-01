@@ -1806,7 +1806,10 @@ struct PlayerPage {
       }
       // 网盘播放前：探测 flag/url，未配置 Cookie 时提示去登录
       const panHit: PanHit | null = detectPan(this.flag, this.playUrl);
-      if (panHit) {
+      // 139 已签名 CDN HLS 直链（wxkdhls.mcloud.139.com）无需登录态，避免误弹登录框
+      const isPan139SignedCdn: boolean = panHit !== null && panHit.kind === 'pan139'
+        && this.playUrl.indexOf('mcloud.139.com') >= 0;
+      if (panHit && !isPan139SignedCdn) {
         try {
           const cred: PanCredential = await PanConfig.get(panHit.kind);
           const hasCred: boolean = PanConfig.isConfigured(cred);

@@ -3,13 +3,13 @@
  * 主凭证（refresh_token / Cookie）落到系统 AssetStoreKit 加密存储，
  * 不再明文写 Preferences（root / 备份 / 调试包可以直接读出）。
  * Preferences 只保留非敏感的"凭证来源"偏好。
- * 支持的类型：ali / quark / uc / s115 / baidu / guangya / wopan
+ * 支持的类型：ali / quark / uc / s115 / baidu / guangya / wopan / pan139
  */
 import { PreferencesUtil } from './PreferencesUtil';
 import { asset } from '@kit.AssetStoreKit';
 import { util } from '@kit.ArkTS';
 
-export type PanKind = 'ali' | 'quark' | 'uc' | 's115' | 'baidu' | 'guangya' | 'wopan';
+export type PanKind = 'ali' | 'quark' | 'uc' | 's115' | 'baidu' | 'guangya' | 'wopan' | 'pan139';
 
 /** 凭证来源：app=App 凭证同步后端；backend=保留后端自己的配置 */
 export type PanCredentialSource = 'app' | 'backend';
@@ -42,7 +42,7 @@ export function emptyCredential(kind: PanKind): PanCredential {
 const PREF_KEY_PREFIX: string = 'pan_config_';   // 仅用于迁移旧明文，迁移完就删
 const PREF_SOURCE_PREFIX: string = 'pan_credential_source_';
 const PREF_CHUNKS_PREFIX: string = 'pan_cred_chunks_';
-const KINDS: PanKind[] = ['ali', 'quark', 'uc', 's115', 'baidu', 'guangya', 'wopan'];
+const KINDS: PanKind[] = ['ali', 'quark', 'uc', 's115', 'baidu', 'guangya', 'wopan', 'pan139'];
 
 /** 进程内凭证缓存：AssetStoreKit 只有异步 API，getSync 从缓存读 */
 const credCache: Map<PanKind, PanCredential> = new Map();
@@ -233,6 +233,7 @@ export class PanConfig {
   /** 是否已有可用主凭证 */
   static isConfigured(cred: PanCredential): boolean {
     if (cred.kind === 'ali') return cred.token.length > 0;
+    if (cred.kind === 'pan139') return cred.cookie.length > 0 || cred.token.length > 0;
     return cred.cookie.length > 0;
   }
 
@@ -250,6 +251,7 @@ export class PanConfig {
     if (kind === 'baidu') return '百度网盘';
     if (kind === 'guangya') return '光鸭云盘';
     if (kind === 'wopan') return '联通云盘';
+    if (kind === 'pan139') return '移动云盘 139';
     return kind;
   }
 }

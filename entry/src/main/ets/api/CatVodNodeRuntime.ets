@@ -292,6 +292,13 @@ class CatVodNodeRuntime {
         if (cred.cookie.length > 0) {
           await putJson('/website/api/guangya/token', { 'value': cred.cookie });
         }
+      } else if (kind === 'pan139') {
+        if (cred.cookie.length > 0) {
+          await generic('pan139', 'cookie', cred.cookie);
+        }
+        if (cred.token.length > 0) {
+          await generic('pan139', 'authorization', cred.token);
+        }
       }
     }
     const bili: string = await BiliConfig.get();
