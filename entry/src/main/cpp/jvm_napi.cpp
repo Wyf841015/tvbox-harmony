@@ -519,28 +519,63 @@ static void uninstallCreateGuards(bool restoreOld) {
 
 // 运行期 JVM fatal(exit/abort 钩子) 在进程被 _exit 前写一个标记文件。
 // 下次冷启动若看到该标记，JvmBoot 会把 JIT 自动降级为解释模式，避免 30s 后运行期崩溃形成循环闪退。
-static void WriteRuntimeFatalMarker(const char *reason) {
-    if (g_inCreate || g_filesDir.empty()) return;
-    std::string path = g_filesDir + "/jvm_runtime_fatal.marker";
-    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) return;
-    char buf[256];
-    const time_t now = time(nullptr);
-    int n = snprintf(buf, sizeof(buf), "time=%ld reason=%s\n", static_cast<long>(now),
-                     reason != nullptr ? reason : "unknown");
-    if (n > 0) {
-        const ssize_t ignored = write(fd, buf, static_cast<size_t>(n > static_cast<int>(sizeof(buf)) ? sizeof(buf) : n));
-        (void)ignored;
-        fsync(fd);
+// 【AMCL 借鉴】标记写入可能发生在崩溃/signal 上下文，只使用 async-signal-safe 调用
+// （open/write/close/time），不用 std::string/snprintf/堆分配；路径在 JreStart 阶段预拼好。
+static char g_fatalMarkerPath[512] = {0};
+
+static void UpdateFatalMarkerPath() {
+    if (g_filesDir.empty()) { g_fatalMarkerPath[0] = '\0'; return; }
+    const std::string p = g_filesDir + "/jvm_runtime_fatal.marker";
+    if (p.size() < sizeof(g_fatalMarkerPath)) {
+        memcpy(g_fatalMarkerPath, p.c_str(), p.size() + 1);
+    } else {
+        g_fatalMarkerPath[0] = '\0';
     }
+}
+
+static size_t AppendText(char *dst, size_t cap, size_t pos, const char *s) {
+    if (s == nullptr) return pos;
+    while (*s != '\0' && pos + 1 < cap) dst[pos++] = *s++;
+    return pos;
+}
+
+static size_t AppendLong(char *dst, size_t cap, size_t pos, long value) {
+    char tmp[24];
+    int n = 0;
+    unsigned long uv = value < 0 ? 0UL - static_cast<unsigned long>(value)
+                                 : static_cast<unsigned long>(value);
+    do {
+        tmp[n++] = static_cast<char>('0' + (uv % 10));
+        uv /= 10;
+    } while (uv != 0 && n < static_cast<int>(sizeof(tmp)));
+    if (value < 0 && pos + 1 < cap) dst[pos++] = '-';
+    while (n > 0 && pos + 1 < cap) dst[pos++] = tmp[--n];
+    return pos;
+}
+
+static void WriteRuntimeFatalMarker(const char *reason) {
+    if (g_inCreate || g_fatalMarkerPath[0] == '\0') return;
+    int fd = open(g_fatalMarkerPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    char buf[320];
+    size_t pos = 0;
+    pos = AppendText(buf, sizeof(buf), pos, "time=");
+    pos = AppendLong(buf, sizeof(buf), pos, static_cast<long>(time(nullptr)));
+    pos = AppendText(buf, sizeof(buf), pos, " reason=");
+    pos = AppendText(buf, sizeof(buf), pos, reason != nullptr ? reason : "unknown");
+    if (pos + 1 < sizeof(buf)) buf[pos++] = '\n';
+    const ssize_t ignored = write(fd, buf, pos);
+    (void)ignored;
+    fsync(fd);
     close(fd);
 }
 
 // jadx 源码：exit/abort 钩子必须记录；启动期改为 siglongjmp 回收，运行期写致命标记后仍 _exit。
+// 运行期先写标记再做日志：崩溃上下文里日志的 mutex/分配可能死锁，标记必须最先落盘。
 static void JNICALL VmExit(jint code) {
-    char b[64]; snprintf(b, sizeof(b), "[jvm] exit(%d)", code);
-    vmLogWrite(b);
     if (g_inCreate) {
+        char b[64]; snprintf(b, sizeof(b), "[jvm] exit(%d)", static_cast<int>(code));
+        vmLogWrite(b);
         if (currentTid() == g_createTid) {
             snprintf(g_createFail, sizeof(g_createFail), "JVM exit hook code=%d", static_cast<int>(code));
             siglongjmp(g_createJmp, 1);
@@ -550,11 +585,13 @@ static void JNICALL VmExit(jint code) {
     char marker[64];
     snprintf(marker, sizeof(marker), "exit code=%d", static_cast<int>(code));
     if (code != 0) WriteRuntimeFatalMarker(marker);
+    char b[64]; snprintf(b, sizeof(b), "[jvm] exit(%d)", static_cast<int>(code));
+    vmLogWrite(b);
     _exit(code == 0 ? 1 : code);
 }
 static void JNICALL VmAbort() {
-    vmLogWrite("[jvm] abort()");
     if (g_inCreate) {
+        vmLogWrite("[jvm] abort()");
         if (currentTid() == g_createTid) {
             snprintf(g_createFail, sizeof(g_createFail), "JVM abort hook");
             siglongjmp(g_createJmp, 1);
@@ -562,6 +599,7 @@ static void JNICALL VmAbort() {
         forwardFatalToBootThread("JVM abort hook on non-boot thread");
     }
     WriteRuntimeFatalMarker("abort()");
+    vmLogWrite("[jvm] abort()");
     _exit(134);
 }
 
@@ -687,6 +725,7 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
     int useInterpreter = 0;
     if (argc >= 5) napi_get_value_int32(env, args[4], &useInterpreter);
     if (argc >= 6) g_filesDir = getStr(args[5]);
+    UpdateFatalMarkerPath();
 
     std::string ret;
     const int runtimeState = g_jvmRuntimeState.load(std::memory_order_acquire);
