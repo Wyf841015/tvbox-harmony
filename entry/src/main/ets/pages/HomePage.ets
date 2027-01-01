@@ -325,7 +325,7 @@ struct HomePage {
     }
   }
 
-  /** 品牌名后小字：按当前源的实际运行方式判断（py 源 / 猫源 / 海阔 / JVM 模式） */
+  /** 应用名下方小字：按当前源的实际运行方式判断（py 源 / 猫源 / 海阔 / JVM 模式） */
   private async refreshRuntimeLabel(): Promise<void> {
     const seq: number = ++this.runtimeLabelSeq;
     // 1) 当前源为 py 脚本源 → Python
@@ -1447,7 +1447,7 @@ struct HomePage {
     return Math.max(0, w - hPad * 2 - this.leftInset - this.rightInset - (this.isLand ? 88 : 0));
   }
 
-  /** 顶栏紧凑模式：窄屏/安全区较大时隐藏运行环境标签、收窄品牌与源名，优先保住右侧两个按钮 */
+  /** 顶栏紧凑模式：窄屏/安全区较大时收窄品牌与源名，优先保住右侧两个按钮（运行环境标签位于应用名下方，仍保持显示） */
   private topBarCompact(): boolean {
     return this.topBarAvailWidth() < 520;
   }
@@ -1455,7 +1455,7 @@ struct HomePage {
   /** 当前源名最大宽度：为品牌区与搜索/强制刷新两个 36vp 按钮留足空间 */
   private topBarChipMaxWidth(): number {
     const avail: number = this.topBarAvailWidth();
-    const brand: number = this.topBarCompact() ? 92 : 136;
+    const brand: number = this.topBarCompact() ? 108 : 136;
     const buttons: number = DS.iconButtonSize * 2 + 16;
     const chipChrome: number = 36;
     return Math.max(48, Math.min(160, Math.floor(avail - brand - buttons - chipChrome)));
@@ -1478,24 +1478,30 @@ struct HomePage {
           .accessibilityRole(AccessibilityRoleType.BUTTON)
           .flexShrink(0)
           .onClick(() => this.openLineSwitchMenu())
-        Text('鸿视')
-          .fontSize(DS.titleFont(this.bp) - 4)
-          .fontColor(Palette.textPrimary(this.isDark))
-          .fontWeight(FontWeight.Bold)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: this.topBarCompact() ? 52 : 100 })
-        if (this.runtimeLabel.length > 0 && !this.topBarCompact()) {
-          Text(this.runtimeLabel)
-            .fontSize(10)
-            .fontColor(Palette.textTertiary(this.isDark))
+        Column({ space: 0 }) {
+          Text('鸿视')
+            .fontSize(DS.titleFont(this.bp) - 4)
+            .fontColor(Palette.textPrimary(this.isDark))
+            .fontWeight(FontWeight.Bold)
             .maxLines(1)
-            .padding({ left: 4, right: 5, top: 2, bottom: 2 })
-            .borderRadius(4)
-            .backgroundColor(Palette.glassBorder(this.isDark))
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: this.topBarCompact() ? 52 : 100 })
+          // 运行环境标识：缩小后置于应用名下方，不额外占用顶栏横向空间，窄屏也保持可见
+          if (this.runtimeLabel.length > 0) {
+            Text(this.runtimeLabel)
+              .fontSize(9)
+              .lineHeight(11)
+              .fontColor(Palette.textTertiary(this.isDark))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: this.topBarCompact() ? 72 : 100 })
+          }
         }
+        .alignItems(HorizontalAlign.Start)
+        .justifyContent(FlexAlign.Center)
+        .flexShrink(1)
       }
-      .padding({ right: 8, top: 6, bottom: 6 })
+      .padding({ right: 8 })
       .flexShrink(1)
 
       Blank()
