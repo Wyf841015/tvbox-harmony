@@ -74,6 +74,9 @@ public class SpiderRunner {
         synchronized (JAR_LOADERS) {
             existing = JAR_LOADERS.get(jarPath);
             if (existing != null) return existing;
+            // 修正 dex2jar 产物里指向接口静态方法的 Methodref（接口方法必须以 InterfaceMethodref 调用）
+            // 兜底覆盖已缓存、不会重新转换的 jar（如 godex_*.jar）
+            com.tvboxhost.ClassFilePatcher.patchLegacyBytecode(jarPath);
             // 修正 dex2jar 把 Pan.init 的 super 调用错编成自递归的问题
             com.tvboxhost.ClassFilePatcher.patchPanInit(jarPath);
             // Amns 系 NativeAmns 加载 so 前补 chmod +x（否则 Harmony dlopen Invalid argument）

@@ -66,6 +66,7 @@
 - 站点 jar 运行时 `dex2jar`（classes.dex → class jar），child-first `URLClassLoader` 优先加载站点类；
 - 修复 dex2jar 2.4 对 R8 优化 dex 的两处错误（匿名类/`TypeToken` 被错误实例化）；
 - 修复 `Pan.init` 被编译成自递归的 `invokespecial` 问题（`ClassFilePatcher`）；
+- 通用字节码兼容修复（`ClassFileCompat`，接入 `FixJarUtf8` 与 `ClassFilePatcher`/`jarLoader`）：dex2jar 把 Java 8+ 接口静态方法（如 `Comparator.comparing`）写成 `CONSTANT_Methodref` 且 class 版本为 49，HotSpot 17 报 `IncompatibleClassChangeError: ... must be InterfaceMethodref constant`；不改原 class 版本、不重算栈图，改为在 jar 内生成 version 52 桥接类 `com/tvboxhost/gen/IfStaticBridge` 并用 ASM 改写 `invokestatic` 指向桥接方法；
 - 注册 Android 风格 `AES/ECB/PKCS7Padding`，解决 JVM `NoSuchAlgorithmException`；
 - 补 `com.github.catvod.crawler.SpiderApi` 兼容类、org.json 宽松 `getString`；
 - 代理入口类名自动适配 `ProxyOrigin` / `Proxy`，端口探测 `do=ck` 直接返回 `ok`。

@@ -85,3 +85,26 @@ bash tools/jvm-host/dex2jar-patch/apply.sh   # 给 resfile/jvm-host/lib 的 dex-
 ```
 
 补丁后 85 个 guard 类 homeContent 从 1 OK → 63 OK。
+
+## 字节码兼容补丁：接口静态方法调用（`ClassFileCompat`）
+
+Go 原生 javajive（以及 Java d2j）把 dex 的 `invoke-static` 一律写成 `CONSTANT_Methodref`，并把 class 版本写成 49（Java 5）。当目标是 Java 8+ 接口静态方法（如 `java.util.Comparator.comparing(Function)`、`naturalOrder()`）时，HotSpot 17 要求指令以 `CONSTANT_InterfaceMethodref` 调用，否则运行期报：
+
+```
+java.lang.IncompatibleClassChangeError: Method 'java.util.Comparator
+java.util.Comparator.comparing(java.util.function.Function)' must be InterfaceMethodref constant
+```
+
+不能简单把常量池 tag 10 改 11 或把 class 升到 52：前者报 `VerifyError: Illegal type in constant pool`（49 版本不允许），后者因方法缺 `StackMapTable` 报 `VerifyError: Expecting a stackmap frame at branch target`。因此 `com.tvboxhost.ClassFileCompat` 采用「桥接类」方案，**不改原 class 版本、不重算栈图**：
+
+1. 扫描 jar 内每个 class 常量池，找出 owner 为接口、且匹配到 `static` 方法的 `Methodref`（反射 `Class.forName(..., false, ...)` 确认）；
+2. 在 jar 内生成 version 52 的 `com/tvboxhost/gen/IfStaticBridge`，按排序后的目标分配 `b0,b1,…` 静态方法，方法体内用 `InterfaceMethodref + invokestatic` 调真接口方法（无分支，无需 StackMapTable）；
+3. 用 ASM 把原 class 中对应 `INVOKESTATIC`（`itf=false`）改指桥接类同名签名静态方法（`Methodref` 指向普通类，49 版本合法）；
+4. 原子替换 jar，返回改写 class 数；jar 内已有桥接类时直接返回 0（幂等），结果按 `path|length|mtime` 缓存。
+
+接入点：
+
+- `FixJarUtf8.repair`：两条 dex2jar 转换链路（Go `convertDexToJar` / Java `convert`）结束时调用，返回 JSON 增加 `"compat":N`；`badCount==0` 早返回分支也会执行；
+- `ClassFilePatcher.patchLegacyBytecode` → `SpiderRunner.jarLoader`：加载 jar 前兜底，覆盖设备上已缓存、不会再重新转换的 `godex_*.jar`。
+
+验证基线：`godex_34f18e14_78.jar`（AnimeAiGongHeGuo 守卫包）中 `com/github/catvod/spider/merge/c4/a.class`（major 49，`#65 Methodref Comparator.comparing`）被改写为 `invokestatic com/tvboxhost/gen/IfStaticBridge.b0`，设备上缓存 jar 6,186,926 B → 3,442,938 B；真机播放第 01 集解析成功（`mpv parse gate: resolved=true sourceKey=AnimeAiGongHeGuo flag=日语`），不再出现 `IncompatibleClassChangeError`。

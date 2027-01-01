@@ -26,7 +26,7 @@ public final class FixJarUtf8 {
     public static String repair(String jarPath) {
         File src = new File(jarPath);
         long t0 = System.currentTimeMillis();
-        int total = 0, badCount = 0, fixed = 0, left = 0;
+        int total = 0, badCount = 0, fixed = 0, left = 0, compat = 0;
         File tmp = new File(jarPath + ".utf8fix.tmp");
         try (ZipFile zin = new ZipFile(src)) {
             Enumeration<? extends ZipEntry> en = zin.entries();
@@ -40,8 +40,10 @@ public final class FixJarUtf8 {
             return "{\"ok\":false,\"error\":\"" + escape(String.valueOf(t)) + "\"}";
         }
         if (badCount == 0) {
-            return "{\"ok\":true,\"total\":" + total + ",\"fixed\":0,\"left\":0,\"ms\":"
-                + (System.currentTimeMillis() - t0) + "}";
+            // 常量池 UTF8 无损坏时也要做接口静态方法调用兼容修复（dex2jar 产物 Methodref 误用）
+            compat = com.tvboxhost.ClassFileCompat.patchJar(jarPath);
+            return "{\"ok\":true,\"total\":" + total + ",\"fixed\":0,\"left\":0,\"compat\":"
+                + compat + ",\"ms\":" + (System.currentTimeMillis() - t0) + "}";
         }
         try (ZipFile zin = new ZipFile(src);
              ZipOutputStream zout = new ZipOutputStream(new FileOutputStream(tmp))) {
@@ -72,8 +74,10 @@ public final class FixJarUtf8 {
             try { tmp.delete(); } catch (Throwable ignore) {}
             return "{\"ok\":false,\"error\":\"replace jar failed\"}";
         }
+        compat = com.tvboxhost.ClassFileCompat.patchJar(jarPath);
         return "{\"ok\":true,\"total\":" + total + ",\"fixed\":" + fixed
-            + ",\"left\":" + left + ",\"ms\":" + (System.currentTimeMillis() - t0) + "}";
+            + ",\"left\":" + left + ",\"compat\":" + compat + ",\"ms\":"
+            + (System.currentTimeMillis() - t0) + "}";
     }
 
     /** 返回 null 表示无需修复或无法安全修复 */

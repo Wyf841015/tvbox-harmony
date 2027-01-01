@@ -284,3 +284,13 @@ EOF
 - **Release `-remove-log` 会删除 `console.info`**：关键启动诊断必须用 `hilog.info`，否则 Release 包在真机上无法通过日志判断 JVM / Python / Node 是否启动；排查时先 `hilog -b INFO`，再用 `hilog -x -e '...'` 非阻塞读取（不带 `-x` 会一直阻塞）。
 - **`DT_NEEDED` 预编译库必须放进 `entry/libs/<abi>/`**：hvigor 的 `collectAllLibs: true` 只收集 `entry/libs/<abi>/`，`target_link_directories` 仅提供链接路径、不会把被链接的 `.so` 打进 HAP。`libdexvm_napi.so` 依赖 `libdexvm_bridge.so`，漏打包时真机报 `MUSL-LDSO: load libdexvm_bridge.so failed, errno=2`，全部 `csp_*Guard` JVM 源检测失败。修复：`CMakeLists.txt` 在配置期 `file(COPY ...)` 把 bridge 同步到 `${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/arm64-v8a`（注意 `cpp` 到 `entry` 是三级 `../../../`，少一级会误写到 `entry/src/libs/`）。
 - **全运行态交叉验证基线**（同一签名 HAP 真机实测）：Node 猫源 96 源 74 成功 / 22 失败；JVM Guard 98 源 54 成功 / 44 失败；Python 193 源 116 成功 / 77 失败；失败项主要是源自身空源/超时，运行态不再出现 `MUSL-LDSO`、`export name`、`runtime not ready`。
+
+---
+
+## 14. dex2jar 接口静态方法调用兼容（`ClassFileCompat`）
+
+- **现象**：Guard 源（如 `AnimeAiGongHeGuo`）播放解析报 `java.lang.IncompatibleClassChangeError: Method 'java.util.Comparator java.util.Comparator.comparing(java.util.function.Function)' must be InterfaceMethodref constant`；源码定位在 `godex_*.jar` 的混淆类 `com/github/catvod/spider/merge/c4/a.class` 的 `invokestatic #65`。
+- **根因**：JVM 规范要求调用接口静态方法（Java 8+）必须使用 `CONSTANT_InterfaceMethodref` 且 class 版本 ≥ 52；Go 原生 javajive dex2jar 不区分 dex 的方法引用种类，一律写 `CONSTANT_Methodref`（tag 10）并把主版本写成 49。这与 JRE 裁剪无关（`java.base` 完整，jdeps 校验无缺失类/方法）。
+- **不能直接改 tag 或升级版本**：49 + InterfaceMethodref → `VerifyError: Illegal type in constant pool`；52 + InterfaceMethodref 但类无 `StackMapTable` → `VerifyError: Expecting a stackmap frame at branch target`（升级必须全量重算栈图，需要完整 classpath，不可靠）。
+- **落地**：`com.tvboxhost.ClassFileCompat` 在 jar 内生成 version 52 桥接类 `com/tvboxhost/gen/IfStaticBridge`（每目标一个 `bN` 静态方法，内部 InterfaceMethodref 调用），再用 ASM 把原 class 的 `invokestatic` 改指桥接方法（Methodref 指普通类，49 版本合法）；不改原版本、不重算栈图。接入两条转换链路（`FixJarUtf8.repair`，返回 JSON 增 `"compat":N`，含 `badCount==0` 早返回）与加载兜底（`ClassFilePatcher.patchLegacyBytecode` → `SpiderRunner.jarLoader`，覆盖已缓存 jar）；幂等且结果按 `path|length|mtime` 缓存，异常吞掉不影响加载。
+- **验证**：本机最小用例（49+Methodref → 补丁后可加载可调用）+ 真机 `godex_34f18e14_78.jar` 6,186,926 B → 3,442,938 B（与本地补丁产物一致），播放第 01 集 `mpv parse gate: resolved=true`，无 ICCE。

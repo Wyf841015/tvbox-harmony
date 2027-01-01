@@ -30,6 +30,15 @@ public final class ClassFilePatcher {
 
     private ClassFilePatcher() {}
 
+    /**
+     * 修复 dex2jar 产物中「invokestatic 以 Methodref 指向接口静态方法」的兼容问题
+     * （如 java.util.Comparator.comparing）。转换链路已在 FixJarUtf8 里修过；
+     * 这里兜底覆盖设备上已缓存、不会再重新转换的 jar（如 godex_*.jar）。
+     */
+    public static synchronized void patchLegacyBytecode(String jarPath) {
+        ClassFileCompat.patchJar(jarPath);
+    }
+
     public static synchronized void patchPanInit(String jarPath) {
         if (jarPath == null || jarPath.length() == 0) return;
         if (PATCHED.contains(jarPath)) return;
