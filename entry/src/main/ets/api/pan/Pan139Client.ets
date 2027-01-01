@@ -84,6 +84,7 @@ interface CoIdList {
 interface DlFromOutLinkReqV3 {
   account: string;
   linkID: string;
+  passwd: string;
   coIDLst: CoIdList;
 }
 
@@ -301,12 +302,13 @@ async function findVideoFile(
 
 /** 带登录态换取 CDN 签名直链（900s 有效） */
 async function dlFromOutLink(
-  linkID: string, filePath: string, auth: Pan139Auth
+  linkID: string, filePath: string, passwd: string, auth: Pan139Auth
 ): Promise<string> {
   const coIds: CoIdList = { 'item': [filePath] };
   const req: DlFromOutLinkReqV3 = {
     'account': auth.account,
     'linkID': linkID,
+    'passwd': passwd ?? '',
     'coIDLst': coIds
   };
   const body: DlFromOutLinkBody = { 'dlFromOutLinkReqV3': req };
@@ -426,7 +428,7 @@ export class Pan139Client implements PanClient {
     if (auth.cookie.length === 0 && auth.authorization.length === 0 && auth.skey.length === 0) {
       throw new Error('移动云盘 139 解析需登录态：请在【设置】→【Cookie 配置】登录移动云盘 139 或填入 Cookie / Authorization');
     }
-    return await dlFromOutLink(shareCode, filePath, auth);
+    return await dlFromOutLink(shareCode, filePath, passCode, auth);
   }
 
   async resolve(rawUrl: string): Promise<PanResolveResult> {
@@ -441,7 +443,7 @@ export class Pan139Client implements PanClient {
         share.linkID, share.passwd, 'root', 0, new WalkCounter(), auth
       );
       if (file === null) throw new Error('分享中未找到可播放文件（或需要提取码）');
-      const url: string = await dlFromOutLink(share.linkID, file.path, auth);
+      const url: string = await dlFromOutLink(share.linkID, file.path, share.passwd, auth);
       const headers: Map<string, string> = new Map();
       headers.set('Referer', 'https://yun.139.com/');
       headers.set('User-Agent', auth.ua);
