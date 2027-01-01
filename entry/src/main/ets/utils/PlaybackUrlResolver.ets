@@ -131,7 +131,9 @@ function isTokenObject(obj: Record<string, Object>): boolean {
 /**
  * 判断并解码 base64 编码的 JSON 播放令牌；普通 URL 返回 null。
  * 支持标准 base64、URL-safe base64、可选 base64:/b64: 前缀与空白字符。
- * 兼容顶层直接带 providerId 的夸克/UC 令牌，以及 providerId 藏在 playToken 内层的其他网盘令牌。
+ * 兼容顶层直接带 providerId 的夸克/UC 令牌、providerId 藏在 playToken 内层的其他网盘令牌，
+ * 以及紧凑封装 {"a":"pan139","b":"{...}","c":"original"}（任何 base64 JSON 对象均视为令牌，
+ * 防止未知网盘封装绕过播放门禁被 mpv 当本地文件名打开）。
  */
 export function decodePlaybackToken(rawUrl: string): Record<string, Object> | null {
   if (rawUrl.length < 64 || rawUrl.length > 32768) return null;
@@ -150,10 +152,10 @@ export function decodePlaybackToken(rawUrl: string): Record<string, Object> | nu
       const text: string = new util.TextDecoder('utf-8', { fatal: false }).decodeToString(bytes);
       if (!text.trim().startsWith('{')) continue;
       const obj: Record<string, Object> = JSON.parse(text) as Record<string, Object>;
-      if (isTokenObject(obj)) return obj;
-      // 兼容嵌套令牌：顶层只有 playToken/token 字符串，providerId 与分享字段在内层 JSON
-      const inner: Record<string, Object> = asObject(obj['playToken'] ?? obj['play_token'] ?? obj['token']);
-      if (isTokenObject(inner)) return obj;
+      // 任何 base64 编码的 JSON 对象都不是可播放媒体 URL，统一识别为令牌；
+      // 未知网盘封装（pan139/pan189/pan123 等）也会被拦下并给出可读错误，
+      // 不再绕过门禁被 mpv 当本地文件名打开
+      return obj;
     } catch (_e) { /* 非令牌字符串，忽略 */ }
   }
   return null;
@@ -397,20 +399,31 @@ async function resolveOtherProvider(
 }
 
 async function resolveTokenObject(token: Record<string, Object>): Promise<ResolvedInner> {
-  const play: Record<string, Object> = asObject(token['playToken'] ?? token['play_token'] ?? token['token']);
+  // 紧凑封装 {"a":"pan139","b":"{...}"}：内层 JSON 在 b 中
+  const envelope: Record<string, Object> = asObject(token['b']);
+  const play: Record<string, Object> = envelope['b'] !== undefined
+    ? envelope : asObject(token['playToken'] ?? token['play_token'] ?? token['token']);
   const top: Record<string, Object> = token;
   const direct: string = firstText(play, DIRECT_URL_KEYS) || firstText(top, DIRECT_URL_KEYS);
   if (isHttpUrl(direct)) {
-    return { url: direct, headers: cleanHeaders(), label: firstText(top, ['quality', 'mode']) || '原画' };
+    return { url: direct, headers: cleanHeaders(), label: firstText(top, ['quality', 'mode', 'c']) || '原画' };
   }
-  const providerRaw: string = firstText(top, ['providerId', 'provider_id', 'provider'])
+  const providerRaw: string = firstText(top, ['providerId', 'provider_id', 'provider', 'a'])
     || firstText(play, ['providerId', 'provider_id', 'provider']);
   const provider: string = providerRaw.toLowerCase();
+  // 已知但客户端尚无换链通道的网盘（如 139 / 189 / 123 云盘）：明确拒绝，
+  // 不给 mpv 传 base64 伪直链，提示用户切换线路
+  if (provider === 'pan139' || provider === '139' || provider === 'pan189' || provider === 'pan123') {
+    throw new Error('暂不支持的网盘播放令牌（' + providerRaw + '），请切换其他线路或解析接口');
+  }
   if (provider === 'quark' || provider === 'kuake' || provider === '夸克') {
     return await resolveQuarkLike('quark', play, top);
   }
   if (provider === 'uc' || provider === 'yousee' || provider === '优汐') {
     return await resolveQuarkLike('uc', play, top);
+  }
+  if (envelope['b'] !== undefined && isTokenObject(envelope)) {
+    return await resolveTokenObject(envelope);
   }
   if (provider.length > 0) return await resolveOtherProvider(provider, play, top);
   // 无 providerId 但有分享字段：默认按夸克令牌尝试
