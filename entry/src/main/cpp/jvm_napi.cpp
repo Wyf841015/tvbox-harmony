@@ -660,12 +660,55 @@ static bool ParseHeapBytesValue(const std::string &text, long long &bytes) {
     return true;
 }
 
-/** 启动前校验 jvm-options.txt 中的堆参数，避免 Xms>Xmx/非法语法让 HotSpot 创建阶段直接 exit。 */
+/**
+ * 【AMCL 借鉴】jvm-options.txt 黑名单校验：这个文件可在真机热改、无重编，
+ * 写错参数轻则 JNI_CreateJavaVM 直接失败，重则破坏信号链/在崩溃时 fork 命令僵死。
+ * 在交给 HotSpot 前先把已知危险项拒掉，返回具体原因便于定位。
+ */
+static bool IsForbiddenJvmOption(const std::string &opt, std::string &why) {
+    if (opt.empty() || opt[0] != '-') {
+        // 不能是裸名称：JavaVMOption 里 "vfprintf"/"exit"/"abort" 是钩子注册语法，
+        // 文件里出现会覆盖本工程注入的钩子，导致 fatal 原因丢失或退出路径被劫持。
+        why = "must_start_with_dash";
+        return true;
+    }
+    if (opt == "-XX:+AllowUserSignalHandlers") {
+        why = "conflicts_with_ohos_signal_chain";
+        return true;
+    }
+    if (opt == "-XX:-UsePollingPageSafepoint") {
+        why = "disables_safepoint_polling";
+        return true;
+    }
+    if (opt == "-XX:+ShowMessageBoxOnError") {
+        why = "blocks_headless_crash_path";
+        return true;
+    }
+    if (opt.rfind("-XX:OnError", 0) == 0 || opt.rfind("-XX:OnOutOfMemoryError", 0) == 0 ||
+        opt.rfind("-XX:OnCrash", 0) == 0) {
+        why = "forks_command_not_allowed_in_hap";
+        return true;
+    }
+    if (opt.rfind("-agentlib:", 0) == 0 || opt.rfind("-agentpath:", 0) == 0 ||
+        opt.rfind("-javaagent:", 0) == 0 || opt.rfind("-agent:", 0) == 0 ||
+        opt.rfind("-Xrunjdwp", 0) == 0) {
+        why = "native_agent_or_debugger_unsupported";
+        return true;
+    }
+    return false;
+}
+
+/** 启动前校验 jvm-options.txt：黑名单与堆参数，避免非法项让 HotSpot 创建阶段直接 exit。 */
 static bool ValidateJvmOptions(const std::vector<std::string> &opts, std::string &error) {
     long long maximum = 0, initial = 0, minimum = 0;
     bool hasMaximum = false, hasInitial = false, hasMinimum = false;
     error.clear();
     for (const auto &opt : opts) {
+        std::string forbiddenWhy;
+        if (IsForbiddenJvmOption(opt, forbiddenWhy)) {
+            error = "option_forbidden:" + opt + " (" + forbiddenWhy + ")";
+            return false;
+        }
         enum Kind { None, Max, InitAndMin, Init, Min } kind = None;
         std::string value;
         if (opt.rfind("-Xmx", 0) == 0) { kind = Max; value = opt.substr(4); }
