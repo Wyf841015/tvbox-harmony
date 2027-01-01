@@ -124,13 +124,13 @@
 - 加载配置后自动进入检测，并把耗时最短的可用源设为默认源（用户手选优先级更高）；
 - 全源检测耗时落盘（`source_scan_cost_ms_v1`），首页源列表按耗时升序排序并以绿色（<1s）/红色（≥1s）分色显示，无记录源排末尾；
 - 全源检测并发按机型性能分级（高配手机 12、高配平板/2in1 14、中配 8、低配 4，封顶 14）；`csp_`/`py` 长尾源延后到第二轮，第一轮完成即可先落盘可用源与最快源；
-- 诊断导出与 JVM Spider 诊断入口统一放在「设置 → 调试」，反馈入口在「设置 → 关于」；源状态 / 全源状态 / 源检测在「设置 → 播放源」页；诊断同时展示 JVM、Node.js 与 CPython 运行模式和状态。
+- 诊断导出与 JVM Spider 诊断入口统一放在「设置 → 调试」，反馈入口在「设置 → 关于」；源状态 / 全源状态 / 源检测在「设置 → 播放源」页；诊断同时展示 JVM、Node.js 与 CPython 运行模式和状态；JVM 诊断页支持下拉选择诊断项自动执行、结果区占满剩余高度，并提供 Java 线程栈手动/调用超时自动转储。
 
 ### 7. 猫源 Node 整包运行时（`.js.md5`）
 
 - 订阅地址以 `.js.md5` 结尾时走 `CatVodNodeRuntime` / `CatVodNodeSpider`，不进 TVBox JSON / JS / jar 链路；`.md5` 为 32 位十六进制校验值，真正的服务端是同目录 `index.js`（Node bundle）；
 - 内嵌 Node.js 运行时（`@fellow99/node-runtime` 的 `libnode.so`，随包按需启动；构建时自动替换为方案 A 裁剪版，126.8MB → 85.5MB，导出 114,601 → 161 个符号），通过自编译 NAPI + fetch 垫片把 Node 源接入首页/分类/详情/搜索/播放；
-- 猫源与 TVBox 源可共存切换：输入猫源/切线路自动停 JVM 切 Node，反向自动启 JVM，切换过程有等待提示；首页按当前配置地址与源类型标注实际运行方式（Node.js / Python / JVM · JIT / JVM · 解释 / JVM · 海阔 / JVM · 海阔(解释)）；
+- 猫源与 TVBox 源可共存切换：输入猫源/切线路自动停 JVM 切 Node，反向自动启 JVM，切换过程有等待提示；首页应用名下方以小字标注当前配置地址与源类型对应的实际运行方式（Node.js / Python / JVM · JIT / JVM · 解释 / JVM · 海阔 / JVM · 海阔(解释)），窄屏同样可见；
 - 网盘凭证与 B 站 Cookie 从设置统一同步到猫源运行时，配置切换时保持一致；
 - 首次启动与「设置 → 通用」可独立选择「JVM 模式」（JIT / 解释，切换后自动重启）与「Node.js 模式」（JIT / 无 JIT，下次启动猫源生效）；Node 已启用 V8 JIT（去掉 `--jitless`），`NODE_ENV=production` 减少请求日志 I/O，探活改为指数退避；
 - `preload` 拦截 `node:http/https`，GitHub 系域名 GET/HEAD 优先走用户配置镜像，失败或劫持 HTML 自动回落，带认证头的请求保持直连。
@@ -145,7 +145,7 @@
 
 ### 9. 网盘与播放器
 
-- 网盘：AList v3、WebDAV 目录浏览可直接播放；夸克、UC、阿里、百度、115、光鸭、我盘等网盘直链解析（统一由 `PlaybackUrlResolver` 识别 base64 JSON 播放令牌并按 `providerId` 换取真实 HTTP(S) 直链）；光鸭云盘、联通云盘分享直链解析；115 分享链接解析与 UC TV Token（手动配置 / 扫码获取 / 过期自动刷新，授权接口已切 HTTPS）；凭证统一在「Cookie 配置」维护；本地代理 `/pan?id=` 使用 128-bit 随机索引并校验来源，避免 Cookie 凭据被外部页面探测；
+- 网盘：AList v3、WebDAV 目录浏览可直接播放；夸克、UC、阿里、百度、115、光鸭、我盘、移动云盘（139 云盘）等网盘直链解析（统一由 `PlaybackUrlResolver` 识别 base64 JSON 播放令牌并按 `providerId` 换取真实 HTTP(S) 直链）；光鸭云盘、联通云盘分享直链解析；139 云盘支持分享链接解析、Cookie / Authorization 凭证抓取同步与无直链令牌换链；115 分享链接解析与 UC TV Token（手动配置 / 扫码获取 / 过期自动刷新，授权接口已切 HTTPS）；凭证统一在「Cookie 配置」维护；本地代理 `/pan?id=` 使用 128-bit 随机索引并校验来源，避免 Cookie 凭据被外部页面探测；
 - 网盘并发加速：新增 `PanBoostProxy`（127.0.0.1:9981，4 路 Range 并发预取 + 顺序输出缓存 + 首块前失败回退单连接；上游 429/503/418 限流时全体冷却、并发减半并逐步恢复），对支持 Range 的网盘 CDN 直链默认启用（「设置 → 网络 → 网盘 → 网盘并发加速」可关闭），夸克原画实测最高约 3.3 倍速（按单连接限速的 CDN 有效；若上游按会话/账号整体限速则多线程不提速）；
 - **UDF/ISO 蓝光原盘直播**：新增纯 ArkTS `UdfIsoParser`，对支持 HTTP Range 的 `.iso` 远端地址直接解析 UDF 文件系统（AVDP → MVDS → PD/LVD → FSD → Root FE → FID → File Entry → Extent），无需整镜像下载；兼容 `BEA01`/`NSR03`/`TEA01` 卷描述符签名位于扇区 `+0` 或 `+1` 字节，兼容 tsMuxer 自定义 ICB FileType `0xF9`；递归目录挑出体积最大的视频轨道（`.m2ts` / `.mts` / `.mkv` / `.mp4` / `.ts` / `.vob` / `.avi` 等），按物理 extent 映射输出；识别 M2TS 192 字节包（4 字节 `TP_extra_header` + 188 字节 TS）后剥离时间戳，以 `video/mp2t` 虚拟 Range 地址供播放器按标准 MPEG-TS 流式读取（`virtualSize = floor(size / 192) * 188`），其余格式按原始 extent 透传。解析已挂入 `PanBoostProxy.register()` 自动识别，在「设置 → 网络 → 网盘 → 网盘并发加速」开启时透明生效；实测 24GB 蓝光原盘 ISO 定位到 `BDMV/STREAM/00000.m2ts`（24 个 extent），mpv 首帧约 4.2s 正常起播；
 - 播放器：**三内核可选且可随时切换**（系统 AVPlayer / mpv / `@ohos/ijkplayer`，默认播放器可在「设置 → 播放 → 默认播放器」选择，播放页顶部弹幕按钮后的「播放内核切换」按钮可在直播页与三个点播页即时切换内核并保留当前进度、选集与倍速，切换时立即提示「正在切换到 xxx…」）；三内核均支持投屏（DLNA / Cast+）、右侧滑调音量、左侧滑调亮度、整屏左右滑动快进快退（与长按 2x 倍速互斥）、画中画、倍速、字幕、片头/片尾、续播、弹幕（自配 API / 本地 XML/JSON / dandanplay 兼容接口）；锁屏后锁屏按钮 5 秒自动隐藏，再次点击屏幕重新显示解锁按钮；
@@ -241,7 +241,7 @@ ohpm install --all          # 按 oh-package-lock.json5 安装 @fellow99/node-ru
 hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=release --no-daemon
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-signed.hap`（发布包 release + 原生库压缩，约 129.5 MiB；未签名版 `entry-default-unsigned.hap` 约 129.0 MiB）。不带 `-p buildMode=release` 时为 debug 包（含 `sourceMaps.map`、不混淆），体积明显更大。
+产物：`entry/build/default/outputs/default/entry-default-signed.hap`（发布包 release + 原生库压缩 + 关闭混淆，约 122.2 MiB；未签名版 `entry-default-unsigned.hap` 约 121.8 MiB）。不带 `-p buildMode=release` 时为 debug 包（含 `sourceMaps.map`），体积明显更大。
 已实测干净克隆：`ohpm install --all` 约 8 秒，编译约 5 分钟，输出 `BUILD SUCCESSFUL`。
 
 需要验证构建时可执行：
@@ -299,6 +299,33 @@ bash scripts/hiker-verify/run_offline_regression.sh          # 海阔离线回�
 - 播放或解析异常时，可在「设置 → 调试」导出诊断报告或打开 JVM Spider 诊断。
 
 ## 版本历史
+
+### 0.16.0
+
+基线：`v0.15.0`（`f98c3d7`）→ `0.16.0`，共 44 个提交。
+
+**新增**
+
+- **移动云盘（139 云盘）**：新增 139 云盘 Cookie 抓取与凭证同步（含 JVM / Node 侧），支持分享链接解析与无直链令牌换链播放，登录页与 Cookie 配置新增 139 云盘分区；
+- **JVM 诊断页升级**：诊断项改为下拉选择并自动执行，结果区占满剩余高度，移除无实际作用的深浅色切换按钮；新增 Java 线程栈转储入口（JVM 调用超时也会自动转储），诊断统计补充可用核数与 ParallelGC 线程数。
+
+**优化**
+
+- **HAP 体积大幅瘦身（282.9 → 122.2 MiB）**：精简内嵌 JRE 至 11 个模块（106MB→62MB）、裁剪 `libnode.so`（126.8MB→85.5MB，构建时自动替换）、原生库压缩与 `python312.zip` 重压、排除 x86_64 ABI 与发行版 SourceMap、清理无引用媒体；
+- **关闭 ArkGuard 混淆**：仅保留压缩与日志剔除，杜绝属性/字符串混淆导致的跨边界字段、启动参数、缓存与备份兼容等隐性故障（体积仅增加约 54KB）；
+- **点击播放立即跳转**：详情页不再等待播放地址解析，点击即进入播放页并异步解析（预取并行复用、三内核统一「正在解析播放地址…」/「正在加载…」提示、防重复点击，源返回磁力自动交内置磁力引擎播放）；
+- **JVM 稳定性与性能**：启用 ParallelGC 与 OHOS 稳定参数、固定 UTF-8；异步 JNI 改用独立线程并限流排队超时；配置切换释放 Java 侧 spider 缓存并缓存 context 注入；重新启用 ImplicitNullChecks 并接入信号链同步异常桥；启动看门狗与同进程内存优化；JVM 调用超时调整为播放 15s / 搜索 10s / 默认 12s，连续超时 3 次熔断 20s；
+- **首页顶栏运行环境标识**：运行环境标识缩小并移至应用名称下方，不再占用横向空间，手机竖屏等窄屏下同样可查看当前运行环境（JVM / Node.js / Python 等）。
+
+**修复**
+
+- **在线源更新误报**：修复本地 `config_json` 双格式导致每次启动都误弹「在线源有更新」的问题（检测前按统一合并格式归一化再比较），更新应用后首页立即刷新；
+- **首页线路切换面板滞留**：点击线路后面板立即收起并进入加载界面，不再在配置加载期间停留；
+- **备份恢复**：修复路径校验导致本地源/海阔规则文件全部被跳过的问题，兼容旧版备份的混淆字段，恢复后不再用旧线路列表覆盖已恢复线路；
+- **猫源切换**：修复 TVBox 线路首次切换到猫源必失败（探测多仓时配置类型缓存串用）；
+- **Guard 源解析兼容**：新增 dex2jar 接口静态方法通用桥接修复（如 `Comparator.comparing` 触发 `IncompatibleClassChangeError`），已缓存 jar 同样生效；
+- **JVM 启动与崩溃修复**：解锁实验参数并修正 JVM 启动成功判定（修复创建返回 -6/-5）、启动前校验 RWX 权限与堆参数、拦截危险 JVM 参数、强制 UTF-8 locale 防止中文路径损坏、字符串转换按 Modified UTF-8 编码 emoji/增补字符、创建与重试生命周期保护、fatal 标记信号安全与 SIGABRT 现场记录（crash-tail）、log4j2 加固；
+- **播放与代理**：拦截 base64 JSON 伪直链并补齐 139 直链解包；m3u8 播放列表忽略 Range 整份返回，根相对分片改写为本地代理直连并增强分片重试。
 
 ### 0.15.0
 

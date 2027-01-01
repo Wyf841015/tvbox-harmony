@@ -1,5 +1,17 @@
 # 施工记录 / Changelog
 
+## 0.16.0
+
+基线：`v0.15.0`（`f98c3d7`）→ `0.16.0`，共 44 个提交。按功能归类：
+
+- 移动云盘（`56615da`、`4146d19`、`14bbbe5`）：新增 139 云盘 Cookie / Authorization 抓取与凭证后端/JVM/Node 同步，登录页与 Cookie 配置新增分区；`Pan139Client` 接入分享链接解析与无直链令牌换链，并拦截 base64 JSON 伪直链绕过。
+- 播放与代理（`5e2cdea`、`cbab4d2`、`a69e988`）：详情页点击播放立即跳转、解析后置播放页（预取复用、IJK `forceSourceParse`、三内核解析提示、防重复点击）；m3u8 playlist 忽略 Range 整份返回，根相对分片改写本地代理直连并增强重试。
+- JVM 稳定性与诊断（`3e28680`、`06a0166`、`0c979b1`、`68b5d8d`、`8c95df4`、`d7b68b9`、`6e63886`、`2bf4b23`、`41ce631`、`2899954`、`da665d5`、`2982531`、`18e656c`、`d961ab4`、`0f1ae4e`、`1bf353e`、`db4dcb2`、`7cff117`、`a9444c3`、`68c3e7e`、`20c9dad`、`81ff800`、`09d61d9`）：ParallelGC / OHOS 稳定参数与固定 UTF-8、异步 JNI 独立线程与限流、清理 spider 缓存与缓存 context、ImplicitNullChecks + 信号链异常桥、启动看门狗、堆参数/危险参数/RWX 校验、UnlockExperimentalVMOptions 与 JreStart 判定修复、Modified UTF-8、fatal marker 与 SIGABRT crash-tail、log4j2 加固；JVM 诊断页改下拉执行 + 线程栈转储 + 去深浅色按钮。
+- Guard 源兼容（`065f071`）：新增 `ClassFileCompat` 为接口静态方法 `Methodref` 生成 version 52 桥接类，同时修复已缓存 `godex_*.jar`，解决 `Comparator.comparing` 等触发的 `IncompatibleClassChangeError`。
+- 瘦身与混淆（`fc5e3f8`、`f5f3922`、`69ec667`、`5215989`、`4111296`、`d5d1f67`、`fa8852b`、`87ec447`、`7e5b6ac`）：内嵌 JRE 精简至 T2b 11 模块（106MB→62MB）；排除 x86_64 ABI、release 剔除 SourceMap、清理无引用媒体；`libnode.so` 方案 A 裁剪（126.8MB→85.5MB，postInstall 自动替换）；原生库压缩 + `python312.zip` 重压（HAP 282.9→122.2 MiB）；关闭 ArkGuard 混淆仅保留 `-compact`/`-remove-log`，消除跨边界字段与启动参数等隐性故障。
+- 首页、备份与在线更新（`dbb52bd`、`5a92e5e`、`4c4f15f`、`a934c87`、`9ba661d`）：修复切换线路到猫源首次必失败（配置类型缓存串用）；修复备份恢复路径校验与旧混淆字段兼容、恢复后线路列表被旧内存覆写；首页线路切换面板点击即关闭并进入加载态；在线源更新检测按 `mergeConfigObjs` 归一化本地 `config_json` 消除每次启动误报，更新应用后首页即时刷新；首页运行环境标识缩小并移至应用名下方（窄屏可见）。
+- 发布：`v0.16.0`（`versionCode=16000000`，待确认后发布）。
+
 ## 0.15.0
 
 基线：`v0.14.0`（`78f534d`）→ `0.15.0`，共 28 个提交。按功能归类：
