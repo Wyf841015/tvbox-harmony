@@ -42,6 +42,7 @@ let lastStartError: string = '';
 /** native 捕获到 JVM fatal 后同进程禁止再次 JNI_CreateJavaVM（半初始化状态不可重试） */
 let jvmFatalNoRetry: boolean = false;
 const bootWaiters: Array<(ok: boolean) => void> = [];
+let bootNoMode: boolean = false;
 /** 启动 single-flight：EntryAbility(延迟 1.5s) 与 HomePage(0ms) 可能同时触发，共享同一次启动 */
 let bootInFlight: Promise<boolean> | null = null;
 let bootTimer: number = -1;
@@ -82,6 +83,7 @@ export function isJvmBootDone(): boolean {
 /** 等待 JVM 启动完成（冷启动首屏数据加载要用）。已启动则立即返回。 */
 export function waitJvmBoot(): Promise<boolean> {
   if (bootDone) return Promise.resolve(bootOk);
+  if (bootNoMode) return Promise.resolve(false);
   return new Promise<boolean>((resolve: (ok: boolean) => void): void => {
     bootWaiters.push(resolve);
   });
@@ -90,27 +92,24 @@ export function waitJvmBoot(): Promise<boolean> {
 /** 带超时的等待：超时返回 false，不会让首页加载无限挂起 */
 export function waitJvmBootWithTimeout(ms: number): Promise<boolean> {
   if (bootDone) return Promise.resolve(bootOk);
+  if (bootNoMode) return Promise.resolve(false);
   return new Promise<boolean>((resolve: (ok: boolean) => void): void => {
     let settled: boolean = false;
+    const cb: (ok: boolean) => void = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
     const timer: number = setTimeout((): void => {
       if (!settled) {
         settled = true;
+        const idx: number = bootWaiters.indexOf(cb);
+        if (idx >= 0) bootWaiters.splice(idx, 1);
         resolve(false);
       }
     }, ms);
-    waitJvmBoot().then((ok: boolean): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(ok);
-      }
-    }).catch((): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(false);
-      }
-    });
+    bootWaiters.push(cb);
   });
 }
 
@@ -500,6 +499,7 @@ export async function stopJvmForNode(): Promise<boolean> {
 
 /** single-flight 启动：并发调用共享同一个启动 Promise，避免重复 JNI_CreateJavaVM */
 async function bootJvmOnce(ctx: common.UIAbilityContext): Promise<boolean> {
+  bootNoMode = false;
   // 强制串行：内存门未打开前不进入 JVM/mpv 启动
   await waitMemoryGate();
   if (started) return true;
@@ -538,6 +538,12 @@ async function bootJvmInnerCore(ctx: common.UIAbilityContext): Promise<boolean> 
     if (recorded !== 'jit' && recorded !== 'interp') {
       // 运行模式尚未落盘：不自动启动，由首页启动对话框让用户选择
       console.info('[JvmBoot] 无已记录运行模式，等待用户选择');
+      bootNoMode = true;
+      // 等 JVM 的调用方不能永久挂起：resolve false，但不设置 bootDone，首页仍会弹模式选择
+      const pendingWaiters: Array<(ok: boolean) => void> = bootWaiters.splice(0);
+      for (const cb of pendingWaiters) {
+        try { cb(false); } catch (_eWait) {}
+      }
       return false;
     }
     // 设置页/启动弹窗选择 JIT 后的试用标记仍在：说明上次 JIT 试用未稳定运行（进程中途退出），

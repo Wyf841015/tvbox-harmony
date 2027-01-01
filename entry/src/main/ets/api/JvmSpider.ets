@@ -183,6 +183,7 @@ function interpMode(): boolean {
 
 /** 连续 JVM 超时计数，达到阈值清缓存自恢复 */
 let jvmTimeoutStreak: number = 0;
+let jvmHardStuckNotified: boolean = false;
 
 /** 按方法熔断状态 */
 class JvmBreakerState {
@@ -642,6 +643,7 @@ export class JvmSpider extends Spider {
       const r: string = await Promise.race<string>([p, timeoutP]);
       // 成功即清零连续超时计数，避免偶发超时累积误触发清缓存
       jvmTimeoutStreak = 0;
+      jvmHardStuckNotified = false;
       brk.streak = 0;
       brk.openedUntil = 0;
       // Guard spider 可能在本次调用中刷新了 Wex_* 凭证，异步回读持久化（不影响返回值）
@@ -655,6 +657,13 @@ export class JvmSpider extends Spider {
           brk.streak = 0;
           brk.openedUntil = Date.now() + 20000;
           hilog.warn(0x0001, 'YSC', 'JVM %{public}s 连续超时，熔断 20s 避免拖垮 FFRT/播放链路', method);
+        }
+        if (pendingNativeJvmCalls >= 4 && jvmTimeoutStreak >= 3 && !jvmHardStuckNotified) {
+          jvmHardStuckNotified = true;
+          AppStorage.setOrCreate<string>('jvmStartError',
+            'JVM 调用多次超时且并发槽位已全部占满（可能内核线程卡死），请重启应用恢复');
+          hilog.error(0x0001, 'YSC', 'JVM hard stuck: pending=%{public}d streak=%{public}d',
+            pendingNativeJvmCalls, jvmTimeoutStreak);
         }
         dumpJvmThreadsOnTimeout(method);
       }
