@@ -2048,6 +2048,10 @@ struct SettingsPage {
     const configKind: string = this.pendingConfigKind.length > 0
       ? this.pendingConfigKind
       : (effectiveKinds.length > 0 ? effectiveKinds[0] : LINE_KIND_TVBOX);
+    // 先按本次类型预设到 ApiConfig，供下方 getWarehouseLines 前置探测使用；
+    // 否则切换 TVBox→猫源 时 forcedKind 仍是上次的 tvbox，会把 .js.md5 当普通配置抓成原始 JS 并缓存，
+    // 随后的 loadConfig 命中该缓存导致 JSON 解析失败（首次切换必败、重试才成功）。
+    getApiConfig().presetConfigKind(configKind);
     // 点击加载后立刻进入加载态：对话框内显示转圈 + 阶段文案 + 已等待秒数，
     // 按钮同步置灰，避免 drain / 解析地址等长耗时阶段界面看起来没反应。
     this.loading = true;

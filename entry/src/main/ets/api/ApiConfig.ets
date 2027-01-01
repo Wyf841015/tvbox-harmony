@@ -504,6 +504,12 @@ export class ApiConfig {
     this.forcedCatVodMd5 = '';
   }
 
+  /** 设置页在 loadConfig 之前预设本次加载类型：getWarehouseLines 等前置探测也按此类型取配置文本，
+   *  避免切换 TVBox→猫源 时沿用上次的 forcedKind 把 .js.md5 当普通配置抓取并缓存原始 JS。 */
+  presetConfigKind(kind: string): void {
+    this.applyForcedKind(kind);
+  }
+
   /** 当前有效猫源判定：显式类型优先，否则按 .js.md5 后缀 */
   private isCatVodConfig(url: string): boolean {
     if (this.forcedKind === LINE_KIND_TVBOX) return false;
