@@ -703,6 +703,142 @@ static void InstallCrashTailObserver(const std::string &sourceLogPath) {
     vmLogWrite("[crash-tail] SIGABRT observer installed");
 }
 
+// ===== 【AMCL 借鉴】OHOS 信号链 → HotSpot 同步异常桥 =====
+// OHOS 用 sigchain 接管 SIGSEGV 等故障信号，DFX 先于 JVM 自己的 sigaction handler 拿到信号，
+// 于是 JIT 的隐式空检查（ImplicitNullChecks）等靠 SIGSEGV 实现的同步异常无法转成 Java 异常，
+// 直接崩应用（历史上因此加了 -XX:-ImplicitNullChecks 兜底）。
+// 桥的做法：用 libc 导出的 add_special_signal_handler 把同步故障信号挂进特殊链最前面，
+// 回调里调用 libjvm 导出的四参数 JVM_handle_linux_signal(sig, info, ctx, 0) 由 VM 判定：
+//   - 返回值非 0：VM 已消费（转 NPE / 处理 safepoint / 栈溢出等），return true 终止信号链；
+//   - 返回 0 且 si_code > 0（真实同步硬件故障、VM 不认）：以 abort_if_unrecognized=1
+//     走 HotSpot 官方 fatal 路径（hs_err + abort 钩子），仍不认则 _exit(128+sig)，
+//     绝不返回原处重试故障指令（否则信号死循环）。
+// 约束（AMCL 历史教训，不要改回去）：不关 UsePollingPageSafepoint、不在 handler 里 mprotect、
+// 不传 -XX:+AllowUserSignalHandlers（已由参数黑名单拦掉）。
+using HotspotSignalHandlerFn = int (*)(int, siginfo_t *, void *, int);
+static void *g_libjvmHandle = nullptr;
+static HotspotSignalHandlerFn g_hotspotSignal = nullptr;
+static std::atomic<bool> g_signalBridgeActive{false};
+static bool g_signalBridgeChainInstalled = false;
+static std::atomic<unsigned long long> g_signalBridgeHandled{0};
+static std::atomic<unsigned long long> g_signalBridgeUnhandled{0};
+static std::atomic<unsigned long long> g_signalBridgeDisabledHits{0};
+
+static AddSpecialSignalHandlerFn ResolveAddSpecialHandler(std::string &why) {
+    AddSpecialSignalHandlerFn fn = reinterpret_cast<AddSpecialSignalHandlerFn>(
+        dlsym(RTLD_DEFAULT, "add_special_signal_handler"));
+    if (fn == nullptr) why = "add_special_signal_handler missing";
+    return fn;
+}
+
+static bool ResolveHotspotSignalHandler(std::string &why) {
+    g_hotspotSignal = nullptr;
+    void *h = g_libjvmHandle;
+    if (h == nullptr) h = dlopen("libjvm.so", RTLD_NOW | RTLD_GLOBAL);
+    if (h != nullptr) {
+        g_hotspotSignal = reinterpret_cast<HotspotSignalHandlerFn>(
+            dlvsym(h, "JVM_handle_linux_signal", "SUNWprivate_1.1"));
+        if (g_hotspotSignal == nullptr) {
+            g_hotspotSignal = reinterpret_cast<HotspotSignalHandlerFn>(
+                dlsym(h, "JVM_handle_linux_signal"));
+        }
+    }
+    if (g_hotspotSignal == nullptr) {
+        g_hotspotSignal = reinterpret_cast<HotspotSignalHandlerFn>(
+            dlsym(RTLD_DEFAULT, "JVM_handle_linux_signal"));
+    }
+    if (g_hotspotSignal == nullptr) {
+        why = "JVM_handle_linux_signal missing";
+        return false;
+    }
+    return true;
+}
+
+/** create 前判定桥的前置条件（libjvm 此时已 dlopen，符号可查）：不满足就让上层回落显式判空 */
+static bool SignalBridgePrerequisites(std::string &why) {
+    if (ResolveAddSpecialHandler(why) == nullptr) return false;
+    return ResolveHotspotSignalHandler(why);
+}
+
+static bool jvmSyncSignalBridge(int sig, siginfo_t *info, void *ctx) {
+    const int savedErrno = errno;
+    if (!g_signalBridgeActive.load(std::memory_order_acquire) || g_hotspotSignal == nullptr) {
+        g_signalBridgeDisabledHits.fetch_add(1, std::memory_order_relaxed);
+        errno = savedErrno;
+        return false;
+    }
+    HotspotSignalHandlerFn handler = g_hotspotSignal;
+    const bool handled = (info != nullptr && ctx != nullptr) && handler(sig, info, ctx, 0) != 0;
+    if (handled) {
+        g_signalBridgeHandled.fetch_add(1, std::memory_order_relaxed);
+        errno = savedErrno;
+        return true;
+    }
+    // 未识别：si_code > 0 表示同步硬件故障（SEGV_MAPERR/ACCERR、BUS_*、ILL_*、FPE_*）；
+    // si_code <= 0 是 kill/tgkill 发来的用户态信号，不属于同步故障，交还信号链。
+    if (info != nullptr && ctx != nullptr && info->si_code > 0) {
+        const unsigned long long n = g_signalBridgeUnhandled.fetch_add(1, std::memory_order_relaxed);
+        if (n < 8) {
+            crashWriteLiteral("\n===== JVM_UNHANDLED_SYNC_SIGNAL (signal-safe) =====\n");
+            crashWriteHex("SIGNAL=", static_cast<unsigned long>(sig));
+            crashWriteHex("FAULT=", reinterpret_cast<unsigned long>(info->si_addr));
+#if defined(__aarch64__)
+            const ucontext_t *uc = static_cast<const ucontext_t *>(ctx);
+            crashWriteHex("PC=", static_cast<unsigned long>(uc->uc_mcontext.pc));
+            crashWriteHex("LR=", static_cast<unsigned long>(uc->uc_mcontext.regs[30]));
+#endif
+            crashWriteLiteral("===== JVM_UNHANDLED_SYNC_SIGNAL end =====\n");
+        }
+        // 先写致命标记（async-signal-safe），下次冷启动 JvmBoot 会把 JIT 降级为解释模式
+        WriteRuntimeFatalMarker("unhandled sync signal");
+        if (handler(sig, info, ctx, 1) != 0) {
+            errno = savedErrno;
+            return true;
+        }
+        _exit(128 + sig);
+    }
+    errno = savedErrno;
+    return false;
+}
+
+static void InstallJvmSignalBridge() {
+    std::string why;
+    AddSpecialSignalHandlerFn addSpecial = ResolveAddSpecialHandler(why);
+    if (addSpecial == nullptr) {
+        vmLogWrite(("[signal-bridge] skip: " + why).c_str());
+        return;
+    }
+    if (!ResolveHotspotSignalHandler(why)) {
+        vmLogWrite(("[signal-bridge] skip: " + why).c_str());
+        return;
+    }
+    if (!g_signalBridgeChainInstalled) {
+        static JvmSignalChainAction action{};
+        if (sigemptyset(&action.sca_mask) != 0) {
+            vmLogWrite("[signal-bridge] sigemptyset failed, bridge skipped");
+            return;
+        }
+        action.sca_flags = 0;
+        action.sca_sigaction = &jvmSyncSignalBridge;
+        g_signalBridgeActive.store(true, std::memory_order_release);
+        const int syncSignals[4] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE};
+        for (int i = 0; i < 4; i++) addSpecial(syncSignals[i], &action);
+        g_signalBridgeChainInstalled = true;
+        vmLogWrite("[signal-bridge] installed (SIGSEGV/SIGBUS/SIGILL/SIGFPE -> JVM_handle_linux_signal)");
+    } else {
+        // DestroyJavaVM 后重新 create：特殊链注册仍在，只需重新激活并刷新符号
+        g_signalBridgeActive.store(true, std::memory_order_release);
+        vmLogWrite("[signal-bridge] reactivated for new JVM generation");
+    }
+}
+
+static void DisableJvmSignalBridge() {
+    if (g_signalBridgeChainInstalled) {
+        g_signalBridgeActive.store(false, std::memory_order_release);
+        vmLogWrite("[signal-bridge] disabled before DestroyJavaVM");
+    }
+}
+
 // jadx 源码：exit/abort 钩子必须记录；启动期改为 siglongjmp 回收，运行期写致命标记后仍 _exit。
 // 运行期先写标记再做日志：崩溃上下文里日志的 mutex/分配可能死锁，标记必须最先落盘。
 static void JNICALL VmExit(jint code) {
@@ -965,6 +1101,7 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
         // SUNWprivate_1.1 私有版本符号，RTLD_DEFAULT 的 dlsym 搜不到。
         // 用 dlopen(libjvm.so) 拿句柄再 dlvsym 取私有版本符号。
         void *handle = dlopen("libjvm.so", RTLD_NOW | RTLD_GLOBAL);
+        if (handle != nullptr) g_libjvmHandle = handle;
         CreateJavaVMFn create = nullptr;
         if (handle != nullptr) {
             create = reinterpret_cast<CreateJavaVMFn>(
@@ -1065,6 +1202,20 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     std::string optError;
                     if (!ValidateJvmOptions(extraOpts, optError)) {
                         return napiRet(env, err("JVM 参数无效: " + optError));
+                    }
+                    // 【信号桥兜底】jvm-options.txt 默认开 ImplicitNullChecks（JIT 隐式判空依赖
+                    // SIGSEGV → HotSpot 信号处理）。若本机缺少信号桥前置条件（特殊信号链或
+                    // JVM_handle_linux_signal 符号），追加 -XX:-ImplicitNullChecks 回落显式判空——
+                    // 后出现的 flag 覆盖先出现的，保证不因平台差异把 JIT 陷阱变成崩溃。
+                    {
+                        std::string bridgeWhy;
+                        if (SignalBridgePrerequisites(bridgeWhy)) {
+                            vmLogWrite("[signal-bridge] prerequisites ok");
+                        } else {
+                            extraOpts.push_back("-XX:-ImplicitNullChecks");
+                            vmLogWrite(("[signal-bridge] prerequisites unavailable (" + bridgeWhy +
+                                        "), force -XX:-ImplicitNullChecks").c_str());
+                        }
                     }
                     for (auto &o : extraOpts) addOpt(o);
                 }
@@ -1175,6 +1326,8 @@ napi_value JreStart(napi_env env, napi_callback_info info) {
                     g_jvmGen.fetch_add(1, std::memory_order_release);
                     // 运行期崩溃诊断：JVM 起来后挂 SIGABRT 观察者（失败只记日志，不影响启动）
                     InstallCrashTailObserver(tmpDir + "/jvm_vfprintf.log");
+                    // 同步故障信号桥：让 JIT 的隐式空检查等 SIGSEGV 语义回到 HotSpot 处理
+                    InstallJvmSignalBridge();
                     ret = "{\"ok\":true,\"msg\":\"JVM started\",\"preloadedSo\":" +
                           std::to_string(preloaded) + ",\"preloadFail\":\"" + preloadFail + "\"}";
                 }
@@ -1512,6 +1665,16 @@ static std::string jvmAsyncInvoke(JNIEnv *je, int kind, const std::string *args)
         else { out = res != nullptr ? jstringToStd(je, res) : err("SpiderRunner.dumpThreads returned null"); }
         je->DeleteLocalRef(jPath);
         if (res != nullptr) je->DeleteLocalRef(res);
+    } else if (kind == 8) {
+        // npeProbe(iterations)：隐式空检查探针，验证信号桥能否把 JIT 的 SIGSEGV 转成 NPE
+        jmethodID mid = cachedMethod("npeProbe", "(Ljava/lang/String;)Ljava/lang/String;");
+        if (mid == nullptr) { je->ExceptionClear(); if (localClass) je->DeleteLocalRef(runner); return err("GetStaticMethodID npeProbe failed"); }
+        jstring jArg = stdToJstring(je, args[0]);
+        jstring res = static_cast<jstring>(je->CallStaticObjectMethod(runner, mid, jArg));
+        if (je->ExceptionCheck()) { out = err(withJniDetail("SpiderRunner.npeProbe threw exception", je)); }
+        else { out = res != nullptr ? jstringToStd(je, res) : err("SpiderRunner.npeProbe returned null"); }
+        je->DeleteLocalRef(jArg);
+        if (res != nullptr) je->DeleteLocalRef(res);
     } else if (kind == 4) {
         // callProxy(jarPath, paramsJson)：代理/HLS 请求不再阻塞 ArkTS 事件循环
         jmethodID mid = cachedMethod("callProxy", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
@@ -1628,6 +1791,21 @@ napi_value CallProxyAsync(napi_env env, napi_callback_info info) { return jvmAsy
 napi_value SetPanCredentialsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 5, 1); }
 napi_value GetPanCredentialsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 6, 0); }
 napi_value DumpThreadsAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 7, 0); }
+napi_value NpeProbeAsync(napi_env env, napi_callback_info info) { return jvmAsyncStart(env, info, 8, 1); }
+
+/** 信号桥诊断计数（纯读取 native 原子量，不进 JVM、不加锁） */
+napi_value SignalBridgeStats(napi_env env, napi_callback_info info) {
+    (void)info;
+    std::string s = "{\"ok\":true,\"active\":";
+    s += g_signalBridgeActive.load(std::memory_order_acquire) ? "true" : "false";
+    s += ",\"handler\":";
+    s += (g_hotspotSignal != nullptr) ? "true" : "false";
+    s += ",\"handled\":" + std::to_string(g_signalBridgeHandled.load(std::memory_order_relaxed));
+    s += ",\"unhandled\":" + std::to_string(g_signalBridgeUnhandled.load(std::memory_order_relaxed));
+    s += ",\"disabledHits\":" + std::to_string(g_signalBridgeDisabledHits.load(std::memory_order_relaxed));
+    s += "}";
+    return napiRet(env, s);
+}
 
 napi_value Version(napi_env env, napi_callback_info info) {
     napi_value out;
@@ -1927,6 +2105,8 @@ static napi_value JreStopAsync(napi_env env, napi_callback_info info) {
     g_bootEnv = nullptr;
     g_jvm.store(nullptr, std::memory_order_release);
     g_jvmGen.fetch_add(1, std::memory_order_release);
+    // 销毁前先停用信号桥：DestroyJavaVM 之后 HotSpot 内部状态已失效，绝不能再转发信号
+    DisableJvmSignalBridge();
     const jint detached = vm->DetachCurrentThread();
     const jint rc = detached == JNI_OK ? vm->DestroyJavaVM() : JNI_ERR;
     const bool ok = (rc == JNI_OK);
@@ -2042,6 +2222,8 @@ napi_value Init(napi_env env, napi_value exports) {
         {"setPanCredentialsAsync", nullptr, SetPanCredentialsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getPanCredentialsAsync", nullptr, GetPanCredentialsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"dumpThreadsAsync", nullptr, DumpThreadsAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"npeProbeAsync", nullptr, NpeProbeAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"signalBridgeStats", nullptr, SignalBridgeStats, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callProxy", nullptr, CallProxy, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callAsync", nullptr, CallAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callJarAsync", nullptr, CallJarAsync, nullptr, nullptr, nullptr, napi_default, nullptr},

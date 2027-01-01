@@ -303,6 +303,46 @@ public class SpiderRunner {
         }
     }
 
+    /** 探针专用：volatile 读使 JIT 无法把值常量折叠，保证每次都必须做空检查 */
+    private static volatile String NPE_PROBE_ARG = null;
+
+    private static int npeProbeDeref(String s) {
+        return s.length();
+    }
+
+    /**
+     * 诊断：连续触发空引用，验证 OHOS 信号桥（native JVM_handle_linux_signal）是否生效。
+     * ImplicitNullChecks 打开时，JIT 编译后的 npeProbeDeref 会用「读 null+偏移」触发 SIGSEGV，
+     * 由信号桥交给 HotSpot 转成 NullPointerException；关闭时 JIT 生成显式判空，不产生信号。
+     * 正常情况下 caught 应等于 iterations（应用不崩溃）；配合 native bridge 计数可判断走了哪条路径。
+     */
+    public static String npeProbe(String arg) {
+        int iterations = 50000;
+        try {
+            if (arg != null && arg.length() > 0) {
+                iterations = Math.max(1, Math.min(2000000, Integer.parseInt(arg)));
+            }
+        } catch (Throwable ignore) {}
+        long t0 = System.currentTimeMillis();
+        int caught = 0;
+        try {
+            for (int i = 0; i < iterations; i++) {
+                String s = NPE_PROBE_ARG;
+                try {
+                    npeProbeDeref(s);
+                } catch (NullPointerException e) {
+                    caught++;
+                }
+            }
+        } catch (Throwable t) {
+            Throwable u = t;
+            while (u.getCause() != null) u = u.getCause();
+            return "{\"ok\":false,\"error\":" + quote(String.valueOf(u)) + ",\"caught\":" + caught + "}";
+        }
+        return "{\"ok\":true,\"iterations\":" + iterations + ",\"caught\":" + caught
+            + ",\"ms\":" + (System.currentTimeMillis() - t0) + "}";
+    }
+
     /** 运行期内存压力时释放部分缓存：只丢弃可重建的 spider/method 引用，不关闭在途 ClassLoader。 */
     public static String trimRuntimeCaches() {
         try {

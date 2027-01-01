@@ -27,10 +27,13 @@
 # 不设时默认 = 物理内存 1/4（2GB 设备 512MB，4GB 设备 1GB，偏大易被系统杀）
 -Xmx384m
 
-# 【崩溃修复】关闭隐式空检查：鸿蒙 DFX 抢占 SIGSEGV，导致 JIT 隐式空检查无法转成 NPE 而崩溃。
-# 关闭后 JIT 生成显式判空，空引用直接抛 Java NPE（可被 SpiderRunner.callJar 捕获返回错误），不再 SIGSEGV。
+# 隐式空检查（JIT 用 SIGSEGV 陷阱代替显式判空，代码更短更快）。
+# 鸿蒙 DFX/信号链会抢占 SIGSEGV，历史上因此关闭过；现由 native 的「同步信号桥」解决：
+# add_special_signal_handler 挂到特殊链最前，回调转给四参数 JVM_handle_linux_signal，
+# 由 HotSpot 把陷阱转成 NPE（未能识别则走 HotSpot fatal，不会困在信号死循环）。
+# 若运行时缺少桥的前置条件（特殊信号链或符号缺失），native 会自动追加 -XX:-ImplicitNullChecks 回落。
 # 注意：ImplicitNullChecks 是 diagnostic flag，上面已先 UnlockDiagnosticVMOptions。
--XX:-ImplicitNullChecks
+-XX:+ImplicitNullChecks
 
 # 纯解释模式，绕开 JIT 的权限/RWX 限制（若 ALLOW_WRITABLE_CODE_MEMORY 没授予）
 # -Xint
