@@ -26,6 +26,7 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "extractNativeLibs": true,
+    "compressNativeLibs": true,
     "pages": "$profile:main_pages",
     "routerMap": "$profile:route_map",
     "abilities": [

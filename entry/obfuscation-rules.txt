@@ -253,6 +253,96 @@
     getPanCredentialsAsync
     callProxy
     convertDexToJar
+    getSysMem
+    readProcMeminfo
+    # jvm_napi.cpp 新增导出（此前漏加导致 Release 下 jvm.dumpThreadsAsync 报 n88 is not callable）
+    dumpThreadsAsync
+    fixJarUtf8
+    jvmStats
+    npeProbeAsync
+    resetSpiderCaches
+    signalBridgeStats
+    trimJvmCaches
+    utf8ProbeAsync
+    # torrent_napi.cpp 全部导出（此前完全漏加，Release 下磁力/种子功能会不可用）
+    addDhtNodes
+    addMagnet
+    addTorrentBuffer
+    closeStream
+    exportLog
+    injectTorrent
+    listFiles
+    netCheck
+    openStream
+    pause
+    poll
+    remove
+    restoreTasks
+    resume
+    saveAllResume
+    saveResume
+    setFilePriority
+    setSeekWindow
+    setSequential
+    setTrackers
+
+# ==== 保留 RichMediaMeta 持久化缓存字段名 ====
+# 说明：RichMediaMeta.ets 的磁盘缓存（Preferences: rich_meta_cache_*）是 JSON.stringify(meta)
+# 落盘、JSON.parse 后直接 as RichMediaMeta 读回。属性名一旦被混淆，Release 与 Debug 之间
+# （或不同 Release 版本之间）的缓存键名不一致，旧缓存读回后字段全是 undefined，
+# 详情页 metaHeroPoster / for..of 会抛 "Cannot read property Symbol(Symbol.iterator) of undefined"。
+# 这些名字同时是 JSON 协议字段，固定不混淆以保证跨版本缓存兼容。
+-keep-property-name
+    origin
+    originalTitle
+    region
+    language
+    duration
+    summary
+    poster
+    backdrop
+    genres
+    doubanRating
+    doubanVotes
+    tmdbRating
+    tmdbVotes
+    imdbRating
+    imdbVotes
+    imdbId
+    doubanId
+    bangumiId
+    bangumiRating
+    bangumiVotes
+    shortComment
+    releaseDate
+    rtRating
+    metacriticRating
+    tmdbId
+    tmdbType
+    cast
+    directors
+    writers
+    companies
+    trailerUrl
+    trailerCover
+    trailerTitle
+    backdrops
+    posters
+    logos
+    similar
+    parental
+    certification
+    character
+    image
+    role
+    id
+    rating
+    overview
+    label
+    level
+    detail
+    time
+    meta
 
 -keep-property-name
     startNode
@@ -298,6 +388,36 @@
     httpSync
     setCaFile
     setTimeouts
+    getSysMem
+    readProcMeminfo
+    dumpThreadsAsync
+    fixJarUtf8
+    jvmStats
+    npeProbeAsync
+    resetSpiderCaches
+    signalBridgeStats
+    trimJvmCaches
+    utf8ProbeAsync
+    addDhtNodes
+    addMagnet
+    addTorrentBuffer
+    closeStream
+    exportLog
+    injectTorrent
+    listFiles
+    netCheck
+    openStream
+    pause
+    poll
+    remove
+    restoreTasks
+    resume
+    saveAllResume
+    saveResume
+    setFilePriority
+    setSeekWindow
+    setSequential
+    setTrackers
 
 # ==== 保留可能通过反射调用的模块 API ====
 -keep-global-name

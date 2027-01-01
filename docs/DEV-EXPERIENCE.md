@@ -315,3 +315,20 @@ EOF
   - 正式版（非探针）切换猫源：`startNode err=` 空、`restoreJvmSignals: restored=5`、`full-config raw=20083 sites=97`、`loadHomeContent sourceKey=nodejs_douban sortList=7 videoList=18`，首页/搜索/详情请求经 127.0.0.1:18988 正常服务，进程稳定无崩溃。
 - **入库与分发**：`oh_modules/` 不入库，`oh-package.json5` 的 `hooks.postInstall` 依次执行 `patch-node-device-types.js` 与 `scripts/fetch-node-runtime.js`；后者从 fork Release `v24.2.0-ohos-arm64` 下载 `libnode-arm64.so`（18.7s），校验大小 85,453,440 与 SHA256 后替换 HAR 内 `libs/arm64-v8a/libnode.so`；已是裁剪版则跳过；失败告警并保留原包（`--required` 可改为失败退出）；`NODE_RUNTIME_LIB` 支持离线替换；不触碰 `libc++_shared.so`。
 - **本地复现（WSL2 Ubuntu-24.04，可选）**：LLVM-19 工具链 + API 26 sysroot + `libcxx-ndk`（`lib++.so` `patchelf --set-soname libc++_shared.so`）+ Node v24.2.0 源码解压到 `/root/ohos-build`，`./scripts/build-node-ohos.sh 24.2.0 arm64 /root/ohos-build/llvm-19/llvm /root/ohos-build/node-v24.2.0 /root/ohos-build/dist 5`（ccache）；同为 85,453,440 B 级别产物，用于离线重编/核对 CI。
+
+---
+
+## 16. HAP 体积优化：Release 压缩原生库（282.9 MiB → 129.5 MiB）
+
+- **现状（优化前 debug 包）**：signed 296,604,419 B（282.9 MiB），640 个条目全部 ZIP STORED 未压缩；含 `ets/sourceMaps.map` 4.46 MB；大项 `libnode.so` 85.45 MB、`jre/lib/modules` 39.10 MB、`libmpv.so` 33.85 MB、`libjvm.so` 17.86 MB、`libavcodec.so` 11.98 MB、`lmw-classes.jar` 11.40 MB、`python312.zip` 10.19 MB、`ets/modules.abc` 9.32 MB 等；无重复文件。
+- **优化开关**：
+  - `entry/src/main/module.json5`：`"compressNativeLibs": true`（与 `extractNativeLibs: true` 并存，安装时解压）；
+  - `hvigor/hvigor-config.json5`：`"properties": { "ohos.pack.compressLevel": "ultimate" }`（fast=1 / standard=5 / ultimate=9，需 API≥12）；
+  - 构建命令加 `-p buildMode=release`：去掉 sourceMaps、`ets/modules.abc` 9.32→5.39 MiB，并启用 `obfuscation-rules.txt` 混淆。
+- **结果**：signed **135,767,684 B（129.5 MiB）**、unsigned 135,309,300 B（129.0 MiB），较优化前 -52.8%；66 个 `.so` 变 deflate（`libnode.so` 85.45 MB→30.63 MB，`jre/lib/modules` 39.10→17.4 MB，`libmpv.so` 33.85→15.5 MB，`libjvm.so` 17.86→5.5 MB）；`ets/modules.abc`、`lmw-classes.jar`、`python312.zip`、resources 下多数 jar 仍 STORED。安装 `hdc install -r` 约 9.5 s。
+- **仍可压空间（未做）**：`python312.zip` 内层 1254 条全 STORED，重压约省 7.8 MB；`lmw-classes.jar` 11.40 MB 外层 STORED，重压约省 1.1~1.4 MB；`ets/modules.abc` 与 `kotlin-stdlib.jar`/`rhino` 等少量 jar 仍 STORED。合计再省约 9~10 MB（129.5→约 120 MiB）。
+- **Release 混淆坑（务必同步维护 `entry/obfuscation-rules.txt`）**：本次首次在真机验证 release 构建，暴露三类问题（与压缩无关）：
+  1. **NAPI 导出名漏 keep**：`obfuscation-rules.txt` 的 `-keep-global-name`/`-keep-property-name` 名单是手写的，新加的 native 导出未补 → release 下调用变成 `TypeError: n88/c415 is not callable`。本次补齐 `libmem_napi.so`（`getSysMem`/`readProcMeminfo`，MemoryGuard 曾整体失效）、`jvm_napi.cpp` 8 个新导出（`dumpThreadsAsync`/`fixJarUtf8`/`jvmStats`/`npeProbeAsync`/`resetSpiderCaches`/`signalBridgeStats`/`trimJvmCaches`/`utf8ProbeAsync`）、`torrent_napi.cpp` 全部 20 个导出（磁力功能曾全挂）。**新增 native 导出时必须同步两个 keep 列表**，可用「扫描 `entry/src/main/cpp/*.{c,cpp}` 中 descriptor 的 `{"name",` 与 rules 求差集」的方式自查。
+  2. **持久化 JSON 字段被混淆**：`RichMediaMeta` 磁盘缓存（`rich_meta_cache_*`，`JSON.stringify(meta)` 落盘、`JSON.parse as RichMediaMeta` 读回）字段名被混淆后与旧版本（debug 或不同 release 映射）缓存键不一致，旧缓存读回全是 `undefined`，详情页 `metaHeroPoster` → `for (const p of meta.posters)` 抛 `TypeError: Cannot read property Symbol(Symbol.iterator) of undefined` 导致 `PROCESS_KILL JS_ERROR`。修复：把 `RichMediaMeta`/`RichCast`/`RichCompany`/`RichSimilar`/`RichParental` 的字段全部加入 `-keep-property-name`（同时保证跨版本缓存兼容），并在 `loadDiskCache` 校验 `title`/`posters`/`genres` 类型，异常缓存直接丢弃。
+  3. **`verify_hap.py` 签名校验**：新版签名是中央目录前的 `<hap sign block>` 签名块而非 `META-INF/*.cer|p7b|sf` 条目，已改为检测签名块标记（官方 `hap-sign-tool.jar verify-app` 校验 success）。
+- **真机验证（release + 压缩）**：安装启动正常；MemoryGuard 读到内存（`当前可用 2199 MB / 总计 11592 MB`）；猫源 Node 同进程启动（`node.log` pid 与应用一致、正常处理 `Route POST` 请求、首页「豆瓣|首页」推荐/热门电影加载成功）；详情页可进入不崩；JVM 线程转储正常。另注意：如遇 `JVM 调用排队超时(6s)` 伴随线程栈停在 okhttp 读响应头，属源站/网络慢并非 release 问题。

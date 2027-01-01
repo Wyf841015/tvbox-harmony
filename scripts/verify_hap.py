@@ -100,11 +100,16 @@ with zipfile.ZipFile(HAP) as z:
     for jar in ["rhino-1.7.13.jar", "jsoup-1.9.2.jar"]:
         check("jvm-host 依赖 " + jar, "resources/resfile/jvm-host/lib/" + jar in names)
 
-    # 5. 签名与文件名一致
-    sigs = [n for n in names if n.startswith("META-INF/") and n.endswith((".cer", ".p7b", ".sf"))]
+    # 5. 签名与文件名一致（HAP 签名块位于中央目录之前，标记为 "<hap sign block>"）
+    with open(HAP, "rb") as fp:
+        fp.seek(0, 2)
+        total = fp.tell()
+        fp.seek(max(0, total - 4 * 1024 * 1024))
+        tail = fp.read()
+    has_sig_block = b"<hap sign block>" in tail
     is_signed = "signed" in HAP.name and "unsigned" not in HAP.name
-    check("签名文件与产物名一致", (len(sigs) > 0) == is_signed,
-          f"文件名={HAP.name}, 签名文件={len(sigs)}")
+    check("签名文件与产物名一致", has_sig_block == is_signed,
+          f"文件名={HAP.name}, 签名块={has_sig_block}")
 
     print(f"\nHAP entries={len(names)}, so={len(so_entries)}, size={HAP.stat().st_size / 1048576:.1f} MiB")
     print(f"Verify HAP: {passes} PASS, {len(failures)} FAIL")

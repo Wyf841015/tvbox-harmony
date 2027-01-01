@@ -238,10 +238,10 @@ cd tvbox-harmony
 
 # 先确保 DEVECO_SDK_HOME、JDK 21 与 hvigorw/ohpm 在 PATH 中
 ohpm install --all          # 按 oh-package-lock.json5 安装 @fellow99/node-runtime 等依赖
-hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon
+hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=release --no-daemon
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-signed.hap`（约 297MB；未签名版 `entry-default-unsigned.hap` 约 293MB）。
+产物：`entry/build/default/outputs/default/entry-default-signed.hap`（发布包 release + 原生库压缩，约 129.5 MiB；未签名版 `entry-default-unsigned.hap` 约 129.0 MiB）。不带 `-p buildMode=release` 时为 debug 包（含 `sourceMaps.map`、不混淆），体积明显更大。
 已实测干净克隆：`ohpm install --all` 约 8 秒，编译约 5 分钟，输出 `BUILD SUCCESSFUL`。
 
 需要验证构建时可执行：

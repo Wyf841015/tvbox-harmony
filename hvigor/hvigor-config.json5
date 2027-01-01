@@ -8,5 +8,8 @@
   "debugging": {
     "quiet": false
   },
-  "nodeOptions": {}
+  "nodeOptions": {},
+  "properties": {
+    "ohos.pack.compressLevel": "ultimate"
+  }
 }

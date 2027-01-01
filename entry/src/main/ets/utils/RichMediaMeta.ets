@@ -263,7 +263,13 @@ async function loadDiskCache(key: string): Promise<RichMediaMeta | null> {
     if (!isFinite(savedAt) || Date.now() - savedAt > CACHE_TTL_MS) { return null; }
     const metaRaw: string = str(box['meta']);
     if (metaRaw.length === 0) return null;
-    return JSON.parse(metaRaw) as RichMediaMeta;
+    const parsed: RichMediaMeta = JSON.parse(metaRaw) as RichMediaMeta;
+    // 防御：缓存可能来自旧版本（字段名被混淆/结构变更/文件损坏）。字段缺失时直接丢弃，
+    // 否则详情页 metaHeroPoster 等位置会对 undefined 做 for..of 而抛出未捕获 TypeError。
+    if (typeof parsed.title !== 'string' || !Array.isArray(parsed.posters) || !Array.isArray(parsed.genres)) {
+      return null;
+    }
+    return parsed;
   } catch (_e) { return null; }
 }
 
