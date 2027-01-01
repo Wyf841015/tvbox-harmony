@@ -24,6 +24,12 @@
 # 沙箱 locale 可能是 ASCII，固定中文路径/classpath 使用的编码为 UTF-8
 -Dfile.encoding=UTF-8
 -Dsun.jnu.encoding=UTF-8
+# 精简 JRE（T2b，lib/modules 仅保留 11 个模块）时，镜像内预生成的 SystemModules$all/SystemModulesMap
+# 仍描述裁剪前的全部模块，启动时会被当成「存在但缺类」的幽灵模块（如 jdk.management.jfr），
+# 导致 ServiceLoader（ManagementFactory 等）报 Provider not found。
+# 关闭模块快路径后按镜像内 module-info.class 重新解析，仅见实际存在的模块。
+-Djdk.system.module.finder.disableFastPath=true
+
 # 堆上限：dex2jar 转换 7MB dex 实测下限 192MB（128m 必 OOM），
 # 不设时默认 = 物理内存 1/4（2GB 设备 512MB，4GB 设备 1GB，偏大易被系统杀）
 -Xmx384m
