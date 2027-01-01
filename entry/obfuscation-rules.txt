@@ -47,6 +47,51 @@
     build
     pageTransition
 
+# ==== 保留备份/恢复 JSON 协议字段 ====
+# 备份文件会长期保存并用于跨版本恢复，字段名必须与 JSON 协议一致。
+# Release 构建开启属性混淆后，未保留的协议字段会被改写，且混淆名随构建变化：
+#   - 旧版备份实证：createdAt→e69、netDrive→f359、base64→e359（新版构建又变为 x358/w358）
+#   - 新版本恢复旧备份时读不到 base64（本地规则/py 源/本地包整包跳过）、netDrive（网盘配置丢失），
+#     造成恢复后 TVBox 本地包源、海阔规则源、本地 Python 源全部消失
+# BackupService.importBackup 另有结构化兜底兼容旧备份，但新导出必须保持规范字段名。
+-keep-property-name
+    app
+    createdAt
+    preferences
+    pan
+    biliCookie
+    netDrive
+    history
+    collect
+    files
+    # BackupFileEntry
+    path
+    base64
+    size
+    # BackupPanItem / PanCredential（token/cookie/ua/extra/updatedAt 已在上方保留）
+    kind
+    credentials
+    # NetDriveConfigData
+    alistBase
+    alistToken
+    alistPassword
+    webdavBase
+    webdavUser
+    webdavPassword
+    # HistoryRecord / CollectRecord（id/name/duration/episodes 已在上方保留）
+    vodId
+    sourceKey
+    pic
+    epName
+    epIndex
+    flag
+    updateTime
+    position
+    watchedEps
+    epProgress
+    epUrl
+    playerEngine
+
 # ==== 保留 Want 启动参数名 ====
 # 说明：EntryAbility 通过 want.parameters?.['key'] 读取启动参数，key 是字符串字面量属性名。
 # 开启 -enable-string-property-obfuscation 后，这些字面量会被混淆成随机名，而系统 aa start /

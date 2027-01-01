@@ -1907,6 +1907,21 @@ struct SettingsPage {
 
   /** 备份恢复后：用恢复出的配置地址重新加载，多仓时弹线路选择，加载后自动检测 */
   async afterBackupRestore(): Promise<void> {
+    // 恢复备份整体替换了 preferences 与本地源文件：必须先按恢复后的存储重载设置页内存态，
+    // 尤其是线路列表 configLines / historyList。否则下面的 loadConfig 成功后 saveHistory 会用
+    // 恢复前的旧线路列表覆写 config_lines_v1，刚恢复的 TVBox / 海阔 / 本地源线路会被清掉。
+    try {
+      await this.loadData();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'afterBackupRestore reload settings failed: %{public}s', formatError(e));
+    }
+    const kind: string = getActiveLineKind();
+    const hikerKey: string = getActiveHikerKey();
+    // 备份时激活的是海阔独立线路：按规则 key 重新激活，不拿 config_url 走在线配置加载
+    if (kind === LINE_KIND_HIKER && hikerKey.length > 0) {
+      await this.activateHikerLine(hikerKey);
+      return;
+    }
     const url: string = await PreferencesUtil.get('config_url', '');
     if (url.length === 0) {
       promptAction.showToast({ message: '备份中没有配置地址，跳过线路选择' } as ToastOptions);
@@ -1914,7 +1929,7 @@ struct SettingsPage {
     }
     this.configUrl = url;
     this.inputConfigUrl = url;
-    await this.loadConfig(url);
+    await this.loadConfig(url, kind === LINE_KIND_CATVOD ? LINE_KIND_CATVOD : '');
   }
 
   /** 【P1-4】UI 层配置加载防重入：递归调用走 _loadConfigInner，不触碰此守卫 */

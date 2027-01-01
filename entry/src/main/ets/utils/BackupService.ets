@@ -240,8 +240,69 @@ function isSafeBackupRelPath(rel: string): boolean {
   const segs: string[] = rel.split('/');
   for (const seg of segs) {
     if (seg.length === 0 || seg === '.' || seg === '..') return false;
+    // 逐段校验：只允许安全字符（整条路径含 '/'，不能整体套用该字符集）
+    if (!/^[A-Za-z0-9._\u4e00-\u9fa5-]+$/.test(seg)) return false;
   }
-  return /^[A-Za-z0-9._\u4e00-\u9fa5-]+$/.test(rel);
+  return true;
+}
+
+/**
+ * 兼容旧版 Release 构建导出的备份。
+ * ArkGuard 开启属性混淆后，BackupPayload / BackupFileEntry 中未列入保留清单的字段名会被改写
+ * （真机实证：base64→e359、netDrive→f359、createdAt→e69，且混淆名随构建变化），
+ * 新版本按规范名读取会读空，导致本地规则/源文件整包被跳过、网盘配置丢失。
+ * 这里按结构兜底识别旧字段，避免历史备份恢复时静默丢数据。
+ */
+function pickBackupFileBase64(rec: Record<string, Object>): string {
+  const direct: Object = rec['base64'];
+  if (typeof direct === 'string') return direct as string;
+  // 旧字段名无法预知：取除 path/size 外最长的字符串字段作为 base64 内容
+  let best: string = '';
+  for (const key of Object.keys(rec)) {
+    if (key === 'path' || key === 'size') continue;
+    const value: Object = rec[key];
+    if (typeof value === 'string' && (value as string).length > best.length) best = value as string;
+  }
+  return best;
+}
+
+function pickBackupFileEntries(raw: Object): BackupFileEntry[] {
+  const out: BackupFileEntry[] = [];
+  if (!Array.isArray(raw)) return out;
+  for (const item of raw as Object[]) {
+    if (item === null || item === undefined || typeof item !== 'object') {
+      out.push({ path: '', base64: '', size: 0 });
+      continue;
+    }
+    const rec: Record<string, Object> = item as Record<string, Object>;
+    const pathVal: Object = rec['path'];
+    const sizeVal: Object = rec['size'];
+    out.push({
+      path: typeof pathVal === 'string' ? pathVal as string : '',
+      base64: pickBackupFileBase64(rec),
+      size: typeof sizeVal === 'number' ? sizeVal as number : 0
+    });
+  }
+  return out;
+}
+
+function pickNetDriveConfig(payload: Record<string, Object>): NetDriveConfigData | null {
+  const direct: Object = payload['netDrive'];
+  if (direct !== undefined && direct !== null && typeof direct === 'object' && !Array.isArray(direct)) {
+    return direct as NetDriveConfigData;
+  }
+  // 旧字段名被混淆（如 f359）：按对象结构（含 alistBase / webdavBase）识别
+  for (const key of Object.keys(payload)) {
+    if (key === 'preferences' || key === 'pan' || key === 'history' || key === 'collect' ||
+      key === 'files' || key === 'biliCookie' || key === 'version' || key === 'app') continue;
+    const value: Object = payload[key];
+    if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+    const obj: Record<string, Object> = value as Record<string, Object>;
+    if (typeof obj['alistBase'] === 'string' || typeof obj['webdavBase'] === 'string') {
+      return value as NetDriveConfigData;
+    }
+  }
+  return null;
 }
 
 function readBytesSync(path: string, maxBytes: number): Uint8Array {
@@ -406,12 +467,13 @@ export class BackupService {
     const prefKeys: string[] = Object.keys(prefs).filter((key: string): boolean =>
       !key.startsWith(STATE_PREFIX) && !key.startsWith(WD_PREFIX));
     const panList: BackupPanItem[] = Array.isArray(payload.pan) ? payload.pan : [];
-    const fileEntries: BackupFileEntry[] = Array.isArray(payload.files)
-      ? payload.files as BackupFileEntry[] : [];
+    const fileEntries: BackupFileEntry[] = pickBackupFileEntries(payload.files as Object);
     const history: HistoryRecord[] = Array.isArray(payload.history) ? payload.history : [];
     const collect: CollectRecord[] = Array.isArray(payload.collect) ? payload.collect : [];
     const hasBili: boolean = typeof payload.biliCookie === 'string';
-    const hasNetDrive: boolean = payload.netDrive !== undefined && payload.netDrive !== null;
+    const netDrive: NetDriveConfigData | null =
+      pickNetDriveConfig(parsed as Record<string, Object>);
+    const hasNetDrive: boolean = netDrive !== null;
     const total: number = prefKeys.length + panList.length + fileEntries.length +
       (hasBili ? 1 : 0) + (hasNetDrive ? 1 : 0) + 4;
     let done: number = 0;
@@ -439,6 +501,8 @@ export class BackupService {
 
     // 本地文件先于重载配置落盘，保证海阔规则与本地 .py 脚本在解析时已存在
     const ctx: common.UIAbilityContext | null = getInjectedContext();
+    let restoredFiles: number = 0;
+    let failedFiles: number = 0;
     if (fileEntries.length > 0 && ctx !== null) {
       // index.json 排最后，避免索引先于规则文件生效
       const sortedFiles: BackupFileEntry[] = fileEntries.slice().sort(
@@ -448,21 +512,27 @@ export class BackupService {
           return ai - bi;
         });
       for (const entry of sortedFiles) {
-        if (entry === null || typeof entry.path !== 'string' || typeof entry.base64 !== 'string'
+        if (entry === null || typeof entry.path !== 'string' || entry.path.length === 0
+          || typeof entry.base64 !== 'string' || entry.base64.length === 0
           || !isSafeBackupRelPath(entry.path)) {
-          hilog.warn(0x0001, 'BackupService', 'restore file skipped unsafe path');
-          await emit('本地文件', '跳过非法路径');
+          failedFiles++;
+          const badPath: string = entry !== null && typeof entry.path === 'string' ? entry.path : '';
+          hilog.warn(0x0001, 'BackupService', 'restore file skipped invalid entry path=%{public}s', badPath);
+          await emit('本地文件', '跳过非法条目');
           continue;
         }
         try {
           writeBytesSync(fileBaseDir(ctx, entry.path) + '/' + entry.path, base64Decode(entry.base64));
+          restoredFiles++;
         } catch (e) {
+          failedFiles++;
           hilog.warn(0x0001, 'BackupService', 'restore file failed: %{public}s err=%{public}s',
             entry.path, formatError(e));
         }
         await emit(fileCategory(entry.path), entry.path.substring(entry.path.lastIndexOf('/') + 1));
       }
     } else if (fileEntries.length > 0) {
+      failedFiles = fileEntries.length;
       hilog.warn(0x0001, 'BackupService', 'restore files skipped: context not ready');
       await emit('本地文件', '上下文未就绪，已跳过');
     }
@@ -489,8 +559,8 @@ export class BackupService {
       await BiliConfig.set(payload.biliCookie);
       await emit('账号凭证', 'B站 Cookie');
     }
-    if (hasNetDrive) {
-      await NetDriveConfig.set(payload.netDrive);
+    if (netDrive !== null) {
+      await NetDriveConfig.set(netDrive);
       await emit('网盘配置', '网盘设置');
     }
 
@@ -501,8 +571,9 @@ export class BackupService {
 
     resetPanCredentialSync();
     await emit('凭证同步', '刷新凭证桥');
-    hilog.info(0x0001, 'BackupService', 'importBackup done total=%{public}d files=%{public}d',
-      total, fileEntries.length);
+    hilog.info(0x0001, 'BackupService',
+      'importBackup done total=%{public}d files=%{public}d restoredFiles=%{public}d failedFiles=%{public}d',
+      total, fileEntries.length, restoredFiles, failedFiles);
   }
 
   // ---------------------------------------------------------------- 备份专用 WebDAV 配置
